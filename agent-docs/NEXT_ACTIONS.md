@@ -3,8 +3,12 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** E02: extract-network-controller — 2026-05-20
+**Source epic:** E03: state-unification — 2026-05-20
 
-- [x] Touch-up: replace `REMOTE_TRAIL_LAG_MS` in `src/render/WorldRenderer.ts:12` with an import of `REMOTE_INTERPOLATION_DELAY_MS` from `src/net/NetworkController`. _(Done via P001 — `456d311`)_
+**E03 gate pass: APPROVED** — All dimensions ≥3; average 5.0. Ready to start E04.
 
-_All action items resolved. Ready to start E03._
+## Scope confirmation required before E04
+
+E04 (server-authoritative) has an explicit **STOP-and-confirm** marker in story 4.0 preamble. User feedback suggests defaulting to minimal viable form (server runs physics, client sends input, client interpolates) without over-engineering client-side prediction. **Verify scope with user before proceeding.**
+
+_No other outstanding action items. E03 complete._
