@@ -82,7 +82,8 @@ export class Serializer {
                     
                     resolve(bundle);
                 } catch (error) {
-                    reject(new Error('Failed to parse track file: ' + error.message));
+                    const msg = error instanceof Error ? error.message : String(error);
+                    reject(new Error('Failed to parse track file: ' + msg));
                 }
             };
             
