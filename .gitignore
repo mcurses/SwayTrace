@@ -5,8 +5,3 @@ dist
 .aider*
 **/.DS_Store
 .venv
-ai/checkpoints/
-ai/runs/
-
-ai/
-!ai/*server.py
