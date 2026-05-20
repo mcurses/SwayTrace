@@ -3,6 +3,6 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** _(none yet — workflow just initialized)_
+**Source epic:** E00: ai-split-out — 2026-05-20
 
-_No outstanding action items._
+- [ ] Fix `.claude/skills/self-rate/SKILL.md` to remove `subagent_type: Explore` (the subagent needs write access to append SELF_RATINGS.md and overwrite NEXT_ACTIONS.md). Sanity-check skill is fine as-is — that subagent only returns a report.
