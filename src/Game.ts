@@ -38,8 +38,6 @@ import { Scheduler } from "./core/Scheduler";
 import { STEP_MS, MAX_STEPS, ZOOM_MIN_RELATIVE, SPEED_FOR_MIN_ZOOM, ZOOM_SMOOTH } from "./config/GameConfig";
 import { ZoomController } from "./render/ZoomController";
 import { WorldRenderer } from "./render/WorldRenderer";
-import { AIController } from "./ai/AIController";
-import { TrainingBridge } from "./ai/TrainingBridge";
 import EventBus from "./runtime/events/EventBus";
 import { GameEventBus, GameEvents } from "./runtime/events/GameEvents";
 import GameState from "./runtime/state/GameState";
@@ -92,7 +90,6 @@ class Game {
         setVisible(v: boolean): void;
         updateScores(scores: Array<{ name: string; best: number; current: number; multiplier: number }>): void;
         updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null } }): void;
-        updateTraining?(training: any): void;
     };
     private lapCounter: LapCounter | null = null;
     private showCheckpoints: boolean = false;
@@ -107,17 +104,6 @@ class Game {
     private editorManager: EditorManager | null = null;
     private playModeController: PlayModeController | null = null;
     private modeCoordinator: ModeCoordinator | null = null;
-
-    // AI Training
-    private trainingEnabled: boolean = false;
-    private aiController: AIController | null = null;
-    private trainingBridge: TrainingBridge | null = null;
-    private lastCollision: boolean = false;
-    private renderThrottle: number = 1;
-    private renderFrameCounter: number = 0;
-    private trainingOverlayVisible: boolean = true;
-    private performanceMode: 'normal' | 'fast' = 'normal';
-    private renderSkipN: number = 10;
 
     private readonly eventBus: GameEventBus;
     private readonly state: GameState;
@@ -142,17 +128,12 @@ class Game {
         this.playerManager = new PlayerManager();
         this.zoomBaseline = this.worldScale;
         this.scheduler = new Scheduler();
-        this.zoom = new ZoomController({ 
-            baseline: this.worldScale, 
-            minRelative: ZOOM_MIN_RELATIVE, 
-            speedForMin: SPEED_FOR_MIN_ZOOM, 
-            smooth: ZOOM_SMOOTH 
+        this.zoom = new ZoomController({
+            baseline: this.worldScale,
+            minRelative: ZOOM_MIN_RELATIVE,
+            speedForMin: SPEED_FOR_MIN_ZOOM,
+            smooth: ZOOM_SMOOTH
         });
-
-        // Check for AI training mode
-        const urlParams = new URLSearchParams(window.location.search);
-        this.trainingEnabled = urlParams.get('ai') === '1' || !!(window as any).__TRAINING__;
-        this.renderSkipN = Number(urlParams.get('renderskip') || '10');
     }
 
     async preload() {
@@ -182,28 +163,7 @@ class Game {
         this.camera = new Camera({canvasSize: this.canvasSize});
         this.camera.setScale(this.worldScale);
 
-        // Initialize AI if enabled
-        if (this.trainingEnabled) {
-            console.log('AI Training Mode Enabled');
-            this.aiController = new AIController();
-            this.inputController = new InputController(InputType.AI, this.aiController);
-            
-            this.trainingBridge = new TrainingBridge(this.aiController, {
-                onReset: () => this.handleAIReset(),
-                onStep: (action, repeat) => this.handleAIStep(action, repeat),
-                getPlayer: () => this.playerManager.getLocalPlayer(),
-                getTrack: () => this.track,
-                getLapCounter: () => this.playerManager.getLapCounter(),
-                getMapSize: () => this.mapSize,
-                getCollision: () => this.lastCollision,
-                getWallProximity: () => this.getWallProximity()
-            });
-            
-            // Connect to training server
-            this.trainingBridge.connect();
-        } else {
-            this.inputController = new InputController(InputType.KEYBOARD);
-        }
+        this.inputController = new InputController(InputType.KEYBOARD);
 
         this.lastUdpate = 0;
 
@@ -260,7 +220,7 @@ class Game {
 
         this.scheduler.add('netSend', SCHEDULER_INTERVALS.networkSendMs, () => {
             const localPlayer = this.playerManager.getLocalPlayer();
-            if (localPlayer && !this.trainingEnabled) {
+            if (localPlayer) {
                 this.net.sendUpdate(localPlayer);
             }
         });
@@ -297,17 +257,6 @@ class Game {
                 boost: { charge: 0, max: 1, active: false },
                 lap: { best: null, last: null, current: null }
             },
-            training: this.trainingEnabled ? {
-                enabled: true,
-                connected: false,
-                episode: 0,
-                step: 0,
-                reward: 0,
-                avgReward: 0,
-                bestLapMs: null,
-                lastLapMs: null,
-                collisions: 0
-            } : undefined,
             events: this.eventBus
         });
 
@@ -332,59 +281,13 @@ class Game {
             this.createTrackFromBestLap();
         });
 
-        // AI training keybinds (F7-F10)
-        if (this.trainingEnabled) {
-            this.inputController.handleKey('F7', () => {
-                this.trainingOverlayVisible = !this.trainingOverlayVisible;
-                console.log('Training overlay:', this.trainingOverlayVisible ? 'visible' : 'hidden');
+        this.net.connect()
+            .then(() => {
+                this.eventBus.emit('network:connected', { socketId: this.net.socketId });
+            })
+            .catch((error) => {
+                this.eventBus.emit('runtime:error', { message: 'Failed to connect network', error });
             });
-            
-            this.inputController.handleKey('F8', () => {
-                if (this.trainingBridge) {
-                    this.trainingBridge.renderEnabled = true;
-                }
-                this.renderThrottle = 1;
-                this.performanceMode = 'normal';
-                if (this.worldRenderer) {
-                    this.worldRenderer.setPerformanceMode('normal');
-                }
-                console.log('Performance mode: normal (render enabled, no throttle)');
-            });
-            
-            this.inputController.handleKey('F9', () => {
-                if (this.trainingBridge) {
-                    this.trainingBridge.renderEnabled = true;
-                }
-                this.renderThrottle = 1;
-                this.performanceMode = 'fast';
-                if (this.worldRenderer) {
-                    this.worldRenderer.setPerformanceMode('fast');
-                }
-                console.log('Performance mode: fast (render enabled, no frame skip)');
-            });
-            
-            this.inputController.handleKey('F10', () => {
-                if (this.trainingBridge) {
-                    this.trainingBridge.renderEnabled = true;
-                }
-                this.renderThrottle = this.renderSkipN;
-                this.performanceMode = 'fast';
-                if (this.worldRenderer) {
-                    this.worldRenderer.setPerformanceMode('fast');
-                }
-                console.log(`Performance mode: fastest (render enabled, frame skip ${this.renderSkipN})`);
-            });
-        }
-        
-        if (!this.trainingEnabled) {
-            this.net.connect()
-                .then(() => {
-                    this.eventBus.emit('network:connected', { socketId: this.net.socketId });
-                })
-                .catch((error) => {
-                    this.eventBus.emit('runtime:error', { message: 'Failed to connect network', error });
-                });
-        }
 
         // Initialize mode management first
         this.initializeModeManagement();
@@ -419,12 +322,12 @@ class Game {
 
     private simStep(stepMs: number): void {
         this._lastStepMs = stepMs;
-        
-        if (!this.net.socketId && !this.trainingEnabled) {
+
+        if (!this.net.socketId) {
             return;
         }
 
-        const socketId = this.trainingEnabled ? 'ai_agent' : this.net.socketId;
+        const socketId = this.net.socketId;
         const localPlayer = this.playerManager.ensureLocalPlayer(
             this.session,
             socketId,
@@ -446,7 +349,7 @@ class Game {
             console.log("Added player", socketId);
         }
 
-        if (!localPlayer || (!this.net.connected && !this.trainingEnabled)) {
+        if (!localPlayer || !this.net.connected) {
             return;
         }
 
@@ -508,7 +411,6 @@ class Game {
 
         // Check for collisions
         let wallHit = this.track.getWallHit(localPlayer.car);
-        this.lastCollision = wallHit !== null;
         if (wallHit !== null) {
             localPlayer.car.velocity = localPlayer.car.velocity.mult(0.99);
             let pushBack = wallHit.normalVector.mult(Math.abs(localPlayer.car.carType.dimensions.length / 2 - wallHit.distance) * .4);
@@ -559,18 +461,10 @@ class Game {
             return;
         }
 
-        // Render throttling for AI training
-        if (this.trainingEnabled && this.trainingBridge && this.trainingBridge.isRenderEnabled()) {
-            this.renderFrameCounter++;
-            if (this.renderFrameCounter % this.renderThrottle !== 0) {
-                return;
-            }
-        }
-        
         const localPlayer = this.playerManager.getLocalPlayer();
         const players = this.playerManager.getPlayers();
-        
-        if (!players || !localPlayer || (!this.net.connected && !this.trainingEnabled) || !this.worldRenderer) {
+
+        if (!players || !localPlayer || !this.net.connected || !this.worldRenderer) {
             return;
         }
         
@@ -578,13 +472,9 @@ class Game {
         this.camera.setScale(this.worldScale);
         this.camera.moveTowards(localPlayer.car.position);
 
-        let trailRenderTimeMs = Date.now();
-        // Interpolate remote players (skip in training mode)
-        if (!this.trainingEnabled) {
-            const renderTime = this.net.serverNowMs() - REMOTE_INTERPOLATION_DELAY_MS;
-            this.playerManager.interpolateRemotes(renderTime, renderTime - 1000, this.net.socketId);
-            trailRenderTimeMs = renderTime;
-        }
+        const renderTime = this.net.serverNowMs() - REMOTE_INTERPOLATION_DELAY_MS;
+        this.playerManager.interpolateRemotes(renderTime, renderTime - 1000, this.net.socketId);
+        const trailRenderTimeMs = renderTime;
 
         this.checkIdlePlayers();
 
@@ -637,60 +527,6 @@ class Game {
         };
         
         this.ui.updateHUD({ boost, lap });
-
-        // Update training overlay with breakdown (only if visible)
-        if (this.trainingEnabled && this.trainingBridge && this.ui.updateTraining && this.trainingOverlayVisible) {
-            const episodeState = this.trainingBridge.getEpisodeState();
-            const breakdown = this.trainingBridge.getLastRewardBreakdown();
-            
-            this.ui.updateTraining({
-                enabled: true,
-                connected: this.trainingBridge.isConnected(),
-                episode: episodeState.episodeNumber,
-                step: episodeState.stepCount,
-                reward: episodeState.totalReward,
-                avgReward: episodeState.stepCount > 0 ? episodeState.totalReward / episodeState.stepCount : 0,
-                bestLapMs: bestLapMs,
-                lastLapMs: localPlayer.lapLastMs,
-                collisions: episodeState.recentCollisions.length,
-                rewardBreakdown: breakdown
-            });
-        }
-    }
-
-    // Fast step for AI training (no rendering)
-    fastStep(stepMs: number): void {
-        this.simStep(stepMs);
-    }
-
-    private handleAIReset(): void {
-        console.log('AI Reset requested');
-    }
-
-    private handleAIStep(action: number[], repeat: number): void {
-        // Execute multiple simulation steps
-        for (let i = 0; i < repeat; i++) {
-            this.fastStep(STEP_MS);
-        }
-    }
-
-    private getWallProximity(): number {
-        const localPlayer = this.playerManager.getLocalPlayer();
-        if (!localPlayer) return 1.0;
-
-        const { raycastDistances } = require('./ai/Raycast');
-        const rayAngles = [-0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6];
-        const maxDist = 400;
-        
-        const distances = raycastDistances(
-            localPlayer.car.position,
-            localPlayer.car.angle,
-            rayAngles,
-            this.track.boundaries,
-            maxDist
-        );
-
-        return Math.min(...distances) / maxDist;
     }
 
 
@@ -832,12 +668,12 @@ class Game {
     }
 
     private createTrackFromBestLap(): void {
-        if ((!this.net.socketId && !this.trainingEnabled) || !this.session.trackName) {
+        if (!this.net.socketId || !this.session.trackName) {
             console.warn('Cannot create track: missing player ID or track name');
             return;
         }
 
-        const playerId = this.trainingEnabled ? 'ai_agent' : this.net.socketId;
+        const playerId = this.net.socketId;
         const trackName = this.session.trackName;
         
         const bestPath = this.playerManager.getBestPathFor(trackName, playerId);

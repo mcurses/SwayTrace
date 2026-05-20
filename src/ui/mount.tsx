@@ -3,11 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
 import AppUI from './AppUI';
 import TrackManagerOverlay from './TrackManagerOverlay';
-import TrainingOverlay from './TrainingOverlay';
 import Session from '../components/Session/Session';
 import { GameEventBus } from '../runtime/events/GameEvents';
 import '@mantine/core/styles.css';
-// import '@mantine/dates/styles.css';
 import 'mantine-datatable/styles.css';
 
 export type MountDeps = {
@@ -26,28 +24,6 @@ export type MountDeps = {
     boost: { charge: number; max: number; active: boolean };
     lap: { best: number | null; last: number | null; current: number | null };
   };
-  training?: {
-    enabled: boolean;
-    connected: boolean;
-    episode: number;
-    step: number;
-    reward: number;
-    avgReward: number;
-    bestLapMs: number | null;
-    lastLapMs: number | null;
-    collisions: number;
-    rewardBreakdown?: {
-      speed: number;
-      frame: number;
-      forward: number;
-      antiCircle: number;
-      wallScrape: number;
-      collision: number;
-      living: number;
-      clamp: number;
-      total: number;
-    };
-  };
   events: GameEventBus;
 };
 
@@ -55,10 +31,8 @@ function UIRoot(props: MountDeps & {
   visible: boolean;
   currentScores: Array<{ name: string; best: number; current: number; multiplier: number }>;
   currentHUD: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null } };
-  currentTraining?: MountDeps['training'];
 }) {
   const [isTrackMgrOpen, setTrackMgrOpen] = useState(false);
-  const [trainingVisible, setTrainingVisible] = useState(true);
 
   useEffect(() => {
     const offOpen = props.events.on('ui:openTrackManager', () => setTrackMgrOpen(true));
@@ -74,22 +48,8 @@ function UIRoot(props: MountDeps & {
     <MantineProvider>
       <div style={{ pointerEvents: 'none' }}>
         <AppUI {...props} scores={props.currentScores} hud={props.currentHUD} />
-        
-        {props.currentTraining?.enabled && trainingVisible && (
-          <TrainingOverlay
-            connected={props.currentTraining.connected}
-            episode={props.currentTraining.episode}
-            step={props.currentTraining.step}
-            reward={props.currentTraining.reward}
-            avgReward={props.currentTraining.avgReward}
-            bestLapMs={props.currentTraining.bestLapMs}
-            lastLapMs={props.currentTraining.lastLapMs}
-            collisions={props.currentTraining.collisions}
-            rewardBreakdown={props.currentTraining.rewardBreakdown}
-          />
-        )}
       </div>
-      
+
       <div style={{ pointerEvents: 'auto' }}>
         <TrackManagerOverlay
           isOpen={isTrackMgrOpen}
@@ -112,7 +72,6 @@ export function mountUI(deps: MountDeps): {
   setVisible(v: boolean): void;
   updateScores(scores: Array<{ name: string; best: number; current: number; multiplier: number }>): void;
   updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null } }): void;
-  updateTraining?(training: MountDeps['training']): void;
   openTrackManager(): void;
 } {
   const container = document.getElementById('ui-root');
@@ -128,16 +87,14 @@ export function mountUI(deps: MountDeps): {
     boost: { charge: 0, max: 1, active: false },
     lap: { best: null, last: null, current: null }
   };
-  let currentTraining = deps.training;
 
   const renderApp = () => {
     root.render(
-      <UIRoot 
-        {...deps} 
+      <UIRoot
+        {...deps}
         visible={visible}
-        currentScores={currentScores} 
+        currentScores={currentScores}
         currentHUD={currentHUD}
-        currentTraining={currentTraining}
       />
     );
   };
@@ -160,10 +117,6 @@ export function mountUI(deps: MountDeps): {
     },
     updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null } }) {
       currentHUD = hud;
-      renderApp();
-    },
-    updateTraining(training: MountDeps['training']) {
-      currentTraining = training;
       renderApp();
     },
     openTrackManager() {

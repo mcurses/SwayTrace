@@ -1,9 +1,7 @@
 import { DEFAULT_BINDINGS, isActionDown, Action } from './input/Controls';
-import { AIController } from './ai/AIController';
 
 export enum InputType {
     KEYBOARD,
-    AI,
 }
 
 export class InputController {
@@ -12,53 +10,41 @@ export class InputController {
     private onKeyDown: (e: KeyboardEvent) => void;
     private onKeyUp: (e: KeyboardEvent) => void;
     private keyHandlers: Map<string, Function> = new Map();
-    private aiController: AIController | null = null;
 
-    constructor(type: InputType, aiController?: AIController) {
+    constructor(type: InputType) {
         this.type = type;
-        this.aiController = aiController || null;
 
-        switch (type) {
-            case InputType.KEYBOARD:
-            case InputType.AI:
-                this.onKeyDown = (e: KeyboardEvent) => {
-                    const code = e.code || '';
-                    if (code) {
-                        this.codesDown.add(code);
-                    }
-                    if (code === 'Space') {
-                        e.preventDefault();
-                    }
+        this.onKeyDown = (e: KeyboardEvent) => {
+            const code = e.code || '';
+            if (code) {
+                this.codesDown.add(code);
+            }
+            if (code === 'Space') {
+                e.preventDefault();
+            }
 
-                    // Check for registered handlers
-                    const handler = this.keyHandlers.get(code);
-                    if (handler) {
-                        handler();
-                    }
-                };
+            const handler = this.keyHandlers.get(code);
+            if (handler) {
+                handler();
+            }
+        };
 
-                this.onKeyUp = (e: KeyboardEvent) => {
-                    const code = e.code || '';
-                    if (code) {
-                        this.codesDown.delete(code);
-                    }
-                    if (code === 'Space') {
-                        e.preventDefault();
-                    }
-                };
+        this.onKeyUp = (e: KeyboardEvent) => {
+            const code = e.code || '';
+            if (code) {
+                this.codesDown.delete(code);
+            }
+            if (code === 'Space') {
+                e.preventDefault();
+            }
+        };
 
-                window.addEventListener('keydown', this.onKeyDown);
-                window.addEventListener('keyup', this.onKeyUp);
-                break;
-        }
+        window.addEventListener('keydown', this.onKeyDown);
+        window.addEventListener('keyup', this.onKeyUp);
     }
 
     setType(type: InputType): void {
         this.type = type;
-    }
-
-    setAIController(aiController: AIController): void {
-        this.aiController = aiController;
     }
 
     handleKey(name: string, handler: Function) {
@@ -79,10 +65,6 @@ export class InputController {
     }
 
     getActions(): { ACCELERATE: boolean; BRAKE: boolean; LEFT: boolean; RIGHT: boolean; HANDBRAKE: boolean; BOOST: boolean } {
-        if (this.type === InputType.AI && this.aiController) {
-            return this.aiController.getActions();
-        }
-
         const d = this.getCodesDown();
         return {
             ACCELERATE: isActionDown(d, 'ACCELERATE'),
@@ -104,17 +86,11 @@ export class InputController {
         };
     }
 
-    // Legacy compatibility methods
     setKey(key: string, value: boolean) {
-        // This method is kept for compatibility but may not work as expected with the new system
     }
 
     getKeys() {
-        // Legacy method - convert current actions to old format
         const actions = this.getActions();
         return this.getCompatKeysFromActions(actions);
     }
 }
-
-
-// Listen for keydown event and update the state of the corresponding key
