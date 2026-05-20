@@ -5,7 +5,7 @@ import Track from "./components/Playfield/Track";
 import MiniMap from "./components/Playfield/MiniMap";
 import Camera from "./components/Camera/Camera";
 import Player, { TrailStamp } from "./components/Player/Player";
-import { NetworkController, REMOTE_INTERPOLATION_DELAY_MS } from "./net/NetworkController";
+import { NetworkController, NetworkControllerCallbacks, REMOTE_INTERPOLATION_DELAY_MS } from "./net/NetworkController";
 import { PlayerManager } from "./players/PlayerManager";
 import Score from "./components/Score/Score";
 import CarData from "./components/Car/CarData";
