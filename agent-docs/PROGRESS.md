@@ -7,7 +7,7 @@ Last synced: 2026-05-20
 | 00 | ai-split-out | 4/4 | Complete (2026-05-20, smoke check deferred to owner) |
 | 01 | cleanup-and-gates | 5/5 | Complete (2026-05-20, 3 strict flags deferred to E06) |
 | 02 | extract-network-controller | 4/4 | Complete (2026-05-20) |
-| 03 | state-unification | 0/4 | Not Started |
+| 03 | state-unification | 4/4 | Complete (2026-05-20) |
 | 04 | server-authoritative | 0/5 | Not Started |
 | 05 | track-sharing | 0/4 | Not Started |
 | 06 | full-strict | 0/3 | Not Started (deferred from E01.5) |

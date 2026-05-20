@@ -43,6 +43,10 @@ npx ts-node server.ts   # game server on :3000
 
 When something reaches a demo-worthy working state, pin the commit: `git branch pin/<short-description> <commit>`.
 
+## State Contract
+
+`GameState` is the sole writer of session-shaped data. Anything else reads `Session` or subscribes to `session:*` events on `GameEventBus`. See `agent-docs/findings/state-contract.md` — keep that file in sync whenever the contract changes.
+
 ## Code Move Exception
 
 A story that is a pure code move with no behavior change does not need new tests — just keep the existing suite green. Call this out in the story's NOTES.

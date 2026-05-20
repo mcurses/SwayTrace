@@ -9,7 +9,7 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 00 | [ai-split-out](epics/00_ai-split-out/STORIES.md) | High | ✅ Complete | — |
 | 01 | [cleanup-and-gates](epics/01_cleanup-and-gates/STORIES.md) | High | ✅ Complete | 00 |
 | 02 | [extract-network-controller](epics/02_extract-network-controller/STORIES.md) | High | ✅ Complete | 01 |
-| 03 | [state-unification](epics/03_state-unification/STORIES.md) | High | Not Started | 02 |
+| 03 | [state-unification](epics/03_state-unification/STORIES.md) | High | ✅ Complete | 02 |
 | 04 | [server-authoritative](epics/04_server-authoritative/STORIES.md) | High | Not Started | 03 |
 | 05 | [track-sharing](epics/05_track-sharing/STORIES.md) | Medium | Not Started | 04 |
 | 06 | [full-strict](epics/06_full-strict/STORIES.md) | Low | Not Started | 01 |
