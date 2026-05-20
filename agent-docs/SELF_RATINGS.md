@@ -2,6 +2,36 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E02: extract-network-controller — 2026-05-20
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build`, `npm run typecheck`, `npm run lint` all pass; zero errors. |
+| Tests (no new regressions vs baseline) | 5 | 24/27 pass; same 3 pre-existing Score.test.ts failures. |
+| Lint | 5 | Passes with zero violations. |
+| Architecture (clean separation of net vs render vs game) | 5 | NetworkController owns protocol; ServerConnection owns transport (78 LOC, was 273); VisualEffectsController owns StageRegistry + emitters. Game.ts imports only `NetworkController` + `Snapshot` type from `src/net/`. No leaks. |
+| Code quality (any/as count, no leaks, no console.log) | 5 | `any` stable at 21, `as` 68 (improved by 1), zero @ts-ignore, no console.log in hot paths, zero new TODOs. |
+| Security | 5 | No eval/new Function. Rate limiting in place (MAX_STAMPS_PER_SEND=5, MAX_BURSTS_PER_KIND_PER_SEND=2). Race-condition guards correct. |
+| Docs freshness | 5 | EPICS.md ✅ Complete; PROGRESS.md 4/4; STORIES.md all ACs checked; NOTES.md has metrics + identified follow-ups. |
+| Commit hygiene | 5 | 4 commits with story refs and conventional scopes (feat/refactor/docs + e02). Clean diffs, working tree clean. |
+| **Overall average** | **5.0** | All dimensions ≥3 — gate clears, advance to E03. |
+
+### What went well
+
+- The three-way split (NetworkController for protocol, ServerConnection for transport, VisualEffectsController for effects) holds. Each class has a clear docstring stating its scope.
+- Story 2.2's net surgery dropped `ServerConnection.ts` from 273 LOC to 78 LOC — a 71% reduction in the file that was the secondary god object.
+- Story 2.3's `VisualEffectsController` exposes only three narrow methods (`sampleLocal`, `applyLocalBursts`, `applyRemoteBursts`) — no other code can reach into emitters.
+- Deleting `NetworkClient.ts` (a redundant passthrough) was the right call instead of preserving three network layers.
+- `as` assertions even ticked down by 1 (69 → 68) — the slim ServerConnection happened to lose one.
+
+### What to improve
+
+- `WorldRenderer.ts:12` still redeclares `REMOTE_TRAIL_LAG_MS = 100` instead of importing `REMOTE_INTERPOLATION_DELAY_MS` from `NetworkController`. Caught and documented in NOTES.md as a follow-up; small enough to land as a `/patch` before E03 rather than tracking it forever.
+
+### Action items for next epic
+
+- [ ] Touch-up: replace `REMOTE_TRAIL_LAG_MS` in `src/render/WorldRenderer.ts:12` with an import of `REMOTE_INTERPOLATION_DELAY_MS` from `src/net/NetworkController`.
+
 ## E01: cleanup-and-gates — 2026-05-20
 
 | Dimension | Score | Notes |
