@@ -13,7 +13,7 @@ Spawn a **fresh subagent** to evaluate the project with no prior conversation co
 
 1. Read `agent-docs/EPICS.md` to identify the most recently completed epic name (needed for the report heading).
 
-2. Use the **Agent** tool with subagent_type `Explore` and the following prompt (with the epic name substituted):
+2. Use the **Agent** tool (default subagent_type — needs write access to append `SELF_RATINGS.md` and overwrite `NEXT_ACTIONS.md`). Pass the following prompt with the epic name substituted:
 
 ### Subagent prompt
 
