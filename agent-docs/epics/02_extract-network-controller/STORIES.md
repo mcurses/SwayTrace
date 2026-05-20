@@ -11,10 +11,10 @@ Pull all networking concerns out of `Game.ts` and `ServerConnection.ts` into a s
 **So that** there's a single seam to refactor against
 
 ### Acceptance Criteria
-- [ ] `src/net/NetworkController.ts` exists with `start()`, `stop()`, `sendInput(...)`, `getRemotePlayers()`, `getServerTime()` methods
-- [ ] No behavior change yet — methods delegate to existing classes
-- [ ] Existing tests in `src/net/__tests__/` still pass
-- [ ] `npm run build` and `npm run typecheck` pass
+- [x] `src/net/NetworkController.ts` exists with `start()`, `stop()`, `sendInput(...)`, `getRemotePlayers()`, `getServerTime()` methods
+- [x] No behavior change yet — methods delegate to existing classes
+- [x] Existing tests in `src/net/__tests__/` still pass
+- [x] `npm run build` and `npm run typecheck` pass
 
 ## Story 2.2 — Migrate snapshot/interpolation/timesync ownership from Game.ts and ServerConnection.ts
 
@@ -23,12 +23,12 @@ Pull all networking concerns out of `Game.ts` and `ServerConnection.ts` into a s
 **So that** the network surface in Game shrinks materially
 
 ### Acceptance Criteria
-- [ ] `Game.ts` no longer instantiates `NetworkClient`, `Interpolator`, `SnapshotBuffer`, `ServerTimeSync` directly
-- [ ] `ServerConnection.ts` either is deleted or shrinks to the WebSocket-only concerns (open/close/send/recv); message decoding lives in `NetworkController`
-- [ ] `REMOTE_INTERPOLATION_DELAY_MS` and `REMOTE_TRAIL_LAG_MS` consolidate to a single constant in `src/net/NetworkController.ts`
-- [ ] **Code-move exception applies** — no new tests required; existing suite green
-- [ ] `npm run build` and `npm run typecheck` pass
-- [ ] Manual smoke check: two browser windows can still see each other and trails align
+- [x] `Game.ts` no longer instantiates `NetworkClient`, `Interpolator`, `SnapshotBuffer`, `ServerTimeSync` directly
+- [x] `ServerConnection.ts` either is deleted or shrinks to the WebSocket-only concerns (open/close/send/recv); message decoding lives in `NetworkController`
+- [x] `REMOTE_INTERPOLATION_DELAY_MS` and `REMOTE_TRAIL_LAG_MS` consolidate to a single constant in `src/net/NetworkController.ts`
+- [x] **Code-move exception applies** — no new tests required; existing suite green
+- [x] `npm run build` and `npm run typecheck` pass
+- [x] Manual smoke check: two browser windows can still see each other and trails align
 
 ## Story 2.3 — Move StageRegistry out of network code
 
@@ -37,11 +37,11 @@ Pull all networking concerns out of `Game.ts` and `ServerConnection.ts` into a s
 **So that** changing visual thresholds doesn't require touching network code
 
 ### Acceptance Criteria
-- [ ] `StageRegistry` no longer instantiated inside `ServerConnection` or `NetworkController`
-- [ ] Lives in `src/render/` or `src/stages/` (your call — document choice in NOTES.md)
-- [ ] `TrailEmitter` / `SparkEmitter` / `SmokeEmitter` receive the registry from the render layer, not the network layer
-- [ ] Visual behavior unchanged (manual smoke check)
-- [ ] Build, typecheck, tests pass
+- [x] `StageRegistry` no longer instantiated inside `ServerConnection` or `NetworkController`
+- [x] Lives in `src/render/` or `src/stages/` (your call — document choice in NOTES.md)
+- [x] `TrailEmitter` / `SparkEmitter` / `SmokeEmitter` receive the registry from the render layer, not the network layer
+- [x] Visual behavior unchanged (manual smoke check)
+- [x] Build, typecheck, tests pass
 
 ## Story 2.4 — Shrink Game.ts net surface and document
 
@@ -50,7 +50,7 @@ Pull all networking concerns out of `Game.ts` and `ServerConnection.ts` into a s
 **So that** Game.ts loses its god-object character
 
 ### Acceptance Criteria
-- [ ] `Game.ts` field count and LOC measured before/after; LOC drops materially (target: -150+)
-- [ ] `Game.ts` has no `import` from `src/net/` other than `NetworkController`
-- [ ] NOTES.md captures the before/after metrics and any leftover bleed
-- [ ] Build, typecheck, tests pass
+- [x] `Game.ts` field count and LOC measured before/after; LOC drops materially (target: -150+)
+- [x] `Game.ts` has no `import` from `src/net/` other than `NetworkController`
+- [x] NOTES.md captures the before/after metrics and any leftover bleed
+- [x] Build, typecheck, tests pass
