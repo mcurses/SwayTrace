@@ -243,7 +243,6 @@ class Game {
                 openEditor: (trackId?: string) => {
                     if (trackId) {
                         this.state.updateTrack(trackId);
-                        this.session = this.state.getSession();
                     }
                     this.eventBus.emit('ui:toggleEditor');
                 },
@@ -368,7 +367,6 @@ class Game {
         localPlayer.car.interpolatePosition();
         localPlayer.score.update(localPlayer.car.velocity, localPlayer.car.angle);
         this.state.setScore(this.session.trackName, localPlayer.score);
-        this.session = this.state.getSession();
 
         // Capture current position after physics update and update lap timing
         const curPosForLap = { x: localPlayer.car.position.x, y: localPlayer.car.position.y };
@@ -569,7 +567,6 @@ class Game {
 
         this.applyMapSize(scaledMapSize);
         this.state.updateTrack(bundle.id);
-        this.session = this.state.getSession();
         this.loadTrack(bundle.id, { skipStateUpdate: true });
 
         const localPlayer = this.playerManager.getLocalPlayer();
@@ -619,7 +616,6 @@ class Game {
 
     setCarType(carTypeName: string) {
         this.state.updateCarType(carTypeName);
-        this.session = this.state.getSession();
         this.playerManager.setCarType(carTypeName);
     }
 
@@ -628,7 +624,6 @@ class Game {
             if (!options.skipStateUpdate) {
                 this.state.updateTrack(name);
             }
-            this.session = this.state.getSession();
 
             const trackData = TrackData.getByName(name);
             this.applyMapSize(trackData.mapSize || this.mapSize);
@@ -653,7 +648,6 @@ class Game {
 
     private setPlayerName(name: string) {
         this.state.updatePlayerName(name);
-        this.session = this.state.getSession();
         this.playerManager.setPlayerName(this.session.playerName);
     }
 
@@ -735,7 +729,6 @@ class Game {
             TrackData.refreshCustomTracks();
 
             this.state.updateTrack(bundle.id);
-            this.session = this.state.getSession();
             this.loadTrack(bundle.id);
         } catch (error) {
             console.error('Failed to create track from best lap:', error);
