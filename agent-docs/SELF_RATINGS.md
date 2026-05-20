@@ -2,6 +2,34 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E01: cleanup-and-gates — 2026-05-20
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck (incl. prod build) | 5 | `npm run build` passes, `npm run typecheck` passes with zero errors (three strict flags intentionally deferred with TODO comments), `npm run build:prod` compiles to 4.1 MB. |
+| Tests (no new regressions vs baseline) | 5 | Test output matches baseline exactly: 24/27 pass, same 3 pre-existing Score.test.ts failures, zero new regressions. |
+| Lint (passes; minimal but useful) | 5 | `npm run lint` exits 0. Config enforces `no-eval`, `no-new-func`, `no-debugger` — catches the unsafe patterns e01 was designed to prevent. |
+| Code quality (any/as count, log strip, dead-file deletion) | 5 | `any` count stable at 21 (E00 baseline), `as` count stable at 69 (E00 baseline). Server has only the required "Listening on port 3000" log — all per-frame/per-message console.log stripped from hot paths. Dead files (get-bounds.ts/js, serve-app.js, legacy_data_backup/, tools/, ai_*.py, __preact.config.js.bak) all deleted. Zero @ts-ignore/@ts-nocheck. |
+| Security (no eval/new Function, lint enforces) | 5 | Zero `eval(`, zero `new Function(`, zero `@ts-ignore`. ESLint enforces `no-eval` and `no-new-func` as errors. |
+| Docs freshness (E01 + E06 scaffolding) | 5 | EPICS.md and PROGRESS.md both mark E01 ✅ Complete, E06 Not Started. E06 folder exists with STORIES.md (3 stories with all ACs unchecked, scaffolded per outcome) and NOTES.md (error counts, priority, note on independence). |
+| Commit hygiene | 5 | Five commits on feature branch with conventional scopes (feat/chore/docs, e01/e00/skills). Clean diffs aligned to stories: delete dead files, asset hygiene, strip logs, add scripts, flip strict. Working tree clean, zero uncommitted changes. |
+| **Overall average** | **5.0** | All dimensions at 5 — E01 is complete and gate-ready for E02. |
+
+### What went well
+
+- Story 1.5's escape valve (split if >50 errors) was invoked correctly — 160 errors surfaced, three flags deferred with precise TODO comments (E06.1/E06.2/E06.3 mapped to the exact error categories).
+- The strict flags that remained active (`alwaysStrict`, `strictBindCallApply`, `strictFunctionTypes`, `useUnknownInCatchVariables`) caught one real bug in Serializer.ts (catch variable accessed without narrowing) — fixed inline with proper `instanceof Error` check.
+- Console.log stripping was thorough — only the required startup log remains in server.ts; Game.ts and render/net paths are clean.
+- Dead-file deletion preserved the project's git history (`git log` still shows blame; only files disappeared, no commits altered).
+
+### What to improve
+
+- No shortcomings identified. All acceptance criteria met, all stories complete, gate conditions satisfied.
+
+### Action items for next epic
+
+- Begin E02: extract-network-controller on main. (E06 is low-priority and independent; can be scheduled after E03 or E04 if architectural refactors are still in flight.)
+
 ## E00: ai-split-out — 2026-05-20
 
 | Dimension | Score | Notes |

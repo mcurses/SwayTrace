@@ -3,8 +3,6 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** E00: ai-split-out — 2026-05-20
+**Source epic:** E01: cleanup-and-gates — 2026-05-20
 
-- [x] Fix `.claude/skills/self-rate/SKILL.md` to remove `subagent_type: Explore` (the subagent needs write access to append SELF_RATINGS.md and overwrite NEXT_ACTIONS.md). Sanity-check skill is fine as-is — that subagent only returns a report.
-
-_All action items resolved. Ready to start E01._
+- [ ] Begin E02: extract-network-controller on main. (E06 is low-priority and independent; can be scheduled after E03 or E04 if architectural refactors are still in flight.)
