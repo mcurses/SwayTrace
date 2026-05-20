@@ -5,7 +5,8 @@ import Track from "./components/Playfield/Track";
 import MiniMap from "./components/Playfield/MiniMap";
 import Camera from "./components/Camera/Camera";
 import Player, { TrailStamp } from "./components/Player/Player";
-import { NetworkController, NetworkControllerCallbacks, REMOTE_INTERPOLATION_DELAY_MS } from "./net/NetworkController";
+import { NetworkController, REMOTE_INTERPOLATION_DELAY_MS } from "./net/NetworkController";
+import { VisualEffectsController } from "./render/VisualEffectsController";
 import { PlayerManager } from "./players/PlayerManager";
 import Score from "./components/Score/Score";
 import CarData from "./components/Car/CarData";
@@ -61,6 +62,7 @@ class Game {
     camera: Camera;
     miniMap: MiniMap;
     net: NetworkController;
+    private effects: VisualEffectsController;
     playerManager: PlayerManager;
 
 
@@ -202,6 +204,9 @@ class Game {
         this.trackCtx.globalAlpha = 1;
         this.track.draw(this.trackCtx);
 
+        this.effects = new VisualEffectsController();
+        this.effects.setParticleSystem(this.particleSystem);
+
         this.net = new NetworkController({
             onRemoteUpdate: (id, snapshot, stamps) => {
                 this.playerManager.onNetworkSnapshot(id, snapshot, stamps);
@@ -210,7 +215,7 @@ class Game {
             onRemove: (id) => this.playerManager.removePlayer(id),
             onDisconnect: () => this.eventBus.emit('network:disconnected'),
             onError: (error) => this.eventBus.emit('runtime:error', { message: 'Network error', error })
-        });
+        }, this.effects);
 
         this.scheduler.add('netSend', SCHEDULER_INTERVALS.networkSendMs, () => {
             const localPlayer = this.playerManager.getLocalPlayer();
@@ -218,9 +223,6 @@ class Game {
                 this.net.sendInput(localPlayer);
             }
         });
-
-        // Provide particle system to network client for burst spawning
-        this.net.setParticleSystem(this.particleSystem);
 
         // Create Preact UI after data is loaded
         const carTypes = CarData.types.map(t => t.name);

@@ -3,14 +3,8 @@ import Player, { TrailStamp } from "../components/Player/Player";
 import Score from "../components/Score/Score";
 import ServerConnection from "../components/ServerConnection/ServerConnection";
 import { Snapshot } from "./SnapshotBuffer";
-import { ParticleSystem } from "../particles/ParticleSystem";
-import { TrailEmitter } from "../trails/TrailEmitter";
-import { SparkEmitter, SparkBurst } from "../particles/SparkEmitter";
-import { SmokeEmitter } from "../particles/SmokeEmitter";
-import type { SparkStageConfig } from "../particles/SparkConfig";
-import type { SmokeStageConfig } from "../particles/SmokeConfig";
-import { buildDefaultStageRegistry } from "../stages/presets/defaultStages";
-import { StageRegistry } from "../stages/StageRegistry";
+import { SparkBurst } from "../particles/SparkEmitter";
+import { VisualEffectsController } from "../render/VisualEffectsController";
 import ServerTimeSync from "./ServerTimeSync";
 import SequenceGate from "./SequenceGate";
 import ServerMessageDecoder from "./ServerMessageDecoder";
@@ -18,6 +12,9 @@ import { translatePlayerState } from "./ServerMessageTranslator";
 
 // Render remote players slightly in the past so interpolation has future snapshots available.
 export const REMOTE_INTERPOLATION_DELAY_MS = 100;
+
+const MAX_STAMPS_PER_SEND = 5;
+const MAX_BURSTS_PER_KIND_PER_SEND = 2;
 
 export interface NetworkControllerCallbacks {
     onRemoteUpdate: (id: string, snapshot: Snapshot | null, stamps: TrailStamp[]) => void;
@@ -27,19 +24,16 @@ export interface NetworkControllerCallbacks {
 }
 
 /**
- * NetworkController owns the network lifecycle and the protocol-level
- * concerns (protobuf encoding/decoding, time sync, sequence gating, message
- * translation). The transport — open/close/send/recv raw bytes — lives in
- * the slim ServerConnection one layer down.
- *
- * Visual-effects ownership (StageRegistry + Trail/Spark/Smoke emitters)
- * still lives here in E02 story 2.2. Story 2.3 extracts it into a
- * VisualEffectsController so changing visual thresholds doesn't require
- * touching network code.
+ * NetworkController owns the network lifecycle and protocol-level concerns
+ * (protobuf, time sync, sequence gating, message translation, send-side
+ * rate limiting). The transport layer is ServerConnection; the visual-
+ * effects layer is VisualEffectsController. This class is the only seam
+ * between those two and Game.
  */
 export class NetworkController {
     private readonly transport: ServerConnection;
     private readonly callbacks: NetworkControllerCallbacks;
+    private readonly effects: VisualEffectsController;
     private readonly timeSync = new ServerTimeSync();
     private readonly sequenceGate = new SequenceGate();
 
@@ -50,22 +44,15 @@ export class NetworkController {
     private SparkBurst: any = null;
     private messageDecoder: ServerMessageDecoder | null = null;
 
-    private particleSystem: ParticleSystem | null = null;
-    private stageRegistry!: StageRegistry;
-    private trailEmitter!: TrailEmitter;
-    private sparkEmitter!: SparkEmitter;
-    private smokeEmitter!: SmokeEmitter;
-    private sparkStages!: SparkStageConfig[];
-    private smokeStages!: SmokeStageConfig[];
-
     private pendingTrailStamps: TrailStamp[] = [];
     private pendingSparkBursts: SparkBurst[] = [];
     private pendingSmokeBursts: SparkBurst[] = [];
     private lastAngle: number = 0;
     private lastAngleTime: number = 0;
 
-    constructor(callbacks: NetworkControllerCallbacks) {
+    constructor(callbacks: NetworkControllerCallbacks, effects: VisualEffectsController) {
         this.callbacks = callbacks;
+        this.effects = effects;
         this.transport = new ServerConnection({
             onOpen: () => { /* handled by start() resolving */ },
             onClose: () => {
@@ -77,7 +64,6 @@ export class NetworkController {
             onError: (error) => this.callbacks.onError?.(error),
         });
 
-        this.initStages();
         this.loadProtobuf();
     }
 
@@ -86,7 +72,7 @@ export class NetworkController {
     }
 
     stop(): void {
-        // E04 will add explicit close + reconnect; today it's tied to ServerConnection's WebSocket lifecycle.
+        // E04 will add explicit close + reconnect.
     }
 
     sendInput(player: Player): void {
@@ -105,25 +91,12 @@ export class NetworkController {
         return this.timeSync.now();
     }
 
-    setParticleSystem(particleSystem: ParticleSystem): void {
-        this.particleSystem = particleSystem;
-    }
-
     get connected(): boolean {
         return this.transport.connected;
     }
 
     get socketId(): string {
         return this.transport.socketId;
-    }
-
-    private initStages(): void {
-        this.stageRegistry = buildDefaultStageRegistry();
-        this.trailEmitter = new TrailEmitter(this.stageRegistry.getTrailStages());
-        this.sparkStages = this.stageRegistry.getSparkStages();
-        this.sparkEmitter = new SparkEmitter(this.sparkStages);
-        this.smokeStages = this.stageRegistry.getSmokeStages();
-        this.smokeEmitter = new SmokeEmitter(this.smokeStages);
     }
 
     private loadProtobuf(): void {
@@ -157,19 +130,7 @@ export class NetworkController {
 
         const { snapshot, trailStamps, bursts } = translatePlayerState(playerState);
 
-        if (this.particleSystem && bursts.length > 0) {
-            const stageResolver = this.makeStageResolver();
-            const playerForColor = {
-                score: {
-                    frameScore: snapshot.score.frameScore,
-                    driftScore: snapshot.score.driftScore,
-                    highScore: snapshot.score.highScore,
-                },
-            };
-            for (const burst of bursts) {
-                this.particleSystem.spawnFromBurst(burst, stageResolver, playerForColor, playerState.id);
-            }
-        }
+        this.effects.applyRemoteBursts(bursts, { score: snapshot.score }, playerState.id);
 
         this.callbacks.onRemoteUpdate(playerState.id, snapshot, trailStamps);
     }
@@ -195,25 +156,17 @@ export class NetworkController {
         this.lastAngle = currentAngle;
         this.lastAngleTime = nowMs;
 
-        const newStamps = this.trailEmitter.getStamps(nowMs, player);
-        this.pendingTrailStamps.push(...newStamps);
-        const stampsToSend = this.pendingTrailStamps.splice(0, 5);
+        const sampled = this.effects.sampleLocal(nowMs, player);
+        this.pendingTrailStamps.push(...sampled.stamps);
+        this.pendingSparkBursts.push(...sampled.sparkBursts);
+        this.pendingSmokeBursts.push(...sampled.smokeBursts);
 
-        const newSparkBursts = this.sparkEmitter.getBursts(nowMs, player);
-        this.pendingSparkBursts.push(...newSparkBursts);
-        const newSmokeBursts = this.smokeEmitter.getBursts(nowMs, player);
-        this.pendingSmokeBursts.push(...newSmokeBursts);
-
-        const sparkBurstsToSend = this.pendingSparkBursts.splice(0, 2);
-        const smokeBurstsToSend = this.pendingSmokeBursts.splice(0, 2);
+        const stampsToSend = this.pendingTrailStamps.splice(0, MAX_STAMPS_PER_SEND);
+        const sparkBurstsToSend = this.pendingSparkBursts.splice(0, MAX_BURSTS_PER_KIND_PER_SEND);
+        const smokeBurstsToSend = this.pendingSmokeBursts.splice(0, MAX_BURSTS_PER_KIND_PER_SEND);
         const burstsToSend = [...sparkBurstsToSend, ...smokeBurstsToSend];
 
-        if (this.particleSystem && burstsToSend.length) {
-            const stageResolver = this.makeStageResolver();
-            for (const burst of burstsToSend) {
-                this.particleSystem.spawnFromBurst(burst, stageResolver, player, player.id);
-            }
-        }
+        this.effects.applyLocalBursts(burstsToSend, player);
 
         const score = player.score ? player.score : new Score();
 
@@ -244,12 +197,5 @@ export class NetworkController {
 
         const message = this.PlayerState.create(playerState);
         return this.PlayerState.encode(message).finish();
-    }
-
-    private makeStageResolver(): (stageId: string) => SparkStageConfig | SmokeStageConfig | null {
-        return (stageId: string) =>
-            this.sparkStages.find((s) => s.id === stageId) ||
-            this.smokeStages.find((s) => s.id === stageId) ||
-            null;
     }
 }
