@@ -156,8 +156,6 @@ class Game {
             this.state.persist();
         });
 
-        console.log("Setup");
-
         // Create track with placeholder bounds - loadTrack will set the correct scaled bounds
         this.track = new Track(this.session.trackName, this.trackCtx, this.mapSize, [])
         this.camera = new Camera({canvasSize: this.canvasSize});
@@ -345,8 +343,6 @@ class Game {
             this.playerManager.setCarType(this.session.carType);
             this.playerManager.setPlayerName(this.session.playerName);
             this.playerManager.setTrackScore(this.session.scores[this.session.trackName]);
-            
-            console.log("Added player", socketId);
         }
 
         if (!localPlayer || !this.net.connected) {
@@ -682,7 +678,6 @@ class Game {
             return;
         }
 
-        console.log(`Creating track from best lap: ${bestPath.length} points`);
 
         try {
             const s = EDITOR_TO_WORLD_SCALE;
@@ -744,9 +739,6 @@ class Game {
             this.state.updateTrack(bundle.id);
             this.session = this.state.getSession();
             this.loadTrack(bundle.id);
-            
-            console.log(`Created and loaded new track: ${bundle.name}`);
-            
         } catch (error) {
             console.error('Failed to create track from best lap:', error);
         }
