@@ -7,9 +7,10 @@ import Player from "../components/Player/Player";
 import { LapCounter } from "../race/LapCounter";
 import Track from "../components/Playfield/Track";
 import { Dimensions } from "../utils/Utils";
+import { REMOTE_INTERPOLATION_DELAY_MS } from "../net/NetworkController";
 
-// Keep remote trails slightly behind the interpolated car position to avoid rendering future stamps.
-const REMOTE_TRAIL_LAG_MS = 100;
+// Render remote trails slightly behind the interpolated car position so we never draw future stamps.
+const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
 
 interface TimeDeltaPopup {
     playerId: string;
