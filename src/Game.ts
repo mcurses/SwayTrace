@@ -276,6 +276,13 @@ class Game {
             this.createTrackFromBestLap();
         });
 
+        this.eventBus.on('session:carChanged', ({ carType }) => {
+            this.playerManager.setCarType(carType);
+        });
+        this.eventBus.on('session:updated', ({ session }) => {
+            this.playerManager.setPlayerName(session.playerName);
+        });
+
         this.net.start()
             .then(() => {
                 this.eventBus.emit('network:connected', { socketId: this.net.socketId });
@@ -616,7 +623,7 @@ class Game {
 
     setCarType(carTypeName: string) {
         this.state.updateCarType(carTypeName);
-        this.playerManager.setCarType(carTypeName);
+        // PlayerManager updates via the session:carChanged subscription in setup().
     }
 
     loadTrack(name: string, options: { skipStateUpdate?: boolean } = {}) {
@@ -648,7 +655,7 @@ class Game {
 
     private setPlayerName(name: string) {
         this.state.updatePlayerName(name);
-        this.playerManager.setPlayerName(this.session.playerName);
+        // PlayerManager updates via the session:updated subscription in setup().
     }
 
     private checkIdlePlayers() {
