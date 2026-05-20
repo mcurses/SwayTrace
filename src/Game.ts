@@ -5,7 +5,7 @@ import Track from "./components/Playfield/Track";
 import MiniMap from "./components/Playfield/MiniMap";
 import Camera from "./components/Camera/Camera";
 import Player, { TrailStamp } from "./components/Player/Player";
-import { NetworkClient } from "./net/NetworkClient";
+import { NetworkController, REMOTE_INTERPOLATION_DELAY_MS } from "./net/NetworkController";
 import { PlayerManager } from "./players/PlayerManager";
 import Score from "./components/Score/Score";
 import CarData from "./components/Car/CarData";
@@ -17,7 +17,6 @@ import Session from "./components/Session/Session";
 import BackgroundData, { BACKGROUND_IMAGE_SOURCES } from "./components/Playfield/BackgroundData";
 import TiledCanvas from "./utils/TiledCanvas";
 import { Snapshot } from "./net/SnapshotBuffer";
-import Interpolator from "./net/Interpolator";
 import { ParticleSystem } from "./particles/ParticleSystem";
 import { LapCounter } from "./race/LapCounter";
 import { ModeManager, Mode } from "./mode/ModeManager";
@@ -43,9 +42,6 @@ import { GameEventBus, GameEvents } from "./runtime/events/GameEvents";
 import GameState from "./runtime/state/GameState";
 import { DEFAULT_CANVAS_VISIBLE_FACTOR, DEFAULT_MAP_SIZE, DEFAULT_MINIMAP_SIZE, DEFAULT_PLAYER_NAME, SCHEDULER_INTERVALS } from "./config/RuntimeConfig";
 
-// Render remote players slightly in the past so interpolation has future snapshots available.
-const REMOTE_INTERPOLATION_DELAY_MS = 100;
-
 export interface GameRuntimeServices {
     eventBus?: GameEventBus;
     state?: GameState;
@@ -64,7 +60,7 @@ class Game {
     track: Track;
     camera: Camera;
     miniMap: MiniMap;
-    net: NetworkClient;
+    net: NetworkController;
     playerManager: PlayerManager;
 
 
@@ -206,7 +202,7 @@ class Game {
         this.trackCtx.globalAlpha = 1;
         this.track.draw(this.trackCtx);
 
-        this.net = new NetworkClient({
+        this.net = new NetworkController({
             onRemoteUpdate: (id, snapshot, stamps) => {
                 this.playerManager.onNetworkSnapshot(id, snapshot, stamps);
                 this.eventBus.emit('network:snapshot', { id, snapshot, stamps });
@@ -219,7 +215,7 @@ class Game {
         this.scheduler.add('netSend', SCHEDULER_INTERVALS.networkSendMs, () => {
             const localPlayer = this.playerManager.getLocalPlayer();
             if (localPlayer) {
-                this.net.sendUpdate(localPlayer);
+                this.net.sendInput(localPlayer);
             }
         });
 
@@ -279,7 +275,7 @@ class Game {
             this.createTrackFromBestLap();
         });
 
-        this.net.connect()
+        this.net.start()
             .then(() => {
                 this.eventBus.emit('network:connected', { socketId: this.net.socketId });
             })
@@ -468,7 +464,7 @@ class Game {
         this.camera.setScale(this.worldScale);
         this.camera.moveTowards(localPlayer.car.position);
 
-        const renderTime = this.net.serverNowMs() - REMOTE_INTERPOLATION_DELAY_MS;
+        const renderTime = this.net.getServerTime() - REMOTE_INTERPOLATION_DELAY_MS;
         this.playerManager.interpolateRemotes(renderTime, renderTime - 1000, this.net.socketId);
         const trailRenderTimeMs = renderTime;
 
