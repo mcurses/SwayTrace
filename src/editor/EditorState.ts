@@ -44,6 +44,22 @@ export interface TrackRegion {
     surface?: 'asphalt' | 'grass' | 'sand';  // recorded for forward-compat; not yet consumed
 }
 
+/**
+ * A polygon zone that swaps the car's layer when its centre enters.
+ * - `ramp`: typically paired with a jump (story 7.4 uses launchZVelocity)
+ * - `portal`: instant layer swap (tunnel mouths, etc.)
+ *
+ * Stored in editor units like regions; converted to world units on load.
+ */
+export interface LayerTransition {
+    id: string;
+    polygon: number[][];        // editor units [[x,y], ...] — closed implicitly
+    fromLayer: number;
+    toLayer: number;
+    kind: 'ramp' | 'portal';
+    launchZVelocity?: number;   // story 7.4 — set on ramp transitions
+}
+
 export interface TrackBundle {
     version: number;
     id: string;
@@ -59,6 +75,7 @@ export interface TrackBundle {
     finishLine?: FinishLine;
     decorations?: TrackDecoration[];   // E07.1 — optional, legacy bundles omit
     regions?: TrackRegion[];           // E07.2 — additional track regions at other layers
+    transitions?: LayerTransition[];   // E07.3 — zones that swap car.layer
     derived: {
         bounds?: number[][][];
         checkpoints?: Checkpoint[];
@@ -88,6 +105,7 @@ export class EditorState {
     public background: string = 'starField';
     public decorations: TrackDecoration[] = [];
     public regions: TrackRegion[] = [];
+    public transitions: LayerTransition[] = [];
     public createdAt: number = Date.now();
     public updatedAt: number = Date.now();
 
@@ -116,6 +134,9 @@ export class EditorState {
             decorations: this.decorations.length > 0 ? this.decorations.map(d => ({ ...d })) : undefined,
             regions: this.regions.length > 0
                 ? this.regions.map(r => ({ ...r, boundaries: JSON.parse(JSON.stringify(r.boundaries)) }))
+                : undefined,
+            transitions: this.transitions.length > 0
+                ? this.transitions.map(t => ({ ...t, polygon: t.polygon.map(p => [...p]) }))
                 : undefined,
             derived: {
                 bounds: this.derived.bounds ? JSON.parse(JSON.stringify(this.derived.bounds)) : undefined,
@@ -148,6 +169,9 @@ export class EditorState {
         this.decorations = bundle.decorations ? bundle.decorations.map(d => ({ ...d })) : [];
         this.regions = bundle.regions
             ? bundle.regions.map(r => ({ ...r, boundaries: JSON.parse(JSON.stringify(r.boundaries)) }))
+            : [];
+        this.transitions = bundle.transitions
+            ? bundle.transitions.map(t => ({ ...t, polygon: t.polygon.map(p => [...p]) }))
             : [];
         this.derived = {
             bounds: bundle.derived.bounds ? JSON.parse(JSON.stringify(bundle.derived.bounds)) : undefined,

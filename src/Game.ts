@@ -32,7 +32,8 @@ import { EditorUI } from "./editor/EditorUI";
 import { Serializer } from "./editor/Serializer";
 import { Integrations } from "./editor/Integrations";
 import { fetchSharedTrack, isSharedTrackId, localIdForShared } from "./net/TrackSharingClient";
-import type { TrackDecoration } from "./editor/EditorState";
+import type { TrackDecoration, LayerTransition } from "./editor/EditorState";
+import { LayerTransitionController } from "./race/LayerTransitionController";
 import {EDITOR_GRID_SIZE, EDITOR_TO_WORLD_SCALE} from "./config/Scale";
 import { mountUI } from "./ui/mount";
 import { GameLoop } from "./core/GameLoop";
@@ -93,6 +94,7 @@ class Game {
     };
     private lapCounter: LapCounter | null = null;
     private decorations: TrackDecoration[] = [];
+    private readonly layerTransitions = new LayerTransitionController();
     private showCheckpoints: boolean = false;
     private worldScale: number = .67;
     private zoomBaseline: number = .67;
@@ -418,6 +420,10 @@ class Game {
             }
         }
 
+        // E07.3: evaluate layer-transition zones BEFORE collision so the right
+        // layer's boundaries are used this tick.
+        this.layerTransitions.apply(localPlayer.car);
+
         // Check for collisions
         let wallHit = this.track.getWallHit(localPlayer.car);
         if (wallHit !== null) {
@@ -665,6 +671,8 @@ class Game {
             this.decorations = this.loadDecorationsForTrack(name);
             // E07.2: install extra layer regions and redraw the track surface.
             this.applyExtraRegions(name);
+            // E07.3: install layer-transition zones.
+            this.applyLayerTransitions(name);
         } catch (error) {
             console.error('Failed to load track:', name, error);
         }
@@ -686,6 +694,24 @@ class Game {
             y: d.y * s,
             scale: (d.scale ?? 1) * s,
         }));
+    }
+
+    private applyLayerTransitions(name: string): void {
+        if (!Integrations.isCustomTrack(name)) {
+            this.layerTransitions.setTransitions([]);
+            return;
+        }
+        const bundle = Integrations.getCustomTrackBundle(name);
+        if (!bundle?.transitions || bundle.transitions.length === 0) {
+            this.layerTransitions.setTransitions([]);
+            return;
+        }
+        const s = EDITOR_TO_WORLD_SCALE;
+        const scaled: LayerTransition[] = bundle.transitions.map(t => ({
+            ...t,
+            polygon: t.polygon.map(p => [p[0] * s, p[1] * s]),
+        }));
+        this.layerTransitions.setTransitions(scaled);
     }
 
     private applyExtraRegions(name: string): void {
