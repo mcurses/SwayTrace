@@ -49,6 +49,11 @@ export class EditorManager {
     private isDragging: boolean = false;
     private dragStart: { x: number; y: number } | null = null;
     private isCreatingNode: boolean = false;
+    // 8.4 — cursor world position + scale-anchor toggle.
+    private cursorWorld: { x: number; y: number } | null = null;
+    private showScaleAnchor: boolean = (() => {
+        try { return localStorage.getItem('swaytrace.editor.scaleAnchor') !== '0'; } catch { return true; }
+    })();
     private modifierKeys: { alt: boolean; shift: boolean; cmd: boolean } = { alt: false, shift: false, cmd: false };
     
     private static readonly INSERTION_THRESHOLD_PX = 45;
@@ -213,6 +218,10 @@ export class EditorManager {
                     this.editorUI?.updateNodeSelection(null, this.editorState?.centerPath ?? []);
                     this.refreshSeamOverrideUI();
                     e.preventDefault();
+                } else if (e.key === '?') {
+                    this.showScaleAnchor = !this.showScaleAnchor;
+                    try { localStorage.setItem('swaytrace.editor.scaleAnchor', this.showScaleAnchor ? '1' : '0'); } catch {}
+                    e.preventDefault();
                 } else if ((e.key === '[' || e.key === ']') && this.selectedNodeId && this.editorState) {
                     const node = this.editorState.centerPath.find(n => n.id === this.selectedNodeId);
                     if (node) {
@@ -321,17 +330,21 @@ export class EditorManager {
     }
 
     private handleMouseMove(e: MouseEvent): void {
-        if (!this.editorViewport || !this.editorState || !this.editorPath || !this.dragStart) return;
-        
+        if (!this.editorViewport || !this.editorState || !this.editorPath) return;
+
         const rect = this.editorCanvas!.getBoundingClientRect();
         const screenX = e.clientX - rect.left;
         const screenY = e.clientY - rect.top;
         const world = this.editorViewport.screenToWorld(screenX, screenY);
-        
-        if (this.isDragging) {
+
+        // 8.4 — always track cursor world position so overlays (car silhouette,
+        // depth HUD in E09) follow it regardless of drag state.
+        this.cursorWorld = world;
+
+        if (this.isDragging && this.dragStart) {
             const dx = world.x - this.dragStart.x;
             const dy = world.y - this.dragStart.y;
-            
+
             if (this.currentTool === 'pen' && this.isCreatingNode) {
                 this.handlePenToolDrag(dx, dy);
             } else if (this.currentTool === 'select') {
@@ -533,8 +546,54 @@ export class EditorManager {
         // Draw decoration markers (E07.1)
         this.drawDecorations();
 
+        // 8.4 — scale anchor: a 1:1 car silhouette at the cursor.
+        if (this.showScaleAnchor && this.cursorWorld) {
+            this.drawScaleAnchorCar(this.cursorWorld.x, this.cursorWorld.y);
+        }
+
         // Reset transform for UI
         this.editorViewport.resetTransform(this.editorCtx);
+
+        // 8.4 — zoom HUD bottom-right.
+        this.drawZoomHUD();
+    }
+
+    private drawScaleAnchorCar(worldX: number, worldY: number): void {
+        if (!this.editorCtx) return;
+        // Default car footprint in WORLD units; the editor draws in editor
+        // units, so divide by EDITOR_TO_WORLD_SCALE to land at 1:1 visually.
+        const s = this.config.configScale.EDITOR_TO_WORLD_SCALE;
+        const carW = 14 / s; // ~14 world units wide ≈ default car
+        const carL = 26 / s; // ~26 world units long
+        const ctx = this.editorCtx;
+        ctx.save();
+        ctx.translate(worldX, worldY);
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = '#ff6a3d';
+        ctx.fillRect(-carL / 2, -carW / 2, carL, carW);
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 0.5 / (this.editorViewport?.getTransform().scale ?? 1);
+        ctx.strokeRect(-carL / 2, -carW / 2, carL, carW);
+        ctx.restore();
+    }
+
+    private drawZoomHUD(): void {
+        if (!this.editorCtx || !this.editorViewport) return;
+        const transform = this.editorViewport.getTransform();
+        const ctx = this.editorCtx;
+        const w = this.editorCanvas!.width;
+        const h = this.editorCanvas!.height;
+        const text = `zoom ${transform.scale.toFixed(2)}× · ${(1 / transform.scale).toFixed(2)} u/px${this.showScaleAnchor ? ' · 🚗 on' : ''}`;
+        ctx.save();
+        ctx.font = '11px monospace';
+        const padding = 8;
+        const textWidth = ctx.measureText(text).width;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(w - textWidth - padding * 3, h - 26, textWidth + padding * 2, 20);
+        ctx.fillStyle = '#e0e0e0';
+        ctx.fillText(text, w - textWidth - padding * 2, h - 12);
+        ctx.restore();
     }
 
     private drawDecorations(): void {
