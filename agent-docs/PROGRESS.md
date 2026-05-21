@@ -11,4 +11,4 @@ Last synced: 2026-05-21
 | 04 | server-authoritative | 0/5 | ⏸ Deferred (2026-05-21) — revisit when cheating, persisted leaderboards, or competitive multiplayer become a real ask |
 | 05 | track-sharing | 4/4 | Complete (2026-05-21) |
 | 06 | full-strict | 0/3 | Not Started (deferred from E01.5) |
-| 07 | layered-tracks | 0/4 | Not Started |
+| 07 | layered-tracks | 0/4 | In Progress (2026-05-21) |

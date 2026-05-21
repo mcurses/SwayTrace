@@ -1,6 +1,6 @@
 import { EditorState } from './EditorState';
 
-export type EditorTool = 'pen' | 'select' | 'finish' | 'bounds';
+export type EditorTool = 'pen' | 'select' | 'finish' | 'bounds' | 'decor';
 
 export interface EditorUICallbacks {
     onToolChange: (tool: EditorTool) => void;
@@ -218,9 +218,15 @@ export class EditorUI {
         const boundsBtn = this.createToolButton('bounds', 'Bounds');
         toolsRow2.appendChild(finishBtn);
         toolsRow2.appendChild(boundsBtn);
-        
+
+        const toolsRow3 = document.createElement('div');
+        toolsRow3.className = 'editor-toolbar-row';
+        const decorBtn = this.createToolButton('decor', 'Decor');
+        toolsRow3.appendChild(decorBtn);
+
         toolsSection.appendChild(toolsRow1);
         toolsSection.appendChild(toolsRow2);
+        toolsSection.appendChild(toolsRow3);
         
         // Controls section
         const controlsSection = document.createElement('div');

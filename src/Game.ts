@@ -32,6 +32,7 @@ import { EditorUI } from "./editor/EditorUI";
 import { Serializer } from "./editor/Serializer";
 import { Integrations } from "./editor/Integrations";
 import { fetchSharedTrack, isSharedTrackId, localIdForShared } from "./net/TrackSharingClient";
+import type { TrackDecoration } from "./editor/EditorState";
 import {EDITOR_GRID_SIZE, EDITOR_TO_WORLD_SCALE} from "./config/Scale";
 import { mountUI } from "./ui/mount";
 import { GameLoop } from "./core/GameLoop";
@@ -91,6 +92,7 @@ class Game {
         updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null } }): void;
     };
     private lapCounter: LapCounter | null = null;
+    private decorations: TrackDecoration[] = [];
     private showCheckpoints: boolean = false;
     private worldScale: number = .67;
     private zoomBaseline: number = .67;
@@ -502,7 +504,9 @@ class Game {
             track: this.track,
             worldScale: this.worldScale,
             frameStepMs: this._lastStepMs,
-            trailRenderTimeMs
+            trailRenderTimeMs,
+            decorations: this.decorations,
+            localPlayerLayer: 0,
         });
 
         // Update UI with scores
@@ -656,9 +660,30 @@ class Game {
                 minLapMs: 10000,
                 requireAllCheckpoints: true
             });
+
+            // E07.1: load decorations from the bundle (custom tracks only — built-ins have none).
+            this.decorations = this.loadDecorationsForTrack(name);
         } catch (error) {
             console.error('Failed to load track:', name, error);
         }
+    }
+
+    private loadDecorationsForTrack(name: string): TrackDecoration[] {
+        if (!Integrations.isCustomTrack(name)) {
+            return [];
+        }
+        const bundle = Integrations.getCustomTrackBundle(name);
+        if (!bundle?.decorations) {
+            return [];
+        }
+        // Decorations are stored in editor units; convert to world units.
+        const s = EDITOR_TO_WORLD_SCALE;
+        return bundle.decorations.map(d => ({
+            ...d,
+            x: d.x * s,
+            y: d.y * s,
+            scale: (d.scale ?? 1) * s,
+        }));
     }
 
     private setPlayerName(name: string) {

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="128" height="128" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+  <!-- Placeholder palm canopy as seen from above. E07.1 sample asset. -->
+  <g transform="translate(64,64)">
+    <ellipse rx="48" ry="14" fill="#2f7a2a" opacity="0.85"/>
+    <ellipse rx="14" ry="48" fill="#2f7a2a" opacity="0.85"/>
+    <ellipse rx="38" ry="38" fill="#3f9a36" opacity="0.55" transform="rotate(45)"/>
+    <ellipse rx="38" ry="38" fill="#3f9a36" opacity="0.55" transform="rotate(-45)"/>
+    <circle r="8" fill="#5a3a1a"/>
+  </g>
+</svg>

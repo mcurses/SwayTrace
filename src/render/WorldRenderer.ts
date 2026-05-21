@@ -8,6 +8,8 @@ import { LapCounter } from "../race/LapCounter";
 import Track from "../components/Playfield/Track";
 import { Dimensions } from "../utils/Utils";
 import { REMOTE_INTERPOLATION_DELAY_MS } from "../net/NetworkController";
+import { TrackDecoration } from "../editor/EditorState";
+import { DecorationRenderer } from "./DecorationRenderer";
 
 // Render remote trails slightly behind the interpolated car position so we never draw future stamps.
 const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
@@ -46,6 +48,9 @@ export interface DrawFrameArgs {
     worldScale: number;
     frameStepMs: number;
     trailRenderTimeMs: number;
+    decorations?: TrackDecoration[];
+    /** Layer the local player is currently on (E07.2 will source from car; E07.1 callers pass 0). */
+    localPlayerLayer?: number;
 }
 
 export class WorldRenderer {
@@ -58,6 +63,7 @@ export class WorldRenderer {
     private ui: WorldRendererDeps['ui'];
     private canvasSizeRef: Dimensions;
     private popups: TimeDeltaPopup[] = [];
+    private readonly decorationRenderer = new DecorationRenderer();
     private performanceMode: 'normal' | 'fast' = 'normal';
 
     constructor(deps: WorldRendererDeps) {
@@ -147,6 +153,8 @@ export class WorldRenderer {
 
     drawFrame(ctx: CanvasRenderingContext2D, args: DrawFrameArgs): void {
         const { localPlayer, players, showCheckpoints, lapCounter, track, worldScale, frameStepMs, trailRenderTimeMs } = args;
+        const decorations = args.decorations ?? [];
+        const localPlayerLayer = args.localPlayerLayer ?? 0;
 
         this.updatePopups(frameStepMs);
 
@@ -165,6 +173,10 @@ export class WorldRenderer {
         }
 
         ctx.drawImage(this.trackCtx.canvas, 0, 0);
+
+        if (decorations.length > 0) {
+            this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);
+        }
 
         for (let id in players) {
             const player = players[id];
@@ -199,6 +211,10 @@ export class WorldRenderer {
         for (let id in players) {
             const player = players[id];
             player.car.render(ctx);
+        }
+
+        if (decorations.length > 0) {
+            this.decorationRenderer.drawAbove(ctx, this.camera, decorations, localPlayerLayer);
         }
 
         this.drawPopups(ctx, players);

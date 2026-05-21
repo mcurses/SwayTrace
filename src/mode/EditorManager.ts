@@ -191,7 +191,24 @@ export class EditorManager {
             case 'finish':
                 this.handleFinishTool(world.x, world.y);
                 break;
+            case 'decor':
+                this.handleDecorTool(world.x, world.y);
+                break;
         }
+    }
+
+    private handleDecorTool(worldX: number, worldY: number): void {
+        if (!this.editorState) return;
+        const decoration = {
+            id: 'd_' + Math.random().toString(36).substr(2, 9),
+            sprite: 'assets/decor/palm.svg',
+            x: worldX,
+            y: worldY,
+            scale: 1,
+            rotation: 0,
+            aboveLayer: 1,
+        };
+        this.editorState.addDecoration(decoration);
     }
 
     private handleMouseMove(e: MouseEvent): void {
@@ -403,9 +420,34 @@ export class EditorManager {
         
         // Draw finish line
         this.drawFinishLine();
-        
+
+        // Draw decoration markers (E07.1)
+        this.drawDecorations();
+
         // Reset transform for UI
         this.editorViewport.resetTransform(this.editorCtx);
+    }
+
+    private drawDecorations(): void {
+        if (!this.editorCtx || !this.editorState) return;
+        const ctx = this.editorCtx;
+        for (const d of this.editorState.decorations) {
+            ctx.save();
+            ctx.translate(d.x, d.y);
+            ctx.globalAlpha = 0.6;
+            ctx.fillStyle = '#3f9a36';
+            ctx.beginPath();
+            ctx.arc(0, 0, 24 * (d.scale ?? 1), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = '#2f7a2a';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.fillStyle = '#fff';
+            ctx.font = '10px sans-serif';
+            ctx.fillText(`L${d.aboveLayer}`, -8, 4);
+            ctx.restore();
+        }
     }
 
     private drawGrid(): void {

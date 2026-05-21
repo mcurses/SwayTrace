@@ -16,6 +16,21 @@ export interface FinishLine {
     b: { x: number; y: number };
 }
 
+/**
+ * A sprite stamped on the track in world coordinates. Renders ABOVE the local
+ * car whenever `aboveLayer > car.layer` — used for palm canopies, bridge
+ * undersides, awnings, etc. Purely visual; no collision in E07.1.
+ */
+export interface TrackDecoration {
+    id: string;
+    sprite: string;           // URL relative to the deployed assets (e.g. "decor/palm.png")
+    x: number;                // world x
+    y: number;                // world y
+    scale?: number;           // default 1
+    rotation?: number;        // radians, default 0
+    aboveLayer: number;       // decoration draws over cars whose layer is strictly less
+}
+
 export interface TrackBundle {
     version: number;
     id: string;
@@ -29,6 +44,7 @@ export interface TrackBundle {
     applyAutoShrink: boolean;
     manualBounds?: number[][][];
     finishLine?: FinishLine;
+    decorations?: TrackDecoration[];   // E07.1 — optional, legacy bundles omit
     derived: {
         bounds?: number[][][];
         checkpoints?: Checkpoint[];
@@ -56,6 +72,7 @@ export class EditorState {
     public trackId: string = '';
     public trackName: string = 'Custom Track';
     public background: string = 'starField';
+    public decorations: TrackDecoration[] = [];
     public createdAt: number = Date.now();
     public updatedAt: number = Date.now();
 
@@ -81,6 +98,7 @@ export class EditorState {
             applyAutoShrink: this.applyAutoShrink,
             manualBounds: this.manualBounds ? JSON.parse(JSON.stringify(this.manualBounds)) : undefined,
             finishLine: this.finishLine ? { ...this.finishLine } : undefined,
+            decorations: this.decorations.length > 0 ? this.decorations.map(d => ({ ...d })) : undefined,
             derived: {
                 bounds: this.derived.bounds ? JSON.parse(JSON.stringify(this.derived.bounds)) : undefined,
                 checkpoints: this.derived.checkpoints ? [...this.derived.checkpoints] : undefined,
@@ -109,6 +127,7 @@ export class EditorState {
         this.applyAutoShrink = bundle.applyAutoShrink ?? true; // Default to true for backwards compatibility
         this.manualBounds = bundle.manualBounds ? JSON.parse(JSON.stringify(bundle.manualBounds)) : undefined;
         this.finishLine = bundle.finishLine ? { ...bundle.finishLine } : undefined;
+        this.decorations = bundle.decorations ? bundle.decorations.map(d => ({ ...d })) : [];
         this.derived = {
             bounds: bundle.derived.bounds ? JSON.parse(JSON.stringify(bundle.derived.bounds)) : undefined,
             checkpoints: bundle.derived.checkpoints ? [...bundle.derived.checkpoints] : undefined,
@@ -136,6 +155,22 @@ export class EditorState {
 
     public setFinishLine(line: FinishLine): void {
         this.finishLine = line;
+        this.markDirty();
+    }
+
+    public addDecoration(decoration: TrackDecoration): void {
+        this.decorations.push({ ...decoration });
+        this.markDirty();
+    }
+
+    public removeDecoration(id: string): void {
+        this.decorations = this.decorations.filter(d => d.id !== id);
+        this.markDirty();
+    }
+
+    public clearDecorations(): void {
+        if (this.decorations.length === 0) return;
+        this.decorations = [];
         this.markDirty();
     }
 
