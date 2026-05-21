@@ -10,6 +10,7 @@ import { Dimensions } from "../utils/Utils";
 import { REMOTE_INTERPOLATION_DELAY_MS } from "../net/NetworkController";
 import { TrackDecoration } from "../editor/EditorState";
 import { DecorationRenderer } from "./DecorationRenderer";
+import { DeepBackgroundConfig, DeepBackgroundRenderer } from "./DeepBackgroundRenderer";
 
 // Render remote trails slightly behind the interpolated car position so we never draw future stamps.
 const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
@@ -51,6 +52,7 @@ export interface DrawFrameArgs {
     decorations?: TrackDecoration[];
     /** Layer the local player is currently on (E07.2 will source from car; E07.1 callers pass 0). */
     localPlayerLayer?: number;
+    deepBackground?: DeepBackgroundConfig;
 }
 
 export class WorldRenderer {
@@ -64,6 +66,7 @@ export class WorldRenderer {
     private canvasSizeRef: Dimensions;
     private popups: TimeDeltaPopup[] = [];
     private readonly decorationRenderer = new DecorationRenderer();
+    private readonly deepBackgroundRenderer = new DeepBackgroundRenderer();
     private performanceMode: 'normal' | 'fast' = 'normal';
 
     constructor(deps: WorldRendererDeps) {
@@ -155,6 +158,8 @@ export class WorldRenderer {
         const { localPlayer, players, showCheckpoints, lapCounter, track, worldScale, frameStepMs, trailRenderTimeMs } = args;
         const decorations = args.decorations ?? [];
         const localPlayerLayer = args.localPlayerLayer ?? 0;
+        const deepBackground = args.deepBackground;
+        this.deepBackgroundRenderer.preload(deepBackground);
 
         this.updatePopups(frameStepMs);
 
@@ -164,6 +169,13 @@ export class WorldRenderer {
 
         ctx.setTransform(worldScale, 0, 0, worldScale, 0, 0);
         ctx.translate(Math.floor(this.camera.position.x), Math.floor(this.camera.position.y));
+
+        // E07.7: deep parallax behind everything when on the configured layer.
+        this.deepBackgroundRenderer.draw(
+            ctx, this.camera,
+            this.canvasSizeRef.width, this.canvasSizeRef.height, worldScale,
+            deepBackground, localPlayerLayer,
+        );
 
         if (this.background) {
             this.background.draw(ctx, this.camera.position, {

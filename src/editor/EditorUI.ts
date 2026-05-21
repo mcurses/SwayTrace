@@ -11,6 +11,7 @@ export interface EditorUICallbacks {
     onNodeLayerChange: (value: number) => void;
     onSeamKindChange: (kind: 'ramp' | 'portal') => void;
     onSeamLaunchVelocityChange: (value: number) => void;
+    onDeepBackgroundChange: (config: { layer: number; sprite: string; depth: number } | undefined) => void;
     onTrackNameChange: (name: string) => void;
     onPlay: () => void;
     onSave: () => void;
@@ -335,8 +336,82 @@ export class EditorUI {
         const trackNameControl = this.createTextControl('Track Name', 'Custom Track', (name) => {
             this.callbacks.onTrackNameChange(name);
         });
-        
+
         trackSection.appendChild(trackNameControl);
+
+        // E07.7: deep parallax controls
+        const deepBgRow = document.createElement('div');
+        deepBgRow.style.borderTop = '1px solid #333';
+        deepBgRow.style.marginTop = '6px';
+        deepBgRow.style.paddingTop = '6px';
+
+        const deepBgLabel = document.createElement('label');
+        deepBgLabel.style.display = 'flex';
+        deepBgLabel.style.gap = '6px';
+        deepBgLabel.style.alignItems = 'center';
+        deepBgLabel.style.fontSize = '11px';
+        deepBgLabel.style.color = '#ccc';
+        const deepBgCheckbox = document.createElement('input');
+        deepBgCheckbox.type = 'checkbox';
+        deepBgCheckbox.id = 'deep-bg-enable';
+        deepBgLabel.appendChild(deepBgCheckbox);
+        deepBgLabel.append('Deep BG when on layer ');
+        const deepBgLayer = document.createElement('input');
+        deepBgLayer.type = 'number';
+        deepBgLayer.id = 'deep-bg-layer';
+        deepBgLayer.value = '1';
+        deepBgLayer.min = '0';
+        deepBgLayer.max = '5';
+        deepBgLayer.style.width = '40px';
+        deepBgLabel.appendChild(deepBgLayer);
+        deepBgRow.appendChild(deepBgLabel);
+
+        const deepBgSpriteRow = document.createElement('div');
+        deepBgSpriteRow.style.fontSize = '11px';
+        deepBgSpriteRow.style.color = '#ccc';
+        deepBgSpriteRow.style.marginTop = '4px';
+        const deepBgSprite = document.createElement('input');
+        deepBgSprite.type = 'text';
+        deepBgSprite.id = 'deep-bg-sprite';
+        deepBgSprite.value = 'assets/decor/parallax/chasm.svg';
+        deepBgSprite.style.width = '180px';
+        deepBgSpriteRow.append('Sprite: ');
+        deepBgSpriteRow.appendChild(deepBgSprite);
+        deepBgRow.appendChild(deepBgSpriteRow);
+
+        const deepBgDepthRow = document.createElement('div');
+        deepBgDepthRow.style.fontSize = '11px';
+        deepBgDepthRow.style.color = '#ccc';
+        deepBgDepthRow.style.marginTop = '4px';
+        const deepBgDepth = document.createElement('input');
+        deepBgDepth.type = 'number';
+        deepBgDepth.id = 'deep-bg-depth';
+        deepBgDepth.value = '0.3';
+        deepBgDepth.min = '0';
+        deepBgDepth.max = '1';
+        deepBgDepth.step = '0.05';
+        deepBgDepth.style.width = '60px';
+        deepBgDepthRow.append('Depth (0=locked, 1=normal): ');
+        deepBgDepthRow.appendChild(deepBgDepth);
+        deepBgRow.appendChild(deepBgDepthRow);
+
+        const fireDeepBg = () => {
+            if (!deepBgCheckbox.checked) {
+                this.callbacks.onDeepBackgroundChange(undefined);
+                return;
+            }
+            this.callbacks.onDeepBackgroundChange({
+                layer: Number(deepBgLayer.value) || 1,
+                sprite: deepBgSprite.value || 'assets/decor/parallax/chasm.svg',
+                depth: Number(deepBgDepth.value) || 0.3,
+            });
+        };
+        deepBgCheckbox.addEventListener('change', fireDeepBg);
+        deepBgLayer.addEventListener('change', fireDeepBg);
+        deepBgSprite.addEventListener('change', fireDeepBg);
+        deepBgDepth.addEventListener('change', fireDeepBg);
+
+        trackSection.appendChild(deepBgRow);
         
         // Actions section
         const actionsSection = document.createElement('div');

@@ -92,6 +92,7 @@ export interface TrackBundle {
     regions?: TrackRegion[];           // E07.2 — additional track regions at other layers
     transitions?: LayerTransition[];   // E07.3 — zones that swap car.layer
     seamOverrides?: SeamOverride[];    // E07.6 — per-seam kind/launchZVelocity overrides
+    deepBackground?: { layer: number; sprite: string; depth: number };  // E07.7 — slow-scroll bg when player is on this layer
     derived: {
         bounds?: number[][][];
         checkpoints?: Checkpoint[];
@@ -123,6 +124,7 @@ export class EditorState {
     public regions: TrackRegion[] = [];
     public transitions: LayerTransition[] = [];
     public seamOverrides: SeamOverride[] = [];
+    public deepBackground: { layer: number; sprite: string; depth: number } | undefined;
     public createdAt: number = Date.now();
     public updatedAt: number = Date.now();
 
@@ -158,6 +160,7 @@ export class EditorState {
             seamOverrides: this.seamOverrides.length > 0
                 ? this.seamOverrides.map(o => ({ ...o }))
                 : undefined,
+            deepBackground: this.deepBackground ? { ...this.deepBackground } : undefined,
             derived: {
                 bounds: this.derived.bounds ? JSON.parse(JSON.stringify(this.derived.bounds)) : undefined,
                 checkpoints: this.derived.checkpoints ? [...this.derived.checkpoints] : undefined,
@@ -199,6 +202,7 @@ export class EditorState {
         this.seamOverrides = bundle.seamOverrides
             ? bundle.seamOverrides.map(o => ({ ...o }))
             : [];
+        this.deepBackground = bundle.deepBackground ? { ...bundle.deepBackground } : undefined;
         this.derived = {
             bounds: bundle.derived.bounds ? JSON.parse(JSON.stringify(bundle.derived.bounds)) : undefined,
             checkpoints: bundle.derived.checkpoints ? [...bundle.derived.checkpoints] : undefined,

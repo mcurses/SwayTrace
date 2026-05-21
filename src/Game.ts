@@ -95,6 +95,7 @@ class Game {
     };
     private lapCounter: LapCounter | null = null;
     private decorations: TrackDecoration[] = [];
+    private deepBackgroundConfig: { layer: number; sprite: string; depth: number } | undefined;
     private readonly layerTransitions = new LayerTransitionController();
     private showCheckpoints: boolean = false;
     private worldScale: number = .67;
@@ -534,6 +535,7 @@ class Game {
             trailRenderTimeMs,
             decorations: this.decorations,
             localPlayerLayer: localPlayer.car.layer ?? 0,
+            deepBackground: this.deepBackgroundConfig,
         });
 
         // Update UI with scores
@@ -694,9 +696,17 @@ class Game {
             this.applyExtraRegions(name);
             // E07.3: install layer-transition zones.
             this.applyLayerTransitions(name);
+            // E07.7: load deep-background config.
+            this.deepBackgroundConfig = this.loadDeepBackgroundForTrack(name);
         } catch (error) {
             console.error('Failed to load track:', name, error);
         }
+    }
+
+    private loadDeepBackgroundForTrack(name: string): { layer: number; sprite: string; depth: number } | undefined {
+        if (!Integrations.isCustomTrack(name)) return undefined;
+        const bundle = Integrations.getCustomTrackBundle(name);
+        return bundle?.deepBackground ? { ...bundle.deepBackground } : undefined;
     }
 
     private loadDecorationsForTrack(name: string): TrackDecoration[] {

@@ -131,6 +131,12 @@ export class EditorManager {
                     this.editorState.setSeamOverride(this.selectedNodeId, { launchZVelocity: value });
                 }
             },
+            onDeepBackgroundChange: (config) => {
+                if (this.editorState) {
+                    this.editorState.deepBackground = config;
+                    this.editorState.markDirty();
+                }
+            },
             onTrackNameChange: (name) => {
                 if (this.editorState) {
                     this.editorState.setTrackName(name);

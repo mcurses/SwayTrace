@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <!-- Placeholder deep-parallax background for chasms.
+       Three layered translucent "depth strata" suggesting distance. -->
+  <defs>
+    <linearGradient id="depth" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#070a14"/>
+      <stop offset="1" stop-color="#1a1f2e"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#depth)"/>
+  <g opacity="0.4">
+    <path d="M 0 380 L 128 360 L 256 400 L 384 350 L 512 390 L 512 512 L 0 512 Z" fill="#2a3140"/>
+    <path d="M 0 430 L 96 410 L 256 440 L 416 415 L 512 435 L 512 512 L 0 512 Z" fill="#1b202c"/>
+  </g>
+  <g opacity="0.18" fill="#fff">
+    <circle cx="80" cy="120" r="1"/>
+    <circle cx="180" cy="200" r="1"/>
+    <circle cx="300" cy="80" r="1"/>
+    <circle cx="450" cy="180" r="1"/>
+    <circle cx="380" cy="300" r="1"/>
+    <circle cx="120" cy="250" r="1"/>
+  </g>
+</svg>
