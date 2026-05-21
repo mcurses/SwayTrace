@@ -57,7 +57,7 @@ function generateOpenRibbon(
     points: { x: number; y: number }[],
     halfWidth: number,
     perPointScale: number[],
-): number[][] {
+): { closed: number[][]; outer: number[][]; inner: number[][] } {
     const outer: number[][] = [];
     const inner: number[][] = [];
 
@@ -77,7 +77,7 @@ function generateOpenRibbon(
         outer.push([p.x + -ty * w, p.y + tx * w]);
         inner.push([p.x + ty * w, p.y + -tx * w]);
     }
-    return [...outer, ...inner.reverse()];
+    return { closed: [...outer, ...inner.reverse()], outer, inner };
 }
 
 /**
@@ -203,6 +203,25 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
 
     const runs = buildRuns(perSampleLayer);
 
+    // Extend each chunk by `overlap` samples at each end so adjacent
+    // ribbons overlap at seams instead of leaving cap-to-cap gaps. The
+    // overlap also pushes each chunk's flat end-cap *inside* the next
+    // chunk's region — when the renderer paints higher layers on top of
+    // lower ones, the bridge ribbons cover the layer-0 caps and the
+    // visible result is one continuous track surface.
+    const N = perSampleLayer.length;
+    const overlap = 2;
+    const wrapIdx = (i: number) => ((i % N) + N) % N;
+    for (const run of runs) {
+        const first = run.indices[0];
+        const last = run.indices[run.indices.length - 1];
+        const before: number[] = [];
+        for (let k = overlap; k >= 1; k--) before.push(wrapIdx(first - k));
+        const after: number[] = [];
+        for (let k = 1; k <= overlap; k++) after.push(wrapIdx(last + k));
+        run.indices = [...before, ...run.indices, ...after];
+    }
+
     const extraRegions: TrackRegion[] = [];
     runs.forEach((run, idx) => {
         if (run.indices.length < 2) {
@@ -217,7 +236,8 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         extraRegions.push({
             id: `auto_region_L${run.layer}_${idx}`,
             layer: run.layer,
-            boundaries: [ribbon],
+            boundaries: [ribbon.closed],
+            strokes: [ribbon.outer, ribbon.inner],
         });
     });
 

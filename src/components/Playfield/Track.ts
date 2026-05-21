@@ -1,6 +1,6 @@
 import {constrain, Dimensions} from "../../utils/Utils";
 import Vector from "../../utils/Vector"
-import {drawPolylineShape, drawCRSplinePath} from "./PlayfieldUtils";
+import {drawPolylineShape, drawCRSplinePath, drawCRSplineOpen} from "./PlayfieldUtils";
 import {createShader, createProgram, createTexture} from "../../utils/WebGLUtils";
 import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
 
@@ -48,6 +48,10 @@ class Track {
     // are added via setExtraRegions().
     private extraLayers: Map<number, LayerCollision> = new Map();
     private extraBoundariesForRender: number[][][][] = [];
+    // Optional open polylines (per region, parallel to extraBoundariesForRender).
+    // When present they're stroked instead of the closed boundary, so cap
+    // edges don't render as visible black lines.
+    private extraStrokesForRender: (number[][][] | undefined)[] = [];
     
     // Smooth rendering cache
     private smoothPath: Path2D | null = null;
@@ -164,10 +168,15 @@ class Track {
      * Multiple regions on the same layer are MERGED — collision walks all
      * rings; render draws all rings.
      */
-    setExtraRegions(regions: { layer: number; boundaries: number[][][] }[]): void {
+    setExtraRegions(regions: { layer: number; boundaries: number[][][]; strokes?: number[][][] }[]): void {
         this.extraLayers.clear();
         this.extraBoundariesForRender = [];
-        for (const region of regions) {
+        this.extraStrokesForRender = [];
+        // Render bottom-up so higher layers (bridges) paint over lower
+        // ones (lobe surfaces) — covers the chunk caps that would
+        // otherwise show as black strokes inside the track.
+        const sortedRegions = [...regions].sort((a, b) => a.layer - b.layer);
+        for (const region of sortedRegions) {
             const ringAreas = region.boundaries.map(ring => this.computeSignedArea(ring));
             const outerIndex = ringAreas.reduce((maxIdx, area, idx, areas) =>
                 Math.abs(area) > Math.abs(areas[maxIdx]) ? idx : maxIdx, 0);
@@ -192,6 +201,7 @@ class Track {
                 });
             }
             this.extraBoundariesForRender.push(region.boundaries);
+            this.extraStrokesForRender.push(region.strokes);
         }
     }
 
@@ -272,10 +282,26 @@ class Track {
 
         // E07.2 / fig-8 fix: paint per-layer regions. When suppressPrimary is
         // true these carry the entire track surface (including layer 0).
+        // Pass 1 — fills, in render order (bottom layers first, so higher
+        // layers overpaint lower ones).
         for (const regionBoundaries of this.extraBoundariesForRender) {
             const path = drawCRSplinePath(regionBoundaries, 1, this.smoothTension);
             ctx.fill(path, 'evenodd');
-            ctx.stroke(path);
+        }
+        // Pass 2 — strokes. When the region carries open `strokes`
+        // polylines (chunked ribbons), stroke ONLY those so cap edges
+        // stay invisible. Otherwise fall back to stroking the closed
+        // boundary. Done after all fills so strokes always sit on top.
+        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
+            const strokes = this.extraStrokesForRender[i];
+            if (strokes) {
+                for (const line of strokes) {
+                    ctx.stroke(drawCRSplineOpen(line, 1, this.smoothTension));
+                }
+            } else {
+                const path = drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension);
+                ctx.stroke(path);
+            }
         }
 
 

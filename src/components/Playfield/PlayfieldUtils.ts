@@ -33,6 +33,38 @@ export function drawPolylineShape(
     ctx.stroke();
 }
 
+/**
+ * Catmull-Rom spline as an OPEN polyline (no wrap edge, no closePath).
+ * Endpoints are extended by reflection so the curve doesn't slope away
+ * at the caps. Used for chunked ribbon strokes.
+ */
+export function drawCRSplineOpen(
+    line: number[][],
+    scale = 1,
+    tension = 0.5,
+): Path2D {
+    const path = new Path2D();
+    const n = line.length;
+    if (n < 2) return path;
+    const ghostStart: number[] = [2 * line[0][0] - line[1][0], 2 * line[0][1] - line[1][1]];
+    const ghostEnd: number[] = [2 * line[n - 1][0] - line[n - 2][0], 2 * line[n - 1][1] - line[n - 2][1]];
+    const P = (i: number) => (i < 0 ? ghostStart : i >= n ? ghostEnd : line[i]);
+    path.moveTo(line[0][0] * scale, line[0][1] * scale);
+    for (let i = 0; i < n - 1; i++) {
+        const p0 = P(i - 1);
+        const p1 = P(i);
+        const p2 = P(i + 1);
+        const p3 = P(i + 2);
+        const t = tension;
+        const c1x = (p1[0] + (p2[0] - p0[0]) * (t / 6)) * scale;
+        const c1y = (p1[1] + (p2[1] - p0[1]) * (t / 6)) * scale;
+        const c2x = (p2[0] - (p3[0] - p1[0]) * (t / 6)) * scale;
+        const c2y = (p2[1] - (p3[1] - p1[1]) * (t / 6)) * scale;
+        path.bezierCurveTo(c1x, c1y, c2x, c2y, p2[0] * scale, p2[1] * scale);
+    }
+    return path;
+}
+
 export function drawCRSplinePath(
     rings: number[][][],
     scale = 1,

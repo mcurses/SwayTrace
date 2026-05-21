@@ -869,6 +869,7 @@ class Game {
         const scaled = collected.map(region => ({
             layer: region.layer,
             boundaries: region.boundaries.map(ring => ring.map(pt => [pt[0] * s, pt[1] * s])),
+            strokes: region.strokes?.map(line => line.map(pt => [pt[0] * s, pt[1] * s])),
         }));
         this.track.setExtraRegions(scaled);
         this.track.setSuppressPrimary(suppressPrimary);

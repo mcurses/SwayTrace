@@ -42,6 +42,14 @@ export interface TrackRegion {
     id: string;
     layer: number;
     boundaries: number[][][];   // editor units (multiply by EDITOR_TO_WORLD_SCALE for world)
+    /**
+     * Optional OPEN polylines used for stroking the visible track edges,
+     * separately from the closed `boundaries` (which carry the cap edges
+     * needed for fill/collision). Lets chunked ribbons stroke only their
+     * real walls — caps become invisible interior seams hidden under the
+     * neighbouring chunk.
+     */
+    strokes?: number[][][];
     surface?: 'asphalt' | 'grass' | 'sand';  // recorded for forward-compat; not yet consumed
     /** E07.4: extra background layers that render BEHIND the standard parallax when the camera is over this region's centre. */
     deepBackground?: { layers: { src: string; depth: number }[] };
