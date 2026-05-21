@@ -2,6 +2,7 @@ import { EditorState, TrackBundle } from '../editor/EditorState';
 import { EditorViewport } from '../editor/EditorViewport';
 import { EditorPath } from '../editor/EditorPath';
 import { BoundsGenerator } from '../editor/BoundsGenerator';
+import { chunkByLayer } from '../editor/LayerChunker';
 import { EditorUI, EditorTool } from '../editor/EditorUI';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
@@ -587,10 +588,19 @@ export class EditorManager {
 
     private drawGhostPreview(): void {
         if (!this.editorCtx || !this.boundsGenerator || !this.editorState) return;
-        
-        const preview = this.boundsGenerator.generateGhostPreview(this.editorState);
-        
-        // Draw centerline
+
+        // 8.5 — when any node carries a non-zero layer, run the same
+        // chunker the runtime does and render its per-chunk ribbons so the
+        // editor preview matches what you'll drive on. Falls back to the
+        // legacy single-loop offset preview for flat (layer 0 only) tracks.
+        const state = this.editorState;
+        const hasLayered = state.centerPath.some(n => (n.layer ?? 0) !== 0);
+        if (hasLayered && state.centerPath.length >= 2) {
+            this.drawChunkedRibbonPreview();
+            return;
+        }
+
+        const preview = this.boundsGenerator.generateGhostPreview(state);
         if (preview.centerline.length > 1) {
             this.editorCtx.strokeStyle = 'rgba(255, 255, 0, 0.8)';
             this.editorCtx.lineWidth = 2;
@@ -602,10 +612,55 @@ export class EditorManager {
             this.editorCtx.closePath();
             this.editorCtx.stroke();
         }
-        
-        // Draw bounds
         this.drawBoundsPreview(preview.outer, 'rgba(255, 255, 255, 0.5)');
         this.drawBoundsPreview(preview.inner, 'rgba(255, 255, 255, 0.5)');
+    }
+
+    private drawChunkedRibbonPreview(): void {
+        if (!this.editorCtx || !this.editorState || !this.editorPath) return;
+        const state = this.editorState;
+        this.editorPath.setNodes(state.centerPath);
+        const samples = this.editorPath.resampleWithParams(state.resampleN);
+        if (samples.length < 2) return;
+        const widthSeries = samples.map((_, i) => {
+            const idx = Math.min(state.widthProfile.length - 1, i);
+            return state.widthProfile[idx] ?? 1;
+        });
+        const { extraRegions } = chunkByLayer({
+            centerPath: state.centerPath,
+            samples,
+            defaultWidth: state.defaultWidth,
+            widthProfile: widthSeries,
+            seamOverrides: state.seamOverrides,
+        });
+        // Sort low-layer first so higher layers render on top — same as runtime.
+        const sorted = [...extraRegions].sort((a, b) => a.layer - b.layer);
+        for (const region of sorted) {
+            const hue = region.layer === 0 ? 50 : (180 + region.layer * 60) % 360;
+            const fill = `hsla(${hue}, 80%, 50%, 0.18)`;
+            const stroke = `hsla(${hue}, 80%, 60%, 0.85)`;
+            const ring = region.boundaries[0];
+            if (!ring || ring.length < 3) continue;
+            this.editorCtx.fillStyle = fill;
+            this.editorCtx.beginPath();
+            this.editorCtx.moveTo(ring[0][0], ring[0][1]);
+            for (let i = 1; i < ring.length; i++) this.editorCtx.lineTo(ring[i][0], ring[i][1]);
+            this.editorCtx.closePath();
+            this.editorCtx.fill();
+            // Stroke open outer + inner polylines if present (skip cap edges).
+            const strokes = region.strokes;
+            if (strokes) {
+                this.editorCtx.strokeStyle = stroke;
+                this.editorCtx.lineWidth = 1.5;
+                for (const line of strokes) {
+                    if (line.length < 2) continue;
+                    this.editorCtx.beginPath();
+                    this.editorCtx.moveTo(line[0][0], line[0][1]);
+                    for (let i = 1; i < line.length; i++) this.editorCtx.lineTo(line[i][0], line[i][1]);
+                    this.editorCtx.stroke();
+                }
+            }
+        }
     }
 
     private drawBoundsPreview(bounds: number[][], color: string): void {
