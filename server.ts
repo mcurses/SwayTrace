@@ -3,19 +3,23 @@ const http = require('http');
 const cors = require('cors');
 const WS = require('ws');
 const protobuf = require('protobufjs');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { performance: perfHooks } = require('perf_hooks');
 
 const app = express();
 const server = http.createServer(app);
 
 app.use(cors());
+app.use(express.json({ limit: '1mb' }));
 
 const wss = new WS.Server({ server, path: '/ws' });
 
 let PlayerState = null;
-const seqMap = new Map(); // WebSocket -> sequence number
+const seqMap = new Map();
 
-protobuf.load(require('path').join(__dirname, 'src', 'assets', 'player.proto'), (err, root) => {
+protobuf.load(path.join(__dirname, 'src', 'assets', 'player.proto'), (err, root) => {
     if (err) {
         console.error("Failed to load protobuf:", err);
         process.exit(1);
@@ -72,8 +76,113 @@ wss.on('connection', (ws) => {
     });
 });
 
-app.get('/healthz', (_req, res) => res.send('ok'));
+// --- Track sharing (E05) ---
 
-server.listen(3000, () => {
-    console.log('Listening on port 3000');
+const TRACKS_DIR = path.join(os.homedir(), '.swaytrace', 'tracks');
+fs.mkdirSync(TRACKS_DIR, { recursive: true });
+
+const SHARED_ID_PATTERN = /^[a-z0-9]{8,32}$/;
+const MAX_LIST_RESULTS = 50;
+
+function generateTrackId(): string {
+    return Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+}
+
+function validateBundle(bundle: any): boolean {
+    return !!bundle
+        && typeof bundle === 'object'
+        && typeof bundle.version === 'number'
+        && typeof bundle.name === 'string'
+        && bundle.name.length > 0 && bundle.name.length <= 80
+        && typeof bundle.mapSize === 'object'
+        && typeof bundle.mapSize.width === 'number'
+        && typeof bundle.mapSize.height === 'number'
+        && Array.isArray(bundle.centerPath)
+        && typeof bundle.defaultWidth === 'number'
+        && Array.isArray(bundle.widthProfile)
+        && typeof bundle.resampleN === 'number'
+        && typeof bundle.derived === 'object';
+}
+
+function trackPath(id: string): string | null {
+    if (!SHARED_ID_PATTERN.test(id)) {
+        return null;
+    }
+    return path.join(TRACKS_DIR, `${id}.json`);
+}
+
+app.post('/tracks', (req: any, res: any) => {
+    const bundle = req.body;
+    if (!validateBundle(bundle)) {
+        return res.status(400).json({ error: 'invalid track bundle' });
+    }
+
+    const id = generateTrackId();
+    const now = Date.now();
+    const stored = {
+        ...bundle,
+        id,
+        createdAt: now,
+        updatedAt: now,
+    };
+
+    const dest = trackPath(id);
+    if (!dest) {
+        return res.status(500).json({ error: 'failed to derive storage path' });
+    }
+    fs.writeFileSync(dest, JSON.stringify(stored));
+
+    res.json({ id, url: `/?track=${id}` });
 });
+
+app.get('/tracks/:id', (req: any, res: any) => {
+    const filePath = trackPath(req.params.id);
+    if (!filePath) {
+        return res.status(400).json({ error: 'invalid track id' });
+    }
+    if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ error: 'not found' });
+    }
+    try {
+        const data = fs.readFileSync(filePath, 'utf8');
+        res.type('application/json').send(data);
+    } catch (err) {
+        console.error('Failed to read track', req.params.id, err);
+        res.status(500).json({ error: 'read failed' });
+    }
+});
+
+app.get('/tracks', (_req: any, res: any) => {
+    try {
+        const entries = fs.readdirSync(TRACKS_DIR)
+            .filter((f: string) => f.endsWith('.json'));
+
+        const items = entries.map((file: string) => {
+            try {
+                const parsed = JSON.parse(fs.readFileSync(path.join(TRACKS_DIR, file), 'utf8'));
+                return {
+                    id: parsed.id,
+                    name: parsed.name,
+                    createdAt: parsed.createdAt,
+                };
+            } catch {
+                return null;
+            }
+        }).filter((item: any) => item !== null);
+
+        items.sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0));
+        res.json(items.slice(0, MAX_LIST_RESULTS));
+    } catch (err) {
+        console.error('Failed to list tracks', err);
+        res.status(500).json({ error: 'list failed' });
+    }
+});
+
+app.get('/healthz', (_req: any, res: any) => res.send('ok'));
+
+const PORT = Number(process.env.PORT) || 3000;
+server.listen(PORT, () => {
+    console.log(`Listening on port ${PORT}`);
+});
+
+export {};
