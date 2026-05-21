@@ -666,6 +666,25 @@ export class EditorManager {
         return this.editorCanvas?.style.display !== 'none';
     }
 
+    /** E07 agent facade — direct access for programmatic test/build flows. */
+    public getEditorState(): EditorState | null {
+        return this.editorState;
+    }
+
+    /** E07 agent facade — pull the bounds + chunked regions + auto-transitions
+     *  the runtime would see if the current draft were exported right now. */
+    public previewExport() {
+        if (!this.editorState || !this.boundsGenerator) return null;
+        this.ensureDerivedUpToDate();
+        return {
+            bundle: this.editorState.toBundle(),
+            primaryBounds: this.editorState.derived.bounds ?? null,
+            primaryBoundsRingCount: (this.editorState.derived.bounds ?? []).length,
+            primaryBoundsRingSizes: (this.editorState.derived.bounds ?? []).map(r => r.length),
+            nodeLayers: this.editorState.centerPath.map(n => n.layer ?? 0),
+        };
+    }
+
     public loadCustomOrEmpty(sessionTrackName: string): void {
         if (!this.editorState || !this.editorPath || !this.editorUI) return;
         
