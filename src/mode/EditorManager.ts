@@ -114,6 +114,12 @@ export class EditorManager {
                     this.editorState.markDirty();
                 }
             },
+            onNodeLayerChange: (value) => {
+                if (this.selectedNodeId && this.editorState) {
+                    const clamped = Math.max(0, Math.min(5, Math.round(value)));
+                    this.editorState.setNodeLayer(this.selectedNodeId, clamped);
+                }
+            },
             onTrackNameChange: (name) => {
                 if (this.editorState) {
                     this.editorState.setTrackName(name);
@@ -565,10 +571,19 @@ export class EditorManager {
         for (const node of this.editorState.centerPath) {
             const isSelected = node.id === this.selectedNodeId;
             const isSmooth = node.type === 'smooth';
-            
-            this.editorCtx.fillStyle = isSelected ? 'rgba(255, 100, 100, 0.8)' : 
-                                     isSmooth ? 'rgba(100, 150, 255, 0.8)' : 'rgba(255, 255, 100, 0.8)';
-            
+            const nodeLayer = node.layer ?? 0;
+
+            // E07.5: tint by layer. Layer 0 keeps the original colour; higher
+            // layers shift to distinct hues so the bridge is visually obvious.
+            let fill = isSelected ? 'rgba(255, 100, 100, 0.9)' :
+                       isSmooth ? 'rgba(100, 150, 255, 0.8)' : 'rgba(255, 255, 100, 0.8)';
+            if (nodeLayer > 0 && !isSelected) {
+                // cyan-shifted for layer 1, magenta for 2, etc.
+                const hue = (180 + nodeLayer * 60) % 360;
+                fill = `hsla(${hue}, 80%, 60%, 0.9)`;
+            }
+            this.editorCtx.fillStyle = fill;
+
             this.editorCtx.beginPath();
             if (isSmooth) {
                 this.editorCtx.arc(node.x, node.y, nodeSize, 0, Math.PI * 2);
@@ -576,10 +591,17 @@ export class EditorManager {
                 this.editorCtx.rect(node.x - nodeSize, node.y - nodeSize, nodeSize * 2, nodeSize * 2);
             }
             this.editorCtx.fill();
-            
+
             this.editorCtx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
             this.editorCtx.lineWidth = 2 / transform.scale;
             this.editorCtx.stroke();
+
+            // Small layer label for non-zero layers
+            if (nodeLayer > 0) {
+                this.editorCtx.fillStyle = 'rgba(255,255,255,0.95)';
+                this.editorCtx.font = `${12 / transform.scale}px sans-serif`;
+                this.editorCtx.fillText(`L${nodeLayer}`, node.x + nodeSize + 2, node.y + nodeSize - 2);
+            }
         }
     }
 

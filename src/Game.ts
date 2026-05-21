@@ -32,8 +32,9 @@ import { EditorUI } from "./editor/EditorUI";
 import { Serializer } from "./editor/Serializer";
 import { Integrations } from "./editor/Integrations";
 import { fetchSharedTrack, isSharedTrackId, localIdForShared } from "./net/TrackSharingClient";
-import type { TrackDecoration, LayerTransition } from "./editor/EditorState";
+import type { TrackDecoration, LayerTransition, TrackRegion } from "./editor/EditorState";
 import { LayerTransitionController } from "./race/LayerTransitionController";
+import { chunkByLayer } from "./editor/LayerChunker";
 import {EDITOR_GRID_SIZE, EDITOR_TO_WORLD_SCALE} from "./config/Scale";
 import { mountUI } from "./ui/mount";
 import { GameLoop } from "./core/GameLoop";
@@ -722,12 +723,43 @@ class Game {
             return;
         }
         const bundle = Integrations.getCustomTrackBundle(name);
-        if (!bundle?.transitions || bundle.transitions.length === 0) {
+        if (!bundle) {
             this.layerTransitions.setTransitions([]);
             return;
         }
         const s = EDITOR_TO_WORLD_SCALE;
-        const scaled: LayerTransition[] = bundle.transitions.map(t => ({
+        const collected: LayerTransition[] = [];
+
+        // E07.5: auto-derived seam transitions at every layer-change in the centerline.
+        const hasLayeredNodes = bundle.centerPath.some(n => (n.layer ?? 0) !== 0);
+        if (hasLayeredNodes && bundle.centerPath.length >= 2) {
+            const path = new EditorPath();
+            path.setNodes(bundle.centerPath);
+            const samples = path.resampleWithParams(bundle.resampleN);
+            const widthSeries = samples.map((_, i) => {
+                const profileIdx = Math.min(bundle.widthProfile.length - 1, i);
+                return bundle.widthProfile[profileIdx] ?? 1;
+            });
+            const { autoTransitions } = chunkByLayer({
+                centerPath: bundle.centerPath,
+                samples,
+                defaultWidth: bundle.defaultWidth,
+                widthProfile: widthSeries,
+            });
+            collected.push(...autoTransitions);
+        }
+
+        // Plus any manually authored transitions in the bundle.
+        if (bundle.transitions) {
+            collected.push(...bundle.transitions);
+        }
+
+        if (collected.length === 0) {
+            this.layerTransitions.setTransitions([]);
+            return;
+        }
+
+        const scaled: LayerTransition[] = collected.map(t => ({
             ...t,
             polygon: t.polygon.map(p => [p[0] * s, p[1] * s]),
         }));
@@ -741,13 +773,46 @@ class Game {
             return;
         }
         const bundle = Integrations.getCustomTrackBundle(name);
-        if (!bundle?.regions || bundle.regions.length === 0) {
+        if (!bundle) {
             this.track.setExtraRegions([]);
             this.track.draw(this.trackCtx);
             return;
         }
+
         const s = EDITOR_TO_WORLD_SCALE;
-        const scaled = bundle.regions.map(region => ({
+        const collected: TrackRegion[] = [];
+
+        // E07.5: auto-derived per-layer chunks from the centerline.
+        const hasLayeredNodes = bundle.centerPath.some(n => (n.layer ?? 0) !== 0);
+        if (hasLayeredNodes && bundle.centerPath.length >= 2) {
+            const path = new EditorPath();
+            path.setNodes(bundle.centerPath);
+            const samples = path.resampleWithParams(bundle.resampleN);
+            const widthSeries = samples.map((_, i) => {
+                const profileIdx = Math.min(bundle.widthProfile.length - 1, i);
+                return bundle.widthProfile[profileIdx] ?? 1;
+            });
+            const { extraRegions } = chunkByLayer({
+                centerPath: bundle.centerPath,
+                samples,
+                defaultWidth: bundle.defaultWidth,
+                widthProfile: widthSeries,
+            });
+            collected.push(...extraRegions);
+        }
+
+        // E07.2: explicit independent regions in the bundle (Case B authoring).
+        if (bundle.regions) {
+            collected.push(...bundle.regions);
+        }
+
+        if (collected.length === 0) {
+            this.track.setExtraRegions([]);
+            this.track.draw(this.trackCtx);
+            return;
+        }
+
+        const scaled = collected.map(region => ({
             layer: region.layer,
             boundaries: region.boundaries.map(ring => ring.map(pt => [pt[0] * s, pt[1] * s])),
         }));

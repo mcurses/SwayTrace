@@ -8,6 +8,7 @@ export interface EditorUICallbacks {
     onResampleChange: (n: number) => void;
     onAutoShrinkToggle: (enabled: boolean) => void;
     onNodeWidthChange: (value: number) => void;
+    onNodeLayerChange: (value: number) => void;
     onTrackNameChange: (name: string) => void;
     onPlay: () => void;
     onSave: () => void;
@@ -263,15 +264,22 @@ export class EditorUI {
         }, 0.05);
         nodeWidthControl.id = 'node-width-control';
         this.setNodeWidthControlEnabled(false);
-        
+
+        const nodeLayerControl = this.createNumberControl('Node Layer', 0, 5, 0, (value) => {
+            this.callbacks.onNodeLayerChange(value);
+        });
+        nodeLayerControl.id = 'node-layer-control';
+        this.setNodeLayerControlEnabled(false);
+
         const hintsLabel = document.createElement('div');
         hintsLabel.style.fontSize = '10px';
         hintsLabel.style.color = '#999';
         hintsLabel.style.lineHeight = '1.2';
-        hintsLabel.innerHTML = 'Double-click: Toggle type<br/>Alt+drag: Break symmetry<br/>Shift+drag: Constrain angle<br/>Width multiplies default track width at this node';
-        
+        hintsLabel.innerHTML = 'Double-click: Toggle type<br/>Alt+drag: Break symmetry<br/>Shift+drag: Constrain angle<br/>Width multiplies default track width at this node<br/>Layer 0 = ground; layer 1+ = bridge/overpass (auto-seams generated)';
+
         nodeSection.appendChild(nodeTypeLabel);
         nodeSection.appendChild(nodeWidthControl);
+        nodeSection.appendChild(nodeLayerControl);
         nodeSection.appendChild(hintsLabel);
         
         // Track section
@@ -519,8 +527,30 @@ export class EditorUI {
             
             this.setNodeWidthControlEnabled(true);
             this.setNodeWidthControlValue(node.widthScale ?? 1.0);
+            this.setNodeLayerControlEnabled(true);
+            this.setNodeLayerControlValue(node.layer ?? 0);
         } else {
             this.setNodeWidthControlEnabled(false);
+            this.setNodeLayerControlEnabled(false);
+        }
+    }
+
+    public setNodeLayerControlEnabled(enabled: boolean): void {
+        const control = this.container.querySelector('#node-layer-control') as HTMLElement;
+        if (control) {
+            const input = control.querySelector('input[type="number"]') as HTMLInputElement;
+            if (input) {
+                input.disabled = !enabled;
+                control.style.opacity = enabled ? '1' : '0.5';
+            }
+        }
+    }
+
+    public setNodeLayerControlValue(value: number): void {
+        const control = this.container.querySelector('#node-layer-control') as HTMLElement;
+        if (control) {
+            const input = control.querySelector('input[type="number"]') as HTMLInputElement;
+            if (input) input.value = String(value);
         }
     }
 

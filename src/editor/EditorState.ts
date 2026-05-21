@@ -9,6 +9,7 @@ export interface BezierNode {
     handleIn?: { x: number; y: number }; // Relative vector from node position
     handleOut?: { x: number; y: number }; // Relative vector from node position
     widthScale?: number; // Multiplier for default width at this node (default 1.0)
+    layer?: number; // E07.5 — track layer this node belongs to; default 0 (ground)
 }
 
 export interface FinishLine {
@@ -156,10 +157,13 @@ export class EditorState {
         this.mapSize = bundle.mapSize;
         this.background = bundle.background;
         this.centerPath = [...bundle.centerPath];
-        // Ensure all nodes have widthScale
+        // Ensure all nodes have widthScale + layer
         this.centerPath.forEach(node => {
             if (node.widthScale === undefined) {
                 node.widthScale = 1.0;
+            }
+            if (node.layer === undefined) {
+                node.layer = 0;
             }
         });
         this.defaultWidth = bundle.defaultWidth;
@@ -233,8 +237,31 @@ export class EditorState {
         if (node.widthScale === undefined) {
             node.widthScale = 1.0;
         }
+        if (node.layer === undefined) {
+            node.layer = 0;
+        }
         this.centerPath.push(node);
         this.markDirty();
+    }
+
+    public setNodeLayer(nodeId: string, layer: number): void {
+        const node = this.centerPath.find(n => n.id === nodeId);
+        if (node) {
+            node.layer = layer;
+            this.markDirty();
+        }
+    }
+
+    public setNodesLayer(nodeIds: string[], layer: number): void {
+        const set = new Set(nodeIds);
+        let changed = false;
+        for (const node of this.centerPath) {
+            if (set.has(node.id)) {
+                node.layer = layer;
+                changed = true;
+            }
+        }
+        if (changed) this.markDirty();
     }
 
     public removeNode(nodeId: string): void {
