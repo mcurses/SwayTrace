@@ -13,3 +13,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 04 | [server-authoritative](epics/04_server-authoritative/STORIES.md) | Low | ⏸ Deferred (2026-05-21) | 03 |
 | 05 | [track-sharing](epics/05_track-sharing/STORIES.md) | Medium | ✅ Complete | 03 |
 | 06 | [full-strict](epics/06_full-strict/STORIES.md) | Low | Not Started | 01 |
+| 07 | [layered-tracks](epics/07_layered-tracks/STORIES.md) | Medium | Not Started | 05 |
