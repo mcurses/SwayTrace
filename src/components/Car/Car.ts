@@ -14,6 +14,8 @@ class Car {
     boostFactor: number = 1.0;
 
     isDrifting: boolean;
+    /** Which track layer the car is currently on. E07.2 default 0. Story 7.3 swaps via transitions. */
+    layer: number = 0;
     isColliding: boolean;
     id: string;
     trail: Trail;

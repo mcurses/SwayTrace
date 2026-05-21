@@ -12,6 +12,13 @@ interface WallHit {
     wallEnd: Vector;
 }
 
+interface LayerCollision {
+    boundaries: number[][][];
+    ringAreas: number[];
+    outerIndex: number;
+    inwardSign: number[];
+}
+
 class Track {
     name: string;
     boundaries: number[][][];
@@ -23,11 +30,17 @@ class Track {
     color2Location: WebGLUniformLocation;
     texture: WebGLTexture;
     checkpoints: Checkpoint[] = [];
-    
-    // Ring metadata for collision normals
+
+    // Ring metadata for collision normals (primary / layer 0)
     private ringAreas: number[] = [];
     private outerIndex: number = 0;
     private inwardSign: number[] = [];
+
+    // E07.2: additional layers' collision data, keyed by layer index.
+    // Layer 0 is the primary track (above). Other layers (bridges, tunnels)
+    // are added via setExtraRegions().
+    private extraLayers: Map<number, LayerCollision> = new Map();
+    private extraBoundariesForRender: number[][][][] = [];
     
     // Smooth rendering cache
     private smoothPath: Path2D | null = null;
@@ -126,33 +139,51 @@ class Track {
         }
     }
 
+    /**
+     * E07.2: install extra collision regions on layers above 0. Already-scaled
+     * to world coordinates. Existing layer-0 boundaries remain on `this.boundaries`.
+     */
+    setExtraRegions(regions: { layer: number; boundaries: number[][][] }[]): void {
+        this.extraLayers.clear();
+        this.extraBoundariesForRender = [];
+        for (const region of regions) {
+            if (region.layer === 0) continue; // layer 0 is the primary track
+            const ringAreas = region.boundaries.map(ring => this.computeSignedArea(ring));
+            const outerIndex = ringAreas.reduce((maxIdx, area, idx, areas) =>
+                Math.abs(area) > Math.abs(areas[maxIdx]) ? idx : maxIdx, 0);
+            const inwardSign = ringAreas.map(area => area >= 0 ? 1 : -1);
+            this.extraLayers.set(region.layer, {
+                boundaries: region.boundaries,
+                ringAreas,
+                outerIndex,
+                inwardSign,
+            });
+            this.extraBoundariesForRender.push(region.boundaries);
+        }
+    }
+
     getWallHit(car): WallHit {
-        // Iterate over each boundary line
-        for (let side = 0; side < this.boundaries.length; side++) {
-            let sideBoundaries = this.boundaries[side]
+        const carLayer = (car?.layer ?? 0) | 0;
+        const collision: LayerCollision = carLayer === 0
+            ? { boundaries: this.boundaries, ringAreas: this.ringAreas, outerIndex: this.outerIndex, inwardSign: this.inwardSign }
+            : (this.extraLayers.get(carLayer) ?? { boundaries: [], ringAreas: [], outerIndex: 0, inwardSign: [] });
+
+        for (let side = 0; side < collision.boundaries.length; side++) {
+            const sideBoundaries = collision.boundaries[side];
             for (let i = 0; i < sideBoundaries.length - 1; i++) {
-                let start = new Vector(sideBoundaries[i][0], sideBoundaries[i][1]);
-                let end = new Vector(sideBoundaries[i + 1][0], sideBoundaries[i + 1][1]);
-                let carPos = car.position;
+                const start = new Vector(sideBoundaries[i][0], sideBoundaries[i][1]);
+                const end = new Vector(sideBoundaries[i + 1][0], sideBoundaries[i + 1][1]);
+                const carPos = car.position;
 
-                // Calculate the distance from the car to the boundary line
-                let lineDist = Vector.dist(carPos, this.closestPointOnLine(start, end, carPos));
+                const lineDist = Vector.dist(carPos, this.closestPointOnLine(start, end, carPos));
 
-                // Check if the distance is less than the car's size (assuming the car is a circle with diameter of car.l)
                 if (lineDist < car.carType.dimensions.length / 2) {
-                    // Calculate the normal vector
-                    let boundaryVector = Vector.sub(end, start);
-                    // Base left normal (-dy, dx)
+                    const boundaryVector = Vector.sub(end, start);
                     let normalVector = new Vector(-boundaryVector.y, boundaryVector.x);
-                    
-                    // Make it "inward" for the ring (CCW => left is inward)
-                    normalVector = normalVector.mult(this.inwardSign[side] || 1);
-                    
-                    // For inner rings, flip to push cars OUT of the hole (into the track)
-                    if (side !== this.outerIndex) {
+                    normalVector = normalVector.mult(collision.inwardSign[side] || 1);
+                    if (side !== collision.outerIndex) {
                         normalVector = normalVector.mult(-1);
                     }
-                    
                     normalVector = normalVector.normalize();
 
                     return {
@@ -160,25 +191,24 @@ class Track {
                         normalVector,
                         wallStart: start,
                         wallEnd: end,
-                    }
-
+                    };
                 }
             }
         }
 
-        return null
+        return null;
     }
 
     draw(ctx: CanvasRenderingContext2D) {
         ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-        
+
         // Set the style for the track
         ctx.fillStyle = 'rgb(60,60,60)';
         ctx.strokeStyle = 'rgb(0,0,0)';
         ctx.lineWidth = 20;
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
-        
+
         if (this.useSmoothRendering && this.smoothPath) {
             // Even-odd rule keeps inner rings as holes
             ctx.fill(this.smoothPath, 'evenodd');
@@ -186,6 +216,14 @@ class Track {
         } else {
             // Fallback: original polyline rendering
             drawPolylineShape(ctx, this.boundaries, 1);
+        }
+
+        // E07.2: paint extra layers on top of layer 0 (no per-layer styling yet —
+        // they're visually identical; story 7.4 adds region-specific styling).
+        for (const regionBoundaries of this.extraBoundariesForRender) {
+            const path = drawCRSplinePath(regionBoundaries, 1, this.smoothTension);
+            ctx.fill(path, 'evenodd');
+            ctx.stroke(path);
         }
 
 

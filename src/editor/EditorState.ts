@@ -31,6 +31,19 @@ export interface TrackDecoration {
     aboveLayer: number;       // decoration draws over cars whose layer is strictly less
 }
 
+/**
+ * One layer of track. The primary (layer 0) track lives in the legacy
+ * `derived.bounds` field; additional regions go here. A region's `layer`
+ * is what the car's `layer` matches against for collision filtering and
+ * for decoration occlusion (E07.2).
+ */
+export interface TrackRegion {
+    id: string;
+    layer: number;
+    boundaries: number[][][];   // editor units (multiply by EDITOR_TO_WORLD_SCALE for world)
+    surface?: 'asphalt' | 'grass' | 'sand';  // recorded for forward-compat; not yet consumed
+}
+
 export interface TrackBundle {
     version: number;
     id: string;
@@ -45,6 +58,7 @@ export interface TrackBundle {
     manualBounds?: number[][][];
     finishLine?: FinishLine;
     decorations?: TrackDecoration[];   // E07.1 — optional, legacy bundles omit
+    regions?: TrackRegion[];           // E07.2 — additional track regions at other layers
     derived: {
         bounds?: number[][][];
         checkpoints?: Checkpoint[];
@@ -73,6 +87,7 @@ export class EditorState {
     public trackName: string = 'Custom Track';
     public background: string = 'starField';
     public decorations: TrackDecoration[] = [];
+    public regions: TrackRegion[] = [];
     public createdAt: number = Date.now();
     public updatedAt: number = Date.now();
 
@@ -99,6 +114,9 @@ export class EditorState {
             manualBounds: this.manualBounds ? JSON.parse(JSON.stringify(this.manualBounds)) : undefined,
             finishLine: this.finishLine ? { ...this.finishLine } : undefined,
             decorations: this.decorations.length > 0 ? this.decorations.map(d => ({ ...d })) : undefined,
+            regions: this.regions.length > 0
+                ? this.regions.map(r => ({ ...r, boundaries: JSON.parse(JSON.stringify(r.boundaries)) }))
+                : undefined,
             derived: {
                 bounds: this.derived.bounds ? JSON.parse(JSON.stringify(this.derived.bounds)) : undefined,
                 checkpoints: this.derived.checkpoints ? [...this.derived.checkpoints] : undefined,
@@ -128,6 +146,9 @@ export class EditorState {
         this.manualBounds = bundle.manualBounds ? JSON.parse(JSON.stringify(bundle.manualBounds)) : undefined;
         this.finishLine = bundle.finishLine ? { ...bundle.finishLine } : undefined;
         this.decorations = bundle.decorations ? bundle.decorations.map(d => ({ ...d })) : [];
+        this.regions = bundle.regions
+            ? bundle.regions.map(r => ({ ...r, boundaries: JSON.parse(JSON.stringify(r.boundaries)) }))
+            : [];
         this.derived = {
             bounds: bundle.derived.bounds ? JSON.parse(JSON.stringify(bundle.derived.bounds)) : undefined,
             checkpoints: bundle.derived.checkpoints ? [...bundle.derived.checkpoints] : undefined,

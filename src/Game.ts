@@ -506,7 +506,7 @@ class Game {
             frameStepMs: this._lastStepMs,
             trailRenderTimeMs,
             decorations: this.decorations,
-            localPlayerLayer: 0,
+            localPlayerLayer: localPlayer.car.layer ?? 0,
         });
 
         // Update UI with scores
@@ -663,6 +663,8 @@ class Game {
 
             // E07.1: load decorations from the bundle (custom tracks only — built-ins have none).
             this.decorations = this.loadDecorationsForTrack(name);
+            // E07.2: install extra layer regions and redraw the track surface.
+            this.applyExtraRegions(name);
         } catch (error) {
             console.error('Failed to load track:', name, error);
         }
@@ -684,6 +686,27 @@ class Game {
             y: d.y * s,
             scale: (d.scale ?? 1) * s,
         }));
+    }
+
+    private applyExtraRegions(name: string): void {
+        if (!Integrations.isCustomTrack(name)) {
+            this.track.setExtraRegions([]);
+            this.track.draw(this.trackCtx);
+            return;
+        }
+        const bundle = Integrations.getCustomTrackBundle(name);
+        if (!bundle?.regions || bundle.regions.length === 0) {
+            this.track.setExtraRegions([]);
+            this.track.draw(this.trackCtx);
+            return;
+        }
+        const s = EDITOR_TO_WORLD_SCALE;
+        const scaled = bundle.regions.map(region => ({
+            layer: region.layer,
+            boundaries: region.boundaries.map(ring => ring.map(pt => [pt[0] * s, pt[1] * s])),
+        }));
+        this.track.setExtraRegions(scaled);
+        this.track.draw(this.trackCtx);
     }
 
     private setPlayerName(name: string) {
