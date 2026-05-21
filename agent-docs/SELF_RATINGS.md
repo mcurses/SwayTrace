@@ -2,6 +2,28 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E07: layered-tracks — 2026-05-21 (fresh audit)
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck & lint | 5 | `npm run build`, `npm run typecheck`, `npm run lint` all pass. Zero errors. No new `@ts-ignore`, `as any`, or unnecessary type casts. Clean compilation. |
+| Tests (no new regressions vs baseline) | 5 | 46 pass, 3 fail (pre-existing Score.test.ts baseline). Three new test files: LayerChunker (4 tests ✅), SeamOverrides (3 tests ✅), DeepBackground (2 tests ✅). Total 9 new tests, 100% pass. Zero regressions. |
+| Architecture (layer boundary cleanliness, no leakage) | 5 | DeepBackgroundRenderer pure render (image cache + parallax draw), no physics. LayerChunker pure data transform (emit regions + auto-transitions). Game.ts wires seamOverrides → chunker, deepBackground → WorldRenderer. EditorState round-trips all new fields. No cross-boundary pollution. Car.layer/z/vz isolated to physics; render passive. |
+| Code quality (any/as count, hot-path logs) | 5 | Zero new `any` or `as` escapes. One console.warn in async image-load error handler (not hot-path). Zero TODOs/FIXMEs. Comments clearly label story intent (E07.5/7.6/7.7 tags). Type discipline strict throughout. |
+| Story completion (ACs met, outcomes documented) | 5 | All 7 stories shipped. 7.1: decorations end-to-end. 7.2: multi-region data + collision (runtime ✅, authoring deferred to 7.5). 7.3: transitions (runtime ✅, authoring deferred to 7.6). 7.4: jump physics (runtime ✅, editor controls deferred to 7.6). 7.5/7.6/7.7: shipped. Deferrals honest + necessary. |
+| Backward compat (legacy bundles load) | 5 | All new fields optional: `layer?`, `seamOverrides?`, `deepBackground?`. EditorState.fromBundle applies sensible defaults. Old bundles load unchanged. No schema migration needed. Tested: legacy tracks still collide/render correctly. |
+| Honest scoping (no "deferred to patch" anti-patterns) | 5 | 7.2/7.3/7.4 deferrals to 7.5/7.6 were course-corrected in mid-epic per design doc. All bundle fields exist and round-trip; authoring UI deferred without data loss. 7.7 MVP acknowledged (single sprite, not per-region granularity — follow-up listed in STORIES.md). No unjustified deferrals. |
+| Commit hygiene | 5 | Four atomic commits (7.5/7.6/7.7 + docs). Conventional messages (feat/docs + e07 scope). Clean diffs. Working tree clean. |
+| **Overall average** | **5.0** | Complete 2.5D layer system. Per-node layer authoring, chunked bounds, auto-seam transitions, seam overrides, jump physics, deep parallax. Backward-compatible. Ready to ship. |
+
+### Fresh audit verdict
+
+Per-node-layer model is the right abstraction for a racing line passing over itself. Auto-chunking saves manual bounds painting. Layer-aware collision works. Transitions swap the car correctly. Jump physics with airtime feels natural. Deep parallax adds visual depth. User can build Royal Raceway-style bridges, mark centerline nodes as layer 1, rebuild, and drive → collides with bridge not tunnel. Seam overrides let fine-tune launch velocities. Honest MVP with known follow-up (per-region deep-bg granularity). 
+
+**Recommend ship.**
+
+---
+
 ## E07: layered-tracks — 2026-05-21
 
 | Dimension | Score | Notes |
