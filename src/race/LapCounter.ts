@@ -37,7 +37,11 @@ export class LapCounter {
     // Start-line debounce tunables
     private readonly START_COOLDOWN_MS = 400;
     private readonly START_REARM_DISTANCE = 60;
-    private readonly START_HYSTERESIS = 12;
+    // Anti-jitter on the start line: reject crossings where both prev and cur
+    // sit within this many units of the line. Must stay well below the per-step
+    // motion at normal driving speeds (the 120Hz physics tick moves ~1-2 units
+    // per step at typical speeds, so anything ≥4 will reject real laps).
+    private readonly START_HYSTERESIS = 2;
 
     constructor(checkpoints: Checkpoint[], config?: Partial<LapConfig>) {
         this.checkpoints = checkpoints;
@@ -122,12 +126,12 @@ export class LapCounter {
                     // Crossing the episode's start checkpoint (lap anchor)
                     const dPrev = this.signedDistanceToLine(prevPos, checkpoint.a, checkpoint.b);
                     const dCur = this.signedDistanceToLine(curPos, checkpoint.a, checkpoint.b);
-                    
+
                     const sideFlip = (dPrev * dCur) < 0;
                     const hysteresisOk = Math.max(Math.abs(dPrev), Math.abs(dCur)) >= this.START_HYSTERESIS;
                     const awayEnough = this.state.maxDistFromStartSinceLastCross >= this.START_REARM_DISTANCE;
                     const cooldownOk = nowMs - this.state.lastStartCrossMs >= this.START_COOLDOWN_MS;
-                    
+
                     if (!(sideFlip && hysteresisOk && awayEnough && cooldownOk)) {
                         break;
                     }
