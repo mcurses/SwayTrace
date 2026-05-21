@@ -11,4 +11,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P009 | AgentFacade — programmatic editor/runtime control on `window.__SWAYTRACE_AGENT__` | Done | d97f4a5 |
 | P010 | Chunked-track playability: car spawns on start line, collision contains the car, checkpoints derive from centerline | Done | e61bdfc |
 | P011 | Chunked-track rendering: overlap chunks at seams, layer-sorted draw order, stroke open polylines (no cap edges) | Done | 2cf9c51 |
-| P012 | Chunked-track: invisible cap walls removed from collision + bidirectional layer transitions (reverse direction now works) | Done | _pending_ |
+| P012 | Chunked-track: invisible cap walls removed from collision + bidirectional layer transitions (reverse direction now works) | Done | ed4d3a2 |
