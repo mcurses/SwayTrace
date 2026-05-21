@@ -77,7 +77,12 @@ function generateOpenRibbon(
         outer.push([p.x + -ty * w, p.y + tx * w]);
         inner.push([p.x + ty * w, p.y + -tx * w]);
     }
-    return { closed: [...outer, ...inner.reverse()], outer, inner };
+    // Build the closed ribbon ring with a *copy* of inner reversed —
+    // `inner.reverse()` mutates in place, which would leave the returned
+    // `inner` polyline in backward order and silently invert collision
+    // normals for any consumer that walks it forward.
+    const innerReversed = inner.slice().reverse();
+    return { closed: [...outer, ...innerReversed], outer, inner };
 }
 
 /**
