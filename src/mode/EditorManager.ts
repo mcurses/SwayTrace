@@ -4,6 +4,7 @@ import { EditorPath } from '../editor/EditorPath';
 import { BoundsGenerator } from '../editor/BoundsGenerator';
 import { chunkByLayer } from '../editor/LayerChunker';
 import { nodesInRect, toggleSelection } from '../editor/selection';
+import { EditorHistory } from '../editor/EditorHistory';
 import { EditorUI, EditorTool } from '../editor/EditorUI';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
@@ -58,6 +59,9 @@ export class EditorManager {
     private isCreatingNode: boolean = false;
     // 8.4 — cursor world position + scale-anchor toggle.
     private cursorWorld: { x: number; y: number } | null = null;
+    // 8.6 — undo/redo history. Initialised lazily when the first editor
+    // state arrives. Snapshots are full TrackBundles via state.toBundle.
+    private history: EditorHistory<TrackBundle> | null = null;
     private showScaleAnchor: boolean = (() => {
         try { return localStorage.getItem('swaytrace.editor.scaleAnchor') !== '0'; } catch { return true; }
     })();
@@ -106,18 +110,21 @@ export class EditorManager {
                 if (this.editorState) {
                     this.editorState.defaultWidth = width;
                     this.editorState.markDirty();
+                    this.commitHistory('slider-width');
                 }
             },
             onResampleChange: (n) => {
                 if (this.editorState) {
                     this.editorState.resampleN = n;
                     this.editorState.markDirty();
+                    this.commitHistory('slider-resampleN');
                 }
             },
             onAutoShrinkToggle: (enabled) => {
                 if (this.editorState) {
                     this.editorState.applyAutoShrink = enabled;
                     this.editorState.markDirty();
+                    this.commitHistory('toggle-autoShrink');
                 }
             },
             onNodeWidthChange: (value) => {
@@ -125,6 +132,7 @@ export class EditorManager {
                     const clampedValue = Math.max(0.2, Math.min(3.0, value));
                     this.editorState.updateNode(this.selectedNodeId, { widthScale: clampedValue });
                     this.editorState.markDirty();
+                    this.commitHistory('slider-nodeWidth');
                 }
             },
             onNodeLayerChange: (value) => {
@@ -132,22 +140,26 @@ export class EditorManager {
                     const clamped = Math.max(0, Math.min(5, Math.round(value)));
                     this.editorState.setNodeLayer(this.selectedNodeId, clamped);
                     this.refreshSeamOverrideUI();
+                    this.commitHistory('relayer');
                 }
             },
             onSeamKindChange: (kind) => {
                 if (this.selectedNodeId && this.editorState) {
                     this.editorState.setSeamOverride(this.selectedNodeId, { kind });
+                    this.commitHistory('seam-kind');
                 }
             },
             onSeamLaunchVelocityChange: (value) => {
                 if (this.selectedNodeId && this.editorState) {
                     this.editorState.setSeamOverride(this.selectedNodeId, { launchZVelocity: value });
+                    this.commitHistory('seam-launch');
                 }
             },
             onDeepBackgroundChange: (config) => {
                 if (this.editorState) {
                     this.editorState.deepBackground = config;
                     this.editorState.markDirty();
+                    this.commitHistory('deep-bg');
                 }
             },
             onTrackNameChange: (name) => {
@@ -196,6 +208,7 @@ export class EditorManager {
                         this.editorState.markDirty();
                         this.editorUI.updateNodeSelection(null, this.editorState.centerPath);
                         this.refreshSeamOverrideUI();
+                        this.commitHistory('delete');
                         e.preventDefault();
                     }
                 }
@@ -249,6 +262,7 @@ export class EditorManager {
                         }
                         this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath);
                         this.refreshSeamOverrideUI();
+                        this.commitHistory('relayer');
                     }
                     e.preventDefault();
                 } else if (this.modifierKeys.cmd && (e.key === 'a' || e.key === 'A') && this.editorState) {
@@ -256,6 +270,13 @@ export class EditorManager {
                     this.selectedNodeId = this.editorState.centerPath[0]?.id ?? null;
                     this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath);
                     this.updateNodeWidthControl();
+                    e.preventDefault();
+                } else if (this.modifierKeys.cmd && (e.key === 'z' || e.key === 'Z')) {
+                    if (e.shiftKey) {
+                        this.restoreFromHistory(this.history?.redo() ?? null);
+                    } else {
+                        this.restoreFromHistory(this.history?.undo() ?? null);
+                    }
                     e.preventDefault();
                 }
             }
@@ -285,17 +306,46 @@ export class EditorManager {
         switch (this.currentTool) {
             case 'pen':
                 this.handlePenToolDown(world.x, world.y);
+                this.commitHistory('pen');
                 break;
             case 'select':
                 this.handleSelectToolDown(world.x, world.y);
                 break;
             case 'finish':
                 this.handleFinishTool(world.x, world.y);
+                this.commitHistory('set-finish');
                 break;
             case 'decor':
                 this.handleDecorTool(world.x, world.y);
+                this.commitHistory('add-decor');
                 break;
         }
+    }
+
+    private ensureHistory(): void {
+        if (!this.editorState) return;
+        if (!this.history) {
+            this.history = new EditorHistory<TrackBundle>(this.editorState.toBundle());
+        }
+    }
+
+    private commitHistory(kind: string): void {
+        if (!this.editorState) return;
+        this.ensureHistory();
+        this.history?.push(this.editorState.toBundle(), kind);
+    }
+
+    private restoreFromHistory(snapshot: TrackBundle | null): void {
+        if (!snapshot || !this.editorState || !this.editorPath || !this.editorUI) return;
+        this.editorState.fromBundle(snapshot);
+        this.editorPath.setNodes(this.editorState.centerPath);
+        this.selectedNodeId = null;
+        this.selectedNodeIds = new Set();
+        this.selectedHandle = null;
+        this.editorState.markDirty();
+        this.editorUI.updateValues(this.editorState);
+        this.editorUI.updateNodeSelection(null, this.editorState.centerPath);
+        this.refreshSeamOverrideUI();
     }
 
     private activateTool(tool: EditorTool): void {
@@ -379,6 +429,8 @@ export class EditorManager {
     }
 
     private handleMouseUp(e: MouseEvent): void {
+        const wasDragging = this.isDragging;
+        const hadHandleSelected = !!this.selectedHandle;
         if (this.marqueeDrag && this.editorState) {
             const { fromWorld, toWorld, additive } = this.marqueeDrag;
             const inside = nodesInRect(this.editorState.centerPath, {
@@ -395,6 +447,10 @@ export class EditorManager {
             this.marqueeDrag = null;
             this.updateEditorUI();
             this.updateNodeWidthControl();
+        }
+        if (wasDragging && this.editorState) {
+            // One history entry per drag interaction (drag-handle drag-node drag-group).
+            this.commitHistory(hadHandleSelected ? 'drag-handle' : 'drag-node');
         }
         this.isDragging = false;
         this.isCreatingNode = false;
@@ -977,21 +1033,24 @@ export class EditorManager {
 
     public loadCustomOrEmpty(sessionTrackName: string): void {
         if (!this.editorState || !this.editorPath || !this.editorUI) return;
-        
+
         if (this.config.deps.Integrations.isCustomTrack(sessionTrackName)) {
             const bundle = this.config.deps.Integrations.getCustomTrackBundle(sessionTrackName);
             if (bundle) {
                 this.editorState.fromBundle(bundle);
                 this.editorPath.setNodes(this.editorState.centerPath);
                 this.editorUI.updateValues(this.editorState);
+                // 8.6 — reset history baseline when a fresh track loads.
+                this.history = new EditorHistory<TrackBundle>(this.editorState.toBundle());
                 return;
             }
         }
-        
+
         // Start with empty track
         this.editorState = new this.config.deps.EditorState();
         this.editorPath.setNodes([]);
         this.editorUI.updateValues(this.editorState);
+        this.history = new EditorHistory<TrackBundle>(this.editorState.toBundle());
     }
 
     public toBundleAndNormalize(): { bundle: TrackBundle; scaledMapSize: Dimensions } {
