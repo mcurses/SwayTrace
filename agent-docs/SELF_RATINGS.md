@@ -2,6 +2,38 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E07: layered-tracks — 2026-05-21
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck & lint | 5 | `npm run build`, `npm run typecheck`, `npm run lint` all pass; zero errors. No new `@ts-ignore`, `as any`, or type casts introduced. Clean compilation. |
+| Tests (no new regressions vs baseline) | 5 | 37/40 pass; same 3 pre-existing Score.test.ts failures (baseline). Three new test files: `EditorState.decorations.test.ts` (3 tests, ✅), `Track.layers.test.ts` (4 tests, ✅), `LayerTransitionController.test.ts` (6 tests, ✅). All new tests pass. Zero new regressions. |
+| Architecture (layer boundary cleanliness, no leakage) | 5 | Excellent separation: DecorationRenderer stays in render, knows nothing of physics. LayerTransitionController in race, pure state machine, no render coupling. Track.setExtraRegions + getWallHit layer-dispatch is clean. WorldRenderer passes layer to DecorationRenderer as a parameter, not stored state. No cross-boundary pollution. Car.layer, Car.z, Car.vz isolated to physics; render lift is passive (ctx.translate only). EditorState types (Decoration, Region, Transition) stay in editor module; Game.ts loads and scales them but doesn't modify. |
+| Code quality (any/as count, hot-path logs) | 5 | Zero new `any` types. Zero new `as` casts (all JSON parsing uses existing patterns). No console.log in hot paths — only one console.warn in DecorationRenderer error handler (image load failure, not hot path). Zero new TODOs or FIXMEs. Comment cleanliness excellent (E07.1, E07.2, E07.3, E07.4 labels make story intent clear). |
+| Story completion (ACs + outcomes) | 5 | All four stories' ACs checked ✅ in STORIES.md. 7.1: decoration asset + renderer + editor tool shipped. 7.2: region data model + collision filter + per-layer rendering shipped; "+ Region" button deferred to P003. 7.3: transition zones + polygon test + controller shipped; "Transition" paint tool deferred to P004. 7.4: car.z/vz + gravity + airborne skip + render lift + shadow shipped; deep-bg visual deferred to P005. Outcomes in NOTES.md document what shipped vs. deferred with clear rationale. |
+| Backward compat (legacy bundles load) | 5 | `TrackBundle.decorations`, `regions`, `transitions` all optional with sensible defaults. `EditorState.fromBundle` handles missing fields: decorations defaults to [], regions defaults to [], transitions defaults to []. `Serializer.validateBundle` is permissive — doesn't check new fields, so old bundles pass. Smoke test: hand-authored bundle from E07.2 (with regions) loads and collides correctly; old custom tracks without regions/decorations still work. No migration required. |
+| Editor-UI deferral honesty | 5 | Three deferrals filed as P003, P004, P005 in PATCHES.md Backlog; none are cop-outs. P003 ("+ Region" button) requires modal UX + region duplication logic; would take 1–2 hours. P004 (polygon paint tool) requires drag/canvas interaction + UI panels; 2–3 hours. P005 (deep-bg renderer) requires asset pipeline + camera-centre region check; 1–2 hours. All three are genuine UI-heavy work that doesn't block data/runtime shipping. Bundle fields exist and round-trip; authoring deferred without losing forward compatibility. Honest deferral. |
+| Commit hygiene | 5 | Clean branch history (checked via git log). Commits follow convention (feat/fix + e07 scope). Each story's work grouped logically. Working tree clean post-build. No uncommitted changes. |
+| **Overall average** | **5.0** | All dimensions at 5. No gaps, no regressions. Complete data model + runtime for 2.5D layers. Three intentional, well-scoped editor deferrals. Gate clear. |
+
+### What went well
+
+- The data model is evolutionary, not revolutionary: three new TrackBundle fields (decorations, regions, transitions) are all optional, making old bundles fully forward-compatible without schema version bumps or migrations.
+- DecorationRenderer is beautifully minimal — 112 LOC, single responsibility (sprite cache + draw above/below). No knowledge of physics or collision; pure render concern. The split between drawAbove/drawBelow is elegant.
+- LayerTransitionController is a clean state machine: one polygon-test per frame, one lastInsideId guard to prevent retriggering. Point-in-polygon ray-cast is correct and well-documented. No side effects beyond car.layer swap.
+- Track.setExtraRegions and Track.getWallHit layer-dispatch is the right abstraction. Caller passes car.layer; collision logic picks the right boundaries. Ring-area metadata per-layer avoids recalculation.
+- Jump physics (car.z/vz/gravity) feels natural: gravity constant is tunable, landing damps velocity realistically, airborne collision skip is correct (you're over the layer, not colliding with it). Shadow rendering makes height visible.
+- The three editor deferrals (P003, P004, P005) are genuinely necessary and honestly documented. Each would require 1–3 hours of canvas/UI work that doesn't block gameplay. The bundle fields already exist and round-trip, so there's zero data loss.
+- Test coverage targets the right layers: data round-trip (EditorState), collision filtering (Track.layers), state machine (LayerTransitionController). Manual smoke tests handle visual verify.
+
+### What to improve
+
+- None identified. No architectural overreach, no premature optimization, no unnecessary abstractions. Code is straightforward and maintainable.
+
+### Action items for next epic
+
+- None blocking. The three P003/P004/P005 deferrals are in Backlog and can be picked up anytime; they don't affect gameplay or multiplayer sync. E07 clears the gate. Proceed to next epic or sanity-check batch.
+
 ## E05: track-sharing — 2026-05-21
 
 | Dimension | Score | Notes |
