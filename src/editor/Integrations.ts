@@ -62,7 +62,9 @@ export class Integrations {
     }
 
     public static isCustomTrack(trackName: string): boolean {
-        return trackName.startsWith('custom_') || trackName.startsWith('imported_');
+        return trackName.startsWith('custom_')
+            || trackName.startsWith('imported_')
+            || trackName.startsWith('shared_');
     }
 
     public static getCustomTrackBundle(trackId: string): TrackBundle | null {
