@@ -8,12 +8,15 @@ Evolve the track/map system from a flat spline ribbon + parallax background into
 
 ## Stories at a glance
 
-| # | Story | Visible result | Risk |
-|---|-------|----------------|------|
-| 7.1 | Overlay decorations | Plant palm trees that occlude the car when driving under | Low |
-| 7.2 | Multi-region track + per-region layer | Drive on a bridge with a tunnel under it; collision filters by layer | Medium |
-| 7.3 | Layer transitions (ramps & portals) | Drive up a ramp onto the bridge / through a tunnel mouth | Medium |
-| 7.4 | Jump physics + deep-parallax regions | Big jumps with airtime + a chasm with depth | Medium-high |
+| # | Story | Visible result | Status |
+|---|-------|----------------|--------|
+| 7.1 | Overlay decorations | Plant palm trees that occlude the car when driving under | ✅ Shipped end-to-end (data + runtime + editor stamp tool) |
+| 7.2 | Multi-region track + per-region collision | Layer-filter collision works; `TrackRegion[]` data model in place | Runtime ✅, editor authoring ❌ (deferred to 7.5 with the corrected per-node-layer model) |
+| 7.3 | Layer transitions (ramps & portals) | Trigger zones swap `car.layer` on entry | Runtime ✅, editor authoring ❌ (deferred to 7.6) |
+| 7.4 | Jump physics | Real airtime + shadow when a ramp transition launches the car | Physics + render ✅, editor controls for `launchZVelocity` ❌ (deferred to 7.6) |
+| 7.5 | **Per-node layer + chunked bounds** (the primary 2.5D authoring path) | Author a bridge-over-itself by marking a range of centerline nodes as layer 1 | Not started |
+| 7.6 | **Seam-override panel + transition authoring** | Tweak `kind`/`launchZVelocity` per auto-derived seam; rare manual transitions | Not started |
+| 7.7 | **Deep-parallax regions + asset pipeline** | Chasms scroll a slow background; per-region toggle in editor | Not started |
 
 **Ship order rationale:** 7.1 proves the layer-aware renderer without touching physics. 7.2 makes layers structural. 7.3 connects them by gameplay. 7.4 is the wow layer.
 
@@ -67,17 +70,16 @@ EditorState round-trip + 3 unit tests for the data layer.
 - [x] Build + typecheck + lint pass, tests at baseline
 - [x] Manual smoke: create a 2-region bundle (layer 0 + layer 1), drive on layer 0, manually set `localPlayer.car.layer = 1` from devtools, verify collision/rendering swaps to the layer-1 region
 
-### Out of scope
-- Authoring distinct centerlines per region (story keeps shared centerline; per-region paths land in a future patch)
+### Out of scope (intentional)
 - Per-surface friction (the `surface` field is recorded but not yet consumed)
 
-### Outcome (2026-05-21)
+### Outcome (2026-05-21) — STORY INCOMPLETE
 
-Data model + collision filter shipped. Track.setExtraRegions installs
-per-layer collision data; getWallHit reads car.layer. WorldRenderer
-respects car.layer for decoration occlusion. 4 unit tests verify the
-layer filter. **Editor "+ Region" UI deferred** to a follow-up patch
-— the smoke test uses hand-authored bundle JSON.
+Runtime portion of this story shipped: `TrackRegion[]` data model, `Track.setExtraRegions` per-layer collision data, `getWallHit` reads `car.layer`, `WorldRenderer` respects `car.layer` for decoration occlusion, 4 unit tests verify the layer filter.
+
+**The editor-authoring AC is NOT met** — there is no UI for adding a second region. Re-routed to **story 7.5**, which adopts a corrected primary authoring model (per-node `layer` on the shared spline + chunked `BoundsGenerator` → auto-derived layer regions). See NOTES.md "Course correction (2026-05-21)" for why the original "+ Region" plan was the wrong abstraction for a coherent racing line.
+
+The `TrackRegion[]` data field stays as the runtime substrate (chunked bounds from 7.5 will populate it); it's no longer the primary authoring concept.
 
 ---
 
@@ -94,16 +96,15 @@ layer filter. **Editor "+ Region" UI deferred** to a follow-up patch
 - [x] Build + typecheck + lint pass, tests at baseline
 - [x] Manual smoke: 2-region bundle from 7.2 + a transition polygon at the ramp foot. Drive over it → car layer flips → next region's collision takes over
 
-### Out of scope
+### Out of scope (intentional)
 - Bidirectional transitions inferred from physics (just two explicit one-way transitions for now)
 - Animations or visual ramp gradients (purely a logical state change for 7.3)
 
-### Outcome (2026-05-21)
+### Outcome (2026-05-21) — STORY INCOMPLETE
 
-LayerTransitionController + bundle wiring + 6 unit tests. The
-controller is invoked in simStep BEFORE collision so the new layer's
-boundaries take effect immediately. **Editor "Transition" paint tool
-deferred** to a follow-up patch.
+Runtime portion shipped: `LayerTransitionController` + bundle wiring + 6 unit tests. The controller is invoked in `simStep` BEFORE collision so the new layer's boundaries take effect immediately.
+
+**The editor-authoring AC is NOT met** — there is no UI for painting transition polygons. Re-routed to **story 7.6**. The corrected approach also dissolves most of the original "polygon-paint tool" need because seams auto-derive from per-node layer changes (7.5); the remaining UI is much smaller: just per-seam property overrides.
 
 ---
 
@@ -125,17 +126,71 @@ deferred** to a follow-up patch.
 - [x] Build + typecheck + lint pass, tests at baseline
 - [x] Manual smoke: ramp launches the car with visible airtime + shadow; chasm region scrolls slow background behind the track
 
-### Out of scope
+### Out of scope (intentional)
 - Wall riding / mid-air steering tuning beyond defaults
 - 3D-projected sprite squash (just vertical lift)
 - Sound effects (entire epic is silent — audio is a separate future epic)
 
-### Outcome (2026-05-21)
+### Outcome (2026-05-21) — STORY INCOMPLETE
 
-Jump physics shipped (car.z + car.vz + gravity + airborne collision
-skip + render lift + shadow). **Deep-parallax visual deferred** to a
-follow-up patch — the bundle's TrackRegion.deepBackground field is
-defined and round-trips through EditorState, but no renderer reads it
-yet (needs an asset pipeline + a region-membership check on the
-camera centre). Same for the editor toggles for deep-bg and ramp
-launch velocity — fields exist, authoring is via bundle JSON.
+Physics + render shipped: `car.z` + `car.vz` + gravity + airborne collision skip + render lift + shadow. Ramps fire when a transition has `launchZVelocity > 0`.
+
+**Two ACs not met, split into two follow-up stories:**
+- **Editor controls for `launchZVelocity` on transitions** → **story 7.6** (seam-override panel).
+- **Deep-parallax region renderer** → **story 7.7** (needs an asset pipeline). The bundle's `TrackRegion.deepBackground` field is defined and round-trips through `EditorState`, but no renderer reads it yet.
+
+---
+
+## Story 7.5 — Per-node layer + chunked bounds (primary 2.5D authoring)
+
+**As a** track author
+**I want** to mark a contiguous range of centerline nodes as belonging to a higher layer
+**So that** a portion of my single racing line becomes a bridge that passes over the rest at a different elevation
+
+### Acceptance Criteria
+- [ ] `BezierNode` gains an optional `layer?: number` field (default 0). Round-trips through `EditorState.toBundle` / `fromBundle`.
+- [ ] `BoundsGenerator` walks the centerline and chunks it into contiguous runs of the same layer. Each run produces its own bounds polygon. Layer-0 bounds remains `derived.bounds`; non-zero-layer chunks populate `bundle.regions[]` with `{layer, boundaries, id: auto}`.
+- [ ] Auto-derived `LayerTransition`s are emitted at every layer-change seam (one for each direction). Default `kind: 'portal'`, `launchZVelocity: 0`. These transitions live in `bundle.transitions` alongside any manually authored ones; auto-derived ones are marked `auto: true` so 7.6 can distinguish them.
+- [ ] Editor: when one or more centerline nodes are selected, the node side-panel shows a "Layer" numeric input (defaults to the common layer of the selection, or `mixed` if they differ). Changing it sets `node.layer` on all selected nodes and triggers a bounds rebuild.
+- [ ] Visualization in build mode: nodes are tinted by their layer (layer-0 white, layer-1 cyan, etc.). The generated chunked bounds render in build mode in tinted colours.
+- [ ] Tests cover: chunking a centerline of mixed layers produces N regions; auto-transitions appear at the seams in both directions; round-trip through bundle preserves `node.layer`.
+- [ ] Build + typecheck + lint pass; existing tests no regressions.
+- [ ] Manual smoke: in the editor, draw a loop, select a stretch of nodes, set layer = 1, save, play, drive across the loop and observe the bridge layer behaviour.
+
+### Out of scope (file as follow-ups)
+- Visual ramp gradient at the seam (the layer change is geometrically instant; the visual ramp would need surface tessellation)
+- Per-node `launchZVelocity` shortcut (set via the seam-override panel in 7.6 instead)
+
+## Story 7.6 — Seam-override panel + manual transitions
+
+**As a** track author
+**I want** to dial up the `launchZVelocity` on a bridge-entry seam so the car catches air
+**And** to occasionally place a manual transition (for one-way portals not driven by a layer-change seam)
+**So that** my bridges actually feel like jumps and I can author special-case shortcuts
+
+### Acceptance Criteria
+- [ ] When a single node is selected AND it's a layer-change seam (its `layer` differs from the previous or next node's), the side-panel shows: `kind` dropdown (`ramp` / `portal`), `launchZVelocity` numeric slider (0–2000). These override the corresponding auto-derived transition.
+- [ ] Manual transitions remain authorable via direct bundle JSON edit (no polygon-paint tool — that proved unnecessary once 7.5 auto-derived the common case).
+- [ ] Editor visualization: a seam node shows a small icon (↑ for ramp, ◯ for portal) and the `launchZVelocity` as a tiny number.
+- [ ] Tests: round-trip kind + launchZVelocity overrides through the bundle; verify the override beats the auto-default.
+- [ ] Build + typecheck + lint pass; existing tests no regressions.
+- [ ] Manual smoke: mark a node as a seam, set kind=ramp + launchZVelocity=600, drive across → visible jump.
+
+## Story 7.7 — Deep-parallax regions + asset pipeline
+
+**As a** track author
+**I want** to flag a region as having extra parallax-depth backgrounds
+**So that** chasms feel like they have real depth, not just dark patches
+
+### Acceptance Criteria
+- [ ] Deep-bg sprite asset pipeline: a folder convention (`src/assets/decor/parallax/`) for parallax bg sprites + a small sample asset shipped (placeholder is fine).
+- [ ] A new render pass in `WorldRenderer` (or a dedicated `DeepBackgroundRenderer`) — when the camera's centre is inside a region with `deepBackground` set, draw that region's deep-bg layers BEFORE the standard background, scrolled at depth-based slow rates.
+- [ ] Editor: per-region "Deep BG" toggle in the region properties panel (works on the chunked regions emitted by 7.5). When enabled: image picker (defaults to the sample asset) + depth numeric (default 0.3 = scrolls 30% as fast as camera).
+- [ ] Round-trip through bundle.
+- [ ] Tests: render pass active iff camera is in a deep-bg region; toggle off removes the layers.
+- [ ] Build + typecheck + lint pass; existing tests no regressions.
+- [ ] Manual smoke: mark the bridge region as deep-bg, drive over it, see the slow-scrolling background appear.
+
+### Out of scope
+- Sprite animation / parallax distortion
+- Light/atmosphere effects beyond the slow scroll
