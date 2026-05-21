@@ -61,3 +61,34 @@ If performance becomes an issue at high decoration counts, an rbush-based spatia
 - Surface-type friction (the `surface` field is recorded for forward-compat but not yet consumed)
 - Multiplayer sync of layer/z state (the existing protobuf snapshot doesn't carry these; if multiplayer reveals layer-desync issues, file a follow-up)
 - Procedurally generated levels
+
+## Course correction (2026-05-21) — primary authoring model is per-node layer, not "+ Region"
+
+After story 7.2 shipped, talking through the editor experience surfaced a real architecture mistake in the original story design. The corrected model:
+
+### The two cases
+
+**Case A — same racing line passes over itself (Royal Raceway style).** ONE continuous spline, parts of which sit at different elevations. The driver follows one path; a portion of that path is the bridge. This is the **primary use case** for SwayTrace and was *not* what 7.2's `TrackRegion[]` model was built for.
+
+**Case B — independent geometry at another layer (parking lot, scenery you don't drive on).** Genuinely separate bounds at another layer. 7.2's `TrackRegion[]` is the right abstraction for this case.
+
+### The corrected primary model (replaces the "+ Region" plan)
+
+- `BezierNode` gains an optional `layer?: number` field (default 0). Authoring: select a range of nodes, set their layer to 1 — that stretch is now the bridge.
+- `BoundsGenerator` walks the centerline, segments it into contiguous runs of the same layer, and produces ONE bounds polygon per run. The layer-0 bounds is the union of all layer-0 chunks; layer-1 bounds is the union of all layer-1 chunks; etc.
+- **Layer transitions are auto-generated** at every layer-change seam (consecutive nodes with different `layer`). Each auto-transition gets a default `kind: 'ramp'` and `launchZVelocity: 0`. The user can override these on the seam (e.g., dial up launch velocity for a jump) or replace with a `portal`.
+- The runtime code from 7.2 (`Track.setExtraRegions`, `getWallHit` layer dispatch, `LayerTransitionController`, decoration occlusion via `car.layer`) **stays correct as-is** — collision/render don't care whether regions came from independent bounds or from spline chunking. Only the data-production pipeline changes.
+
+### Implications for the deferred patches
+
+- **P003 reframed** — no "+ Region" button. Instead: a layer selector on selected centerline nodes, plus a chunked `BoundsGenerator` that produces per-layer bounds + auto-derived transitions.
+- **P004 mostly dissolves** — manual transition painting is rarely needed because seams auto-derive. Keep a much smaller P004: override-seam properties (kind, launchZVelocity) in the node side-panel when the selected node is a layer-change seam.
+- **P005 unchanged** — per-region deep-parallax toggle is independent.
+
+### What about Case B?
+
+The current `TrackRegion[]` data field stays as the path for independent geometry at other layers. It's just not the primary authoring flow — most racing tracks won't need it. If/when someone wants a parking lot at layer -1, the runtime already supports it; authoring would be a separate small tool.
+
+### Cost of leaving 7.2's wrong-shape data in the bundle
+
+Negligible — `TrackRegion[]` is optional and unused by the primary flow. Old bundles loading is unaffected. The chunking pipeline (P003 reframed) writes layer-chunked bounds into the *same* `regions` field, so the runtime doesn't know or care about the source.

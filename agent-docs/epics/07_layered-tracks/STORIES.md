@@ -4,6 +4,8 @@ Evolve the track/map system from a flat spline ribbon + parallax background into
 
 **Findings Reference:** Design discussion 2026-05-21 — owner chose the evolutionary path over a Tiled-style tilemap. See chat or `findings/audit-2026-05.md` for the architectural baseline.
 
+> **⚠ Mid-epic course correction (2026-05-21):** Story 7.2 shipped with the wrong primary authoring model (`TrackRegion[]` of independent boundaries — fits "separate geometry at another layer" but **not** the racing-line-passes-over-itself case that motivated the epic). The runtime code from 7.2 stays correct; what changes is the data-production pipeline and the editor authoring path. See NOTES.md "Course correction (2026-05-21)" for the corrected model. P003 is reframed around per-node layer + chunked bounds; P004 is dissolved into a smaller seam-override panel.
+
 ## Stories at a glance
 
 | # | Story | Visible result | Risk |
