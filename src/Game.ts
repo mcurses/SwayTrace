@@ -780,22 +780,24 @@ class Game {
     private applyExtraRegions(name: string): void {
         if (!Integrations.isCustomTrack(name)) {
             this.track.setExtraRegions([]);
+            this.track.setSuppressPrimary(false);
             this.track.draw(this.trackCtx);
             return;
         }
         const bundle = Integrations.getCustomTrackBundle(name);
         if (!bundle) {
             this.track.setExtraRegions([]);
+            this.track.setSuppressPrimary(false);
             this.track.draw(this.trackCtx);
             return;
         }
 
         const s = EDITOR_TO_WORLD_SCALE;
         const collected: TrackRegion[] = [];
+        let suppressPrimary = false;
 
-        // E07.5: auto-derived per-layer chunks from the centerline.
-        const hasLayeredNodes = bundle.centerPath.some(n => (n.layer ?? 0) !== 0);
-        if (hasLayeredNodes && bundle.centerPath.length >= 2) {
+        // Fig-8 fix: chunker now emits all-layer ribbons when any layered nodes exist.
+        if (bundle.centerPath.length >= 2) {
             const path = new EditorPath();
             path.setNodes(bundle.centerPath);
             const samples = path.resampleWithParams(bundle.resampleN);
@@ -803,14 +805,17 @@ class Game {
                 const profileIdx = Math.min(bundle.widthProfile.length - 1, i);
                 return bundle.widthProfile[profileIdx] ?? 1;
             });
-            const { extraRegions } = chunkByLayer({
+            const { extraRegions, chunked } = chunkByLayer({
                 centerPath: bundle.centerPath,
                 samples,
                 defaultWidth: bundle.defaultWidth,
                 widthProfile: widthSeries,
                 seamOverrides: bundle.seamOverrides,
             });
-            collected.push(...extraRegions);
+            if (chunked) {
+                collected.push(...extraRegions);
+                suppressPrimary = true; // primary bounds is wrong for layered/self-crossing
+            }
         }
 
         // E07.2: explicit independent regions in the bundle (Case B authoring).
@@ -818,17 +823,12 @@ class Game {
             collected.push(...bundle.regions);
         }
 
-        if (collected.length === 0) {
-            this.track.setExtraRegions([]);
-            this.track.draw(this.trackCtx);
-            return;
-        }
-
         const scaled = collected.map(region => ({
             layer: region.layer,
             boundaries: region.boundaries.map(ring => ring.map(pt => [pt[0] * s, pt[1] * s])),
         }));
         this.track.setExtraRegions(scaled);
+        this.track.setSuppressPrimary(suppressPrimary);
         this.track.draw(this.trackCtx);
     }
 

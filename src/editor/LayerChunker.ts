@@ -1,14 +1,15 @@
 import { BezierNode, LayerTransition, SeamOverride, TrackRegion } from './EditorState';
 
 /**
- * E07.5: chunk a centerline with per-node `layer` annotations into one
- * ribbon polygon per contiguous layer run. Layer 0 stays as the full
- * closed loop (the existing primary bounds); non-zero layers become
- * open-ribbon polygons covering only their stretch.
+ * E07.5 / fig-8 fix: chunk a centerline with per-node `layer` annotations
+ * into one open-ribbon polygon per contiguous layer run. When ANY node is
+ * non-zero-layer, ALL runs (including layer 0) are emitted as chunks so
+ * the caller can install them via Track.setExtraRegions and skip the
+ * legacy single-closed-loop primary bounds (which breaks on self-crossing
+ * centerlines like a figure-8).
  *
- * Also derives layer-change seam transitions (small polygons spanning
- * the centerline at the seam) so the runtime swaps `car.layer` when
- * crossed.
+ * Wrap-around handling: if the first and last runs share a layer, they
+ * merge into one (covering the seam at array index 0).
  */
 
 export interface ChunkInput {
@@ -20,25 +21,25 @@ export interface ChunkInput {
 }
 
 export interface ChunkResult {
-    /** Non-layer-0 regions derived from the centerline chunks. */
+    /**
+     * One ribbon region per contiguous layer run. When the centerline has
+     * NO non-zero-layer nodes, this is empty (caller falls back to the
+     * legacy primary bounds). When the centerline has any layered nodes,
+     * this contains EVERY region including layer 0 — caller should clear
+     * the legacy primary bounds and use these exclusively.
+     */
     extraRegions: TrackRegion[];
+    /** True iff the chunker emitted regions (and therefore primary bounds should be skipped). */
+    chunked: boolean;
     /** Auto-derived layer-change seam transitions, in editor-units polygon. */
     autoTransitions: LayerTransition[];
 }
 
-/**
- * Given a sample index, find which node it falls "between" in the
- * centerPath. Returns the node index (the segment starts at node[i]
- * and ends at node[i+1]).
- */
 function sampleToNodeIndex(sFrac: number, nodeCount: number): number {
     const segmentFrac = sFrac * nodeCount;
     return Math.min(nodeCount - 1, Math.floor(segmentFrac));
 }
 
-/**
- * Assign a layer to each sample by looking up its parent node's layer.
- */
 function sampleLayers(
     centerPath: BezierNode[],
     samples: { sFrac: number }[],
@@ -47,9 +48,9 @@ function sampleLayers(
 }
 
 /**
- * For an open polyline of centerline points + a width per point, generate
- * a single closed polygon (outer offsets forward + inner offsets reversed)
- * that fills the ribbon along the path. Non-wrapping indices at endpoints.
+ * Open polyline → single closed ribbon polygon (outer offsets forward +
+ * inner offsets reversed). Non-wrapping indices at the endpoints, so the
+ * ribbon has flat caps at the start and end of the segment.
  */
 function generateOpenRibbon(
     points: { x: number; y: number }[],
@@ -62,8 +63,6 @@ function generateOpenRibbon(
     for (let i = 0; i < points.length; i++) {
         const p = points[i];
         const w = halfWidth * (perPointScale[i] ?? 1);
-
-        // Non-wrapping prev/next for an open polyline.
         const prev = points[Math.max(0, i - 1)];
         const next = points[Math.min(points.length - 1, i + 1)];
 
@@ -74,21 +73,12 @@ function generateOpenRibbon(
             tx /= tLen;
             ty /= tLen;
         }
-
-        // Outer normal = left of forward direction; inner = right.
         outer.push([p.x + -ty * w, p.y + tx * w]);
         inner.push([p.x + ty * w, p.y + -tx * w]);
     }
-
-    // Close: outer forward + inner backward.
     return [...outer, ...inner.reverse()];
 }
 
-/**
- * Build a small rectangular seam polygon perpendicular to the centerline
- * at the given sample index. Width matches the track; depth is `seamDepth`
- * (in editor units) so a moving car reliably enters and exits the polygon.
- */
 function buildSeamPolygon(
     point: { x: number; y: number },
     prev: { x: number; y: number },
@@ -103,10 +93,8 @@ function buildSeamPolygon(
         tx /= tLen;
         ty /= tLen;
     }
-    // Normal (perpendicular to tangent).
     const nx = -ty;
     const ny = tx;
-    // Four corners: track-width across, seam-depth along.
     return [
         [point.x - tx * seamDepth + nx * halfWidth, point.y - ty * seamDepth + ny * halfWidth],
         [point.x + tx * seamDepth + nx * halfWidth, point.y + ty * seamDepth + ny * halfWidth],
@@ -115,52 +103,85 @@ function buildSeamPolygon(
     ];
 }
 
+interface Run {
+    layer: number;
+    indices: number[]; // sample indices in path order (handles wrap)
+}
+
+/**
+ * Split the per-sample layer array into contiguous runs. The centerline
+ * is a closed loop, so the first and last runs are merged if they share
+ * a layer (wrap-around).
+ */
+function buildRuns(perSampleLayer: number[]): Run[] {
+    const N = perSampleLayer.length;
+    if (N === 0) return [];
+
+    const runs: Run[] = [];
+    let cur: Run = { layer: perSampleLayer[0], indices: [0] };
+    for (let i = 1; i < N; i++) {
+        if (perSampleLayer[i] === cur.layer) {
+            cur.indices.push(i);
+        } else {
+            runs.push(cur);
+            cur = { layer: perSampleLayer[i], indices: [i] };
+        }
+    }
+    runs.push(cur);
+
+    // Wrap merge: if first and last runs share a layer and we have ≥2 runs,
+    // prepend the last run's samples to the first (so the chunk crosses
+    // the wrap seamlessly).
+    if (runs.length >= 2 && runs[0].layer === runs[runs.length - 1].layer) {
+        const last = runs.pop()!;
+        runs[0].indices = [...last.indices, ...runs[0].indices];
+    }
+    return runs;
+}
+
 export function chunkByLayer(input: ChunkInput): ChunkResult {
     const { centerPath, samples, defaultWidth, widthProfile, seamOverrides = [] } = input;
     const overrideByNode = new Map<string, SeamOverride>();
     for (const o of seamOverrides) overrideByNode.set(o.nodeId, o);
 
     if (centerPath.length < 2 || samples.length < 2) {
-        return { extraRegions: [], autoTransitions: [] };
+        return { extraRegions: [], chunked: false, autoTransitions: [] };
     }
 
     const halfWidth = defaultWidth / 2;
     const perSampleLayer = sampleLayers(centerPath, samples);
 
-    // Identify contiguous non-zero-layer runs.
-    type Run = { layer: number; startIdx: number; endIdx: number };
-    const runs: Run[] = [];
-    let cur: Run | null = null;
-    for (let i = 0; i < perSampleLayer.length; i++) {
-        const L = perSampleLayer[i];
-        if (L === 0) {
-            if (cur) {
-                runs.push(cur);
-                cur = null;
-            }
-            continue;
-        }
-        if (!cur || cur.layer !== L) {
-            if (cur) runs.push(cur);
-            cur = { layer: L, startIdx: i, endIdx: i };
-        } else {
-            cur.endIdx = i;
-        }
+    // If no node carries a non-zero layer, the legacy single-loop bounds
+    // generation still works (and we don't want to disturb existing
+    // tracks). Bail early.
+    const hasLayered = perSampleLayer.some(L => L !== 0);
+    if (!hasLayered) {
+        return { extraRegions: [], chunked: false, autoTransitions: [] };
     }
-    if (cur) runs.push(cur);
 
-    const extraRegions: TrackRegion[] = runs.map((run, idx) => {
-        const slice = samples.slice(run.startIdx, run.endIdx + 1);
-        const widthSlice = widthProfile.slice(run.startIdx, run.endIdx + 1);
+    const runs = buildRuns(perSampleLayer);
+
+    const extraRegions: TrackRegion[] = [];
+    runs.forEach((run, idx) => {
+        if (run.indices.length < 2) {
+            // Degenerate single-sample chunk — can't form a ribbon.
+            // Skip; the caller will see a missing layer and that's a useful
+            // signal that the author needs more nodes in that stretch.
+            return;
+        }
+        const slice = run.indices.map(i => samples[i]);
+        const widthSlice = run.indices.map(i => widthProfile[i] ?? 1);
         const ribbon = generateOpenRibbon(slice, halfWidth, widthSlice);
-        return {
+        extraRegions.push({
             id: `auto_region_L${run.layer}_${idx}`,
             layer: run.layer,
             boundaries: [ribbon],
-        };
+        });
     });
 
-    // Seam transitions at every layer change.
+    // Seam transitions at every layer change (still walks the linear sample
+    // array; wrap seams between samples[N-1] → samples[0] are intentionally
+    // ignored — the chunker merges those runs above).
     const autoTransitions: LayerTransition[] = [];
     const seamDepth = halfWidth * 0.4;
     for (let i = 1; i < perSampleLayer.length; i++) {
@@ -173,7 +194,6 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         const tangentNext = samples[Math.min(samples.length - 1, i + 1)];
         const polygon = buildSeamPolygon(samplePoint, tangentPrev, tangentNext, halfWidth, seamDepth);
 
-        // Canonical seam node = the first node at the NEW layer
         const seamNodeIdx = sampleToNodeIndex(samples[i].sFrac, centerPath.length);
         const seamNodeId = centerPath[seamNodeIdx]?.id ?? '';
         const override = overrideByNode.get(seamNodeId);
@@ -188,5 +208,5 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         });
     }
 
-    return { extraRegions, autoTransitions };
+    return { extraRegions, chunked: true, autoTransitions };
 }

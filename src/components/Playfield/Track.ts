@@ -140,33 +140,62 @@ class Track {
     }
 
     /**
-     * E07.2: install extra collision regions on layers above 0. Already-scaled
-     * to world coordinates. Existing layer-0 boundaries remain on `this.boundaries`.
+     * E07.2 / fig-8 fix: install per-layer collision regions. May include
+     * layer 0 — when it does, `setSuppressPrimary(true)` should be called
+     * so the legacy single-loop primary bounds is skipped for collision
+     * and render. Each region's boundaries are already in world coords.
+     *
+     * Multiple regions on the same layer are MERGED — collision walks all
+     * rings; render draws all rings.
      */
     setExtraRegions(regions: { layer: number; boundaries: number[][][] }[]): void {
         this.extraLayers.clear();
         this.extraBoundariesForRender = [];
         for (const region of regions) {
-            if (region.layer === 0) continue; // layer 0 is the primary track
             const ringAreas = region.boundaries.map(ring => this.computeSignedArea(ring));
             const outerIndex = ringAreas.reduce((maxIdx, area, idx, areas) =>
                 Math.abs(area) > Math.abs(areas[maxIdx]) ? idx : maxIdx, 0);
             const inwardSign = ringAreas.map(area => area >= 0 ? 1 : -1);
-            this.extraLayers.set(region.layer, {
-                boundaries: region.boundaries,
-                ringAreas,
-                outerIndex,
-                inwardSign,
-            });
+
+            const existing = this.extraLayers.get(region.layer);
+            if (existing) {
+                // Merge: append all rings to the existing layer's data.
+                existing.boundaries.push(...region.boundaries);
+                existing.ringAreas.push(...ringAreas);
+                existing.inwardSign.push(...inwardSign);
+                // outerIndex stays — pick the largest absolute area across all rings.
+                const absAreas = existing.ringAreas.map(a => Math.abs(a));
+                existing.outerIndex = absAreas.indexOf(Math.max(...absAreas));
+            } else {
+                this.extraLayers.set(region.layer, {
+                    boundaries: [...region.boundaries],
+                    ringAreas: [...ringAreas],
+                    outerIndex,
+                    inwardSign: [...inwardSign],
+                });
+            }
             this.extraBoundariesForRender.push(region.boundaries);
         }
     }
 
+    /**
+     * When the chunker emits layer-0 regions (e.g., a figure-8), the legacy
+     * primary bounds must be skipped — they're broken because the
+     * single-loop bounds generator can't handle self-crossing centerlines.
+     */
+    setSuppressPrimary(suppress: boolean): void {
+        this.suppressPrimary = suppress;
+    }
+    private suppressPrimary: boolean = false;
+
     getWallHit(car): WallHit {
         const carLayer = (car?.layer ?? 0) | 0;
-        const collision: LayerCollision = carLayer === 0
-            ? { boundaries: this.boundaries, ringAreas: this.ringAreas, outerIndex: this.outerIndex, inwardSign: this.inwardSign }
-            : (this.extraLayers.get(carLayer) ?? { boundaries: [], ringAreas: [], outerIndex: 0, inwardSign: [] });
+        const extra = this.extraLayers.get(carLayer);
+        const collision: LayerCollision = extra ?? (
+            (carLayer === 0 && !this.suppressPrimary)
+                ? { boundaries: this.boundaries, ringAreas: this.ringAreas, outerIndex: this.outerIndex, inwardSign: this.inwardSign }
+                : { boundaries: [], ringAreas: [], outerIndex: 0, inwardSign: [] }
+        );
 
         for (let side = 0; side < collision.boundaries.length; side++) {
             const sideBoundaries = collision.boundaries[side];
@@ -209,17 +238,18 @@ class Track {
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
 
-        if (this.useSmoothRendering && this.smoothPath) {
-            // Even-odd rule keeps inner rings as holes
-            ctx.fill(this.smoothPath, 'evenodd');
-            ctx.stroke(this.smoothPath);
-        } else {
-            // Fallback: original polyline rendering
-            drawPolylineShape(ctx, this.boundaries, 1);
+        if (!this.suppressPrimary) {
+            if (this.useSmoothRendering && this.smoothPath) {
+                // Even-odd rule keeps inner rings as holes
+                ctx.fill(this.smoothPath, 'evenodd');
+                ctx.stroke(this.smoothPath);
+            } else {
+                drawPolylineShape(ctx, this.boundaries, 1);
+            }
         }
 
-        // E07.2: paint extra layers on top of layer 0 (no per-layer styling yet —
-        // they're visually identical; story 7.4 adds region-specific styling).
+        // E07.2 / fig-8 fix: paint per-layer regions. When suppressPrimary is
+        // true these carry the entire track surface (including layer 0).
         for (const regionBoundaries of this.extraBoundariesForRender) {
             const path = drawCRSplinePath(regionBoundaries, 1, this.smoothTension);
             ctx.fill(path, 'evenodd');

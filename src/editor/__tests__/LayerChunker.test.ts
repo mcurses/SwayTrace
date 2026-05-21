@@ -23,29 +23,34 @@ const samples = centerPath.map((n, i) => ({
 const widthProfile = samples.map(() => 1);
 
 describe('chunkByLayer', () => {
-    it('produces no extra regions when all nodes are layer 0', () => {
+    it('emits no regions and chunked=false when all nodes are layer 0', () => {
         const flat = centerPath.map(n => ({ ...n, layer: 0 }));
-        const { extraRegions, autoTransitions } = chunkByLayer({
+        const { extraRegions, chunked, autoTransitions } = chunkByLayer({
             centerPath: flat, samples, defaultWidth: 100, widthProfile,
         });
         expect(extraRegions).toEqual([]);
+        expect(chunked).toBe(false);
         expect(autoTransitions).toEqual([]);
     });
 
-    it('produces one region per contiguous non-zero-layer run', () => {
-        const { extraRegions } = chunkByLayer({
+    it('emits all-layer chunks and chunked=true when any node is non-zero layer', () => {
+        const { extraRegions, chunked } = chunkByLayer({
             centerPath, samples, defaultWidth: 100, widthProfile,
         });
-        expect(extraRegions).toHaveLength(1);
-        expect(extraRegions[0].layer).toBe(1);
-        expect(extraRegions[0].boundaries[0].length).toBeGreaterThan(0);
+        expect(chunked).toBe(true);
+        // Expect 2 chunks: one layer-1 run (samples 2-3), one layer-0 run
+        // that includes samples 4,5,0,1 after wrap-merge.
+        const layers = extraRegions.map(r => r.layer).sort();
+        expect(layers).toEqual([0, 1]);
+        expect(extraRegions.find(r => r.layer === 0)!.boundaries[0].length).toBeGreaterThan(0);
+        expect(extraRegions.find(r => r.layer === 1)!.boundaries[0].length).toBeGreaterThan(0);
     });
 
     it('auto-derives transitions at every layer-change seam', () => {
         const { autoTransitions } = chunkByLayer({
             centerPath, samples, defaultWidth: 100, widthProfile,
         });
-        // Two seams: 0->1 (samples 1->2) and 1->0 (samples 3->4)
+        // Two seams in the linear walk: 0->1 (samples 1->2) and 1->0 (samples 3->4)
         expect(autoTransitions).toHaveLength(2);
         expect(autoTransitions[0].fromLayer).toBe(0);
         expect(autoTransitions[0].toLayer).toBe(1);
@@ -53,7 +58,7 @@ describe('chunkByLayer', () => {
         expect(autoTransitions[1].toLayer).toBe(0);
     });
 
-    it('produces two regions when two non-contiguous layer-1 runs exist', () => {
+    it('produces multiple regions per layer when two non-contiguous layer-1 runs exist', () => {
         const twoRuns = [
             node('a', 0, 0, 0),
             node('b', 100, 0, 1),
@@ -61,11 +66,36 @@ describe('chunkByLayer', () => {
             node('d', 300, 0, 1),
             node('e', 400, 0, 0),
         ];
-        const s = twoRuns.map((n, i) => ({ x: n.x, y: n.y, t: 0, sFrac: i / twoRuns.length }));
+        // Realistic sampling density: 4 samples per node so each run has
+        // enough points to form a ribbon (single-sample runs are skipped).
+        const samplesPerNode = 4;
+        const total = twoRuns.length * samplesPerNode;
+        const s = Array.from({ length: total }, (_, i) => ({
+            x: (i / total) * 400, y: 0, t: 0, sFrac: i / total,
+        }));
         const { extraRegions, autoTransitions } = chunkByLayer({
             centerPath: twoRuns, samples: s, defaultWidth: 100, widthProfile: s.map(() => 1),
         });
-        expect(extraRegions).toHaveLength(2);
+        // Final chunks after wrap-merge of first+last layer-0 runs:
+        //   - 2 layer-1 runs (around nodes b and d)
+        //   - 2 layer-0 runs (middle 'c' stretch, plus wrap-merged 'e'+'a')
+        const layer1Count = extraRegions.filter(r => r.layer === 1).length;
+        const layer0Count = extraRegions.filter(r => r.layer === 0).length;
+        expect(layer1Count).toBe(2);
+        expect(layer0Count).toBe(2);
         expect(autoTransitions).toHaveLength(4); // two seams each direction
+    });
+
+    it('wrap-merges first+last runs of the same layer (closed-loop seam)', () => {
+        // Layers along the closed loop: [0,0,1,1,0,0] — first run (0..1)
+        // and last run (4..5) share layer 0, should merge into one chunk
+        // containing samples 4,5,0,1 in path order.
+        const { extraRegions } = chunkByLayer({
+            centerPath, samples, defaultWidth: 100, widthProfile,
+        });
+        const layer0 = extraRegions.find(r => r.layer === 0);
+        expect(layer0).toBeDefined();
+        // Single contiguous layer-0 chunk → exactly one layer-0 region.
+        expect(extraRegions.filter(r => r.layer === 0)).toHaveLength(1);
     });
 });
