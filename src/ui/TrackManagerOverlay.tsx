@@ -36,7 +36,7 @@ import {
 import TrackData from '../components/Playfield/TrackData';
 import {Integrations} from '../editor/Integrations';
 import {Serializer} from '../editor/Serializer';
-import {publishSharedTrack} from '../net/TrackSharingClient';
+import {publishSharedTrack, listSharedTracks, fetchSharedTrack, localIdForShared, SharedTrackListItem} from '../net/TrackSharingClient';
 import {getTrackThumb, clearThumbnailCache} from './trackThumbnails';
 import {EDITOR_TO_WORLD_SCALE} from '../config/Scale';
 
@@ -54,11 +54,12 @@ interface TrackRow extends Record<string, unknown> {
     id: string;
     name: string;
     displayName: string;
-    type: 'builtin' | 'custom';
+    type: 'builtin' | 'custom' | 'community';
     background: string;
     updatedAt?: number;
     bounds: number[][][];
     mapSize?: { width: number; height: number };
+    sharedId?: string;
 }
 
 const CUSTOM_TRACK_ORDER_KEY = 'customTrackOrder';
@@ -92,6 +93,8 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
     const [selectedRecords, setSelectedRecords] = useState<TrackRow[]>([]);
     const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
     const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+    const [community, setCommunity] = useState<SharedTrackListItem[]>([]);
+    const [communityLoading, setCommunityLoading] = useState(false);
 
 
     // Load tracks data
@@ -172,7 +175,21 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
                 setCustomTrackOrder(newOrder);
             }
 
-            setTracks([...allTracks, ...customTracks]);
+            // Community tracks that aren't already cached locally
+            const communityRows: TrackRow[] = community
+                .filter(item => !TrackData.tracks.some((t: any) => t.name === localIdForShared(item.id)))
+                .map(item => ({
+                    id: `community:${item.id}`,
+                    name: `community:${item.id}`,
+                    displayName: item.name,
+                    type: 'community' as const,
+                    background: 'starField',
+                    updatedAt: item.createdAt,
+                    bounds: [],
+                    sharedId: item.id,
+                }));
+
+            setTracks([...allTracks, ...customTracks, ...communityRows]);
         } catch (error) {
             console.error('Failed to load tracks:', error);
             showNotification('error', 'Failed to load tracks');
@@ -228,10 +245,54 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
         return filtered;
     }, [tracks, search, sortStatus]);
 
+    async function handleBrowseCommunity() {
+        setCommunityLoading(true);
+        try {
+            const items = await listSharedTracks();
+            setCommunity(items);
+            showNotification('success', `Found ${items.length} community track(s)`);
+        } catch (error) {
+            console.error('Failed to fetch community tracks:', error);
+            showNotification('error', 'Failed to reach community server');
+        } finally {
+            setCommunityLoading(false);
+        }
+    }
+
+    // Refresh the rendered list when community data changes.
+    useEffect(() => {
+        if (community.length > 0) {
+            loadTracks();
+        }
+    }, [community]);
+
     // Actions
     async function handleLoad() {
         if (selectedRecords.length !== 1) return;
         const track = selectedRecords[0];
+
+        if (track.type === 'community' && track.sharedId) {
+            // Fetch the bundle, save locally as shared_<id>, then load by local name.
+            try {
+                const bundle = await fetchSharedTrack(track.sharedId);
+                if (!bundle) {
+                    showNotification('error', 'Failed to fetch community track');
+                    return;
+                }
+                const localName = localIdForShared(track.sharedId);
+                const localBundle = { ...bundle, id: localName, updatedAt: Date.now() };
+                Serializer.saveToLocalStorage(localBundle);
+                TrackData.refreshCustomTracks();
+                actions.loadTrack(localName);
+                onClose();
+                showNotification('success', `Loaded community track: ${track.displayName}`);
+            } catch (error) {
+                console.error('Failed to load community track:', error);
+                showNotification('error', 'Failed to load community track');
+            }
+            return;
+        }
+
         actions.loadTrack(track.name);
         onClose();
         showNotification('success', `Loaded track: ${track.displayName}`);
@@ -579,6 +640,9 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
                     </Button>
                     <Button leftSection={<IconLink size={16}/>} disabled={!canShare} onClick={handleShare}>
                         Share
+                    </Button>
+                    <Button leftSection={<IconSearch size={16}/>} loading={communityLoading} onClick={handleBrowseCommunity}>
+                        Browse Community
                     </Button>
                     <Button leftSection={<IconTrash size={16}/>} disabled={!canDelete} onClick={handleDelete} color="red">
                         Delete
