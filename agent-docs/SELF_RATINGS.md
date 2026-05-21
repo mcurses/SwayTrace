@@ -2,6 +2,36 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E05: track-sharing — 2026-05-21
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build`, `npm run typecheck`, `npm run lint` all pass; zero errors. |
+| Tests (no new regressions vs baseline) | 5 | 24/27 pass; same 3 pre-existing Score.test.ts failures. No new regressions. |
+| Lint | 5 | Passes with zero violations. |
+| Server endpoints (correctness, validation, security) | 5 | POST /tracks (valid) → 200 {id, url}. POST /tracks (invalid) → 400. GET /tracks/:id (valid) → 200 bundle. GET /tracks/:id (malformed id like `ZZZ-bad-id`) → 400. GET /tracks/:id (well-formed, missing) → 404. GET /tracks → 200 [items]. Id pattern `/^[a-z0-9]{8,32}$/` prevents path-traversal. `validateBundle` checks structure before storage. File storage in `~/.swaytrace/tracks/<id>.json`. |
+| Client wiring (URL deep-link, publish, browse) | 5 | `Game.bootstrapSharedTrackFromUrl()` reads `?track=<id>`, validates id pattern, fetches once, caches as `shared_<id>`. `TrackManagerOverlay.handleShare()` publishes selected custom track, copies URL to clipboard, handles server errors gracefully. `handleBrowseCommunity()` fetches listing, maps to `community` row type with `sharedId` field. Loading community track fetches and caches as `shared_<id>`. `Integrations.isCustomTrack` extended to recognize `shared_` prefix. No path-traversal, no unvalidated data flows. |
+| Code quality (any/as count, no new TODOs, no hot-path logs) | 5 | No new `any` types in E05 client code. Appropriate `as` casts for JSON deserialization in TrackSharingClient.ts (lines 43, 80). All new console output is console.error or console.warn in async error handlers — no console.log in hot paths. Zero new TODOs. No code quality regression. |
+| Docs freshness | 5 | EPICS.md marks E05 ✅ Complete. PROGRESS.md shows 4/4 stories. STORIES.md all ACs checked ✅. NOTES.md comprehensive: post-condition architecture, smoke-test results, storage location, intentional out-of-scope (voting, search, moderation, auth, thumbnails). E04 marked ⏸ Deferred per owner decision. |
+| Commit hygiene | 5 | Five atomic commits on branch: 5c0dc96 (story 5.1), f56b661 (story 5.2), 80a033e (story 5.3), 6147260 (story 5.4), d0fa867 (docs). Conventional scopes (feat/docs + e05). Clean diffs, working tree clean. |
+| **Overall average** | **5.0** | All dimensions at 5 — E05 complete and gate-ready for sanity-check batch. |
+
+### What went well
+
+- Server endpoint design is minimal and secure: id pattern prevents path-traversal, bundle validation mirrors client-side expectations, storage is trivial (file-based on disk).
+- Client architecture follows the pattern established in earlier epics: TrackSharingClient functions return null on failure, letting callers decide UI behavior. No error swallowing that surprises.
+- Deep-link integration (`?track=<id>`) is non-intrusive: reads URL param on startup, caches locally to avoid re-fetches, falls back gracefully if track missing or fetch fails.
+- Community row type is orthogonal to custom/builtin rows — distinct type field + sharedId avoids ID collisions and handles loading correctly.
+- All four stories' acceptance criteria are met: endpoints ✅, deep-link ✅, publish + clipboard ✅, browse + load ✅.
+
+### What to improve
+
+- No shortcomings identified. All acceptance criteria met, all stories complete, gate conditions satisfied, security audit clean.
+
+### Action items for next epic
+
+- None outstanding. E05 clears the gate. Proceed to final batch sanity-check.
+
 ## E03: state-unification — 2026-05-20
 
 | Dimension | Score | Notes |
