@@ -3,6 +3,7 @@ import { EditorViewport } from '../editor/EditorViewport';
 import { EditorPath } from '../editor/EditorPath';
 import { BoundsGenerator } from '../editor/BoundsGenerator';
 import { chunkByLayer } from '../editor/LayerChunker';
+import { nodesInRect, toggleSelection } from '../editor/selection';
 import { EditorUI, EditorTool } from '../editor/EditorUI';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
@@ -45,6 +46,12 @@ export class EditorManager {
     // Input state
     private currentTool: EditorTool = 'pen';
     private selectedNodeId: string | null = null;
+    // 8.3 — multi-selection. `selectedNodeId` is kept as the "primary"
+    // (first / most-recently-clicked) for back-compat with single-select
+    // UI paths; the Set is the authoritative collection for group ops.
+    private selectedNodeIds: Set<string> = new Set();
+    private marqueeDrag: { fromWorld: { x: number; y: number }; toWorld: { x: number; y: number }; additive: boolean } | null = null;
+    private groupDragLastWorld: { x: number; y: number } | null = null;
     private selectedHandle: { nodeId: string; handle: 'in' | 'out' } | null = null;
     private isDragging: boolean = false;
     private dragStart: { x: number; y: number } | null = null;
@@ -172,19 +179,25 @@ export class EditorManager {
             this.modifierKeys.shift = e.shiftKey;
             this.modifierKeys.cmd = e.metaKey || e.ctrlKey;
             
-            // Handle node deletion
+            // Handle node deletion (single OR multi).
             if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible()) {
-                if (this.selectedNodeId && this.editorPath && this.editorState && this.editorUI) {
-                    this.editorPath.removeNode(this.selectedNodeId);
-                    this.editorState.removeNode(this.selectedNodeId);
-
-                    this.selectedNodeId = null;
-                    this.selectedHandle = null;
-
-                    this.editorState.markDirty();
-                    this.editorUI.updateNodeSelection(null, this.editorState.centerPath); this.refreshSeamOverrideUI();
-
-                    e.preventDefault();
+                if (this.editorPath && this.editorState && this.editorUI) {
+                    const targets = this.selectedNodeIds.size > 0
+                        ? [...this.selectedNodeIds]
+                        : (this.selectedNodeId ? [this.selectedNodeId] : []);
+                    if (targets.length > 0) {
+                        for (const id of targets) {
+                            this.editorPath.removeNode(id);
+                            this.editorState.removeNode(id);
+                        }
+                        this.selectedNodeId = null;
+                        this.selectedNodeIds = new Set();
+                        this.selectedHandle = null;
+                        this.editorState.markDirty();
+                        this.editorUI.updateNodeSelection(null, this.editorState.centerPath);
+                        this.refreshSeamOverrideUI();
+                        e.preventDefault();
+                    }
                 }
             }
 
@@ -222,15 +235,27 @@ export class EditorManager {
                     this.showScaleAnchor = !this.showScaleAnchor;
                     try { localStorage.setItem('swaytrace.editor.scaleAnchor', this.showScaleAnchor ? '1' : '0'); } catch {}
                     e.preventDefault();
-                } else if ((e.key === '[' || e.key === ']') && this.selectedNodeId && this.editorState) {
-                    const node = this.editorState.centerPath.find(n => n.id === this.selectedNodeId);
-                    if (node) {
-                        const cur = node.layer ?? 0;
-                        const next = Math.max(0, cur + (e.key === ']' ? 1 : -1));
-                        this.editorState.setNodeLayer(this.selectedNodeId, next);
+                } else if ((e.key === '[' || e.key === ']') && this.editorState) {
+                    const targets = this.selectedNodeIds.size > 0
+                        ? [...this.selectedNodeIds]
+                        : (this.selectedNodeId ? [this.selectedNodeId] : []);
+                    if (targets.length > 0) {
+                        for (const id of targets) {
+                            const node = this.editorState.centerPath.find(n => n.id === id);
+                            if (!node) continue;
+                            const cur = node.layer ?? 0;
+                            const next = Math.max(0, cur + (e.key === ']' ? 1 : -1));
+                            this.editorState.setNodeLayer(id, next);
+                        }
                         this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath);
                         this.refreshSeamOverrideUI();
                     }
+                    e.preventDefault();
+                } else if (this.modifierKeys.cmd && (e.key === 'a' || e.key === 'A') && this.editorState) {
+                    this.selectedNodeIds = new Set(this.editorState.centerPath.map(n => n.id));
+                    this.selectedNodeId = this.editorState.centerPath[0]?.id ?? null;
+                    this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath);
+                    this.updateNodeWidthControl();
                     e.preventDefault();
                 }
             }
@@ -354,9 +379,27 @@ export class EditorManager {
     }
 
     private handleMouseUp(e: MouseEvent): void {
+        if (this.marqueeDrag && this.editorState) {
+            const { fromWorld, toWorld, additive } = this.marqueeDrag;
+            const inside = nodesInRect(this.editorState.centerPath, {
+                x0: fromWorld.x, y0: fromWorld.y, x1: toWorld.x, y1: toWorld.y,
+            });
+            if (additive) {
+                for (const id of inside) this.selectedNodeIds.add(id);
+            } else {
+                this.selectedNodeIds = new Set(inside);
+            }
+            this.selectedNodeId = this.selectedNodeIds.size > 0
+                ? (inside[0] ?? this.selectedNodeIds.values().next().value ?? null)
+                : null;
+            this.marqueeDrag = null;
+            this.updateEditorUI();
+            this.updateNodeWidthControl();
+        }
         this.isDragging = false;
         this.isCreatingNode = false;
         this.dragStart = null;
+        this.groupDragLastWorld = null;
     }
 
     private handleDoubleClick(e: MouseEvent): void {
@@ -428,38 +471,61 @@ export class EditorManager {
 
     private handleSelectToolDown(x: number, y: number): void {
         if (!this.editorState || !this.editorPath) return;
-        
+
         const handleHit = this.editorPath.hitTestHandle({ x, y }, 10);
         if (handleHit) {
             this.selectedHandle = handleHit;
             this.selectedNodeId = handleHit.nodeId;
+            // Handle drag doesn't affect multi-selection.
             this.isDragging = true;
             this.updateEditorUI();
             return;
         }
-        
+
         const nodeId = this.editorPath.hitTestNode({ x, y }, 15);
         if (nodeId) {
-            this.selectedNodeId = nodeId;
             this.selectedHandle = null;
+            if (this.modifierKeys.shift) {
+                this.selectedNodeIds = toggleSelection(this.selectedNodeIds, nodeId);
+                this.selectedNodeId = this.selectedNodeIds.has(nodeId) ? nodeId : (this.selectedNodeIds.values().next().value ?? null);
+            } else if (!this.selectedNodeIds.has(nodeId)) {
+                // Plain click on an unselected node: replace selection.
+                this.selectedNodeIds = new Set([nodeId]);
+                this.selectedNodeId = nodeId;
+            } else {
+                // Plain click on an already-selected node: keep selection, set primary.
+                this.selectedNodeId = nodeId;
+            }
             this.isDragging = true;
+            this.groupDragLastWorld = { x, y };
             this.updateEditorUI();
             this.updateNodeWidthControl();
             return;
         }
-        
-        this.selectedNodeId = null;
-        this.selectedHandle = null;
+
+        // Empty space: start marquee unless shift (additive empty click is a no-op).
+        this.marqueeDrag = { fromWorld: { x, y }, toWorld: { x, y }, additive: this.modifierKeys.shift };
+        if (!this.modifierKeys.shift) {
+            this.selectedNodeIds = new Set();
+            this.selectedNodeId = null;
+            this.selectedHandle = null;
+        }
         this.updateEditorUI();
         this.updateNodeWidthControl();
     }
 
     private handleSelectToolDrag(worldX: number, worldY: number, dx: number, dy: number): void {
         if (!this.editorState || !this.editorPath) return;
-        
+
+        // Live marquee update — render() reads this to draw the rect.
+        if (this.marqueeDrag) {
+            this.marqueeDrag.toWorld = { x: worldX, y: worldY };
+            return;
+        }
+
         if (this.selectedHandle) {
             let handleVector = { x: dx, y: dy };
-            
+
             if (this.modifierKeys.shift) {
                 const angle = Math.atan2(handleVector.y, handleVector.x);
                 const constrainedAngle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12);
@@ -469,13 +535,24 @@ export class EditorManager {
                     y: Math.sin(constrainedAngle) * magnitude
                 };
             }
-            
+
             const mirrorSymmetric = !this.modifierKeys.alt;
             this.editorPath.updateHandle(this.selectedHandle.nodeId, this.selectedHandle.handle, handleVector, mirrorSymmetric);
             this.editorState.markDirty();
-            
+        } else if (this.selectedNodeIds.size > 1 && this.groupDragLastWorld) {
+            // Group drag: move every selected node by the delta from the last frame.
+            const stepDx = worldX - this.groupDragLastWorld.x;
+            const stepDy = worldY - this.groupDragLastWorld.y;
+            for (const id of this.selectedNodeIds) {
+                const node = this.editorState.centerPath.find(n => n.id === id);
+                if (node) {
+                    this.editorState.updateNode(id, { x: node.x + stepDx, y: node.y + stepDy });
+                }
+            }
+            this.groupDragLastWorld = { x: worldX, y: worldY };
         } else if (this.selectedNodeId) {
             this.editorState.updateNode(this.selectedNodeId, { x: worldX, y: worldY });
+            this.groupDragLastWorld = { x: worldX, y: worldY };
         }
     }
 
@@ -551,11 +628,35 @@ export class EditorManager {
             this.drawScaleAnchorCar(this.cursorWorld.x, this.cursorWorld.y);
         }
 
+        // 8.3 — marquee rect (drawn last so it overlays geometry).
+        if (this.marqueeDrag) {
+            this.drawMarquee();
+        }
+
         // Reset transform for UI
         this.editorViewport.resetTransform(this.editorCtx);
 
         // 8.4 — zoom HUD bottom-right.
         this.drawZoomHUD();
+    }
+
+    private drawMarquee(): void {
+        if (!this.editorCtx || !this.marqueeDrag || !this.editorViewport) return;
+        const { fromWorld, toWorld } = this.marqueeDrag;
+        const x = Math.min(fromWorld.x, toWorld.x);
+        const y = Math.min(fromWorld.y, toWorld.y);
+        const w = Math.abs(toWorld.x - fromWorld.x);
+        const h = Math.abs(toWorld.y - fromWorld.y);
+        const ctx = this.editorCtx;
+        const invScale = 1 / this.editorViewport.getTransform().scale;
+        ctx.save();
+        ctx.fillStyle = 'rgba(80, 160, 255, 0.10)';
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = 'rgba(80, 160, 255, 0.95)';
+        ctx.lineWidth = 1 * invScale;
+        ctx.setLineDash([4 * invScale, 4 * invScale]);
+        ctx.strokeRect(x, y, w, h);
+        ctx.restore();
     }
 
     private drawScaleAnchorCar(worldX: number, worldY: number): void {
@@ -785,7 +886,7 @@ export class EditorManager {
         
         // Draw nodes on top
         for (const node of this.editorState.centerPath) {
-            const isSelected = node.id === this.selectedNodeId;
+            const isSelected = node.id === this.selectedNodeId || this.selectedNodeIds.has(node.id);
             const isSmooth = node.type === 'smooth';
             const nodeLayer = node.layer ?? 0;
 
