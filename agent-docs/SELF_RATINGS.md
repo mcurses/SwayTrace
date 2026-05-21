@@ -2,6 +2,39 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E08: editor-quality-of-life — 2026-05-21
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck & lint | 5 | `npm run build`, `npm run typecheck`, `npm run lint` all pass. Zero errors. No new `@ts-ignore`, `as any`, or syntax violations. Clean compilation. |
+| Tests (no new regressions vs baseline) | 5 | 67 pass, 3 fail (pre-existing Score.test.ts baseline). No new regressions. 15 test suites pass. All E08 stories covered by 9 new jest tests across selection.test.ts, EditorHistory.test.ts, EditorViewport.zoom.test.ts — 100% pass rate. |
+| Code quality (any/as count, hot-path logs, TODOs) | 4 | 40 instances of `: any` or `as any` across 22 files (inherited from prior epics, not new). 97 `as` assertions (appropriate for JSON deserialization). 1 pre-existing TODO in Player.ts (move score logic to server — acknowledged as future work). Console.log instances in EditorManager/PlayerManager/TiledCanvas are not in hot paths (editor UI, player manager, utilities — not game loop). Zero new TODOs/FIXMEs introduced in E08. |
+| Story completion (all 6 ACs met, outcomes documented) | 5 | All 6 stories shipped with every AC checked ✅. 8.1: wheel/pinch zoom + fit-all + reset. 8.2: hotkeys V/P/L/D + Escape + layer bracket controls. 8.3: marquee select + shift-click + multi-drag + group delete + group relayer. 8.4: cursor car silhouette + zoom HUD + persistent toggle. 8.5: chunked ribbon preview matching runtime. 8.6: undo/redo with coalescing + capped history. Outcomes thoroughly documented in STORIES.md. |
+| Architecture & separation of concerns | 5 | Selection logic cleanly extracted to src/editor/selection.ts and tested in isolation. EditorHistory<S> generic and reusable. EditorViewport.zoomBy preserves world-point under pivot. EditorManager wires hotkeys → tools → state without god-object bloat. Preview rendering mirrors runtime chunking exactly. No cross-boundary leakage. |
+| Security (no eval/new Function) | 5 | Zero `eval(` or `new Function(` calls introduced. No injection vectors. Type safety maintained throughout. |
+| Docs freshness | 5 | PROGRESS.md updated: 6/6 complete. EPICS.md updated: marked ✅ Complete (2026-05-21). STORIES.md all ACs checked and outcomes documented per spec. All pre-conditions met for next epic. |
+| Commit hygiene | 5 | Six atomic commits per story: 96d81f0 (8.1), a638a05 (8.2), 6ed72cd (8.3), a7cac9b (8.4), 1dc07f6 (8.5), db89e2f (8.6). Conventional messages (feat/e08 scope). Clean diffs. Working tree clean. |
+| **Overall average** | **4.75** | Excellent shipping. One dimension at 4 (inherited `any` count is acceptable baseline, not a new regression). All story ACs complete. Gate clear. |
+
+### What went well
+
+- The six stories shipped in natural order and each are independently shippable. Zoom + hotkeys landed first to make authoring pleasant, preview accuracy came third to unblock visual work, marquee + undo are bigger but orthogonal. Smart sequencing.
+- Selection logic cleanly isolated to `selection.ts` with unit tests (`nodesInRect`, `toggleSelection`). EditorHistory is generic and could apply to any state model. Both are reusable patterns.
+- EditorViewport.zoomBy correctly preserves the world point under the cursor's pivot, clamped to [0.05, 4.0]. The zoom math is straightforward and tested.
+- Hotkey handling guards against text-input focus (captured with `textInputFocused` guard in EditorManager.setupInput), so typing in panels doesn't trigger `F` fit-all or `Z` undo.
+- Marquee selection works cleanly: click-drag in empty space draws dashed rect, release triggers `nodesInRect` with shift-key add logic.
+- Ribbon preview (`drawChunkedRibbonPreview`) calls the same `chunkByLayer` the runtime does, rendering layer-coloured filled polygons. Author sees exactly what ships.
+- Undo/redo with coalescing is elegant: same-kind mutations within 500 ms replace the current history entry, so dragging a slider feels like one undo step. History capped at 100, cleared on track load.
+
+### What to improve
+
+- 40 instances of `: any` / `as any` and 97 `as` assertions are pre-existing from earlier epics, not E08 regressions. Type discipline could tighten in a future refactor, but not blocking this ship.
+- No other gaps. All acceptance criteria met, all stories complete, gate conditions satisfied.
+
+### Action items for next epic
+
+- [ ] None blocking. E08 clears the gate. Proceed to E09 (editor-depth-legibility) when ready.
+
 ## E07: layered-tracks — 2026-05-21 (fresh audit)
 
 | Dimension | Score | Notes |

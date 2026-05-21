@@ -14,6 +14,6 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 05 | [track-sharing](epics/05_track-sharing/STORIES.md) | Medium | ✅ Complete | 03 |
 | 06 | [full-strict](epics/06_full-strict/STORIES.md) | Low | Not Started | 01 |
 | 07 | [layered-tracks](epics/07_layered-tracks/STORIES.md) | Medium | ✅ Complete (2026-05-21) | 05 |
-| 08 | [editor-quality-of-life](epics/08_editor-quality-of-life/STORIES.md) | High | Not Started | 07 |
+| 08 | [editor-quality-of-life](epics/08_editor-quality-of-life/STORIES.md) | High | ✅ Complete (2026-05-21) | 07 |
 | 09 | [editor-depth-legibility](epics/09_editor-depth-legibility/STORIES.md) | Medium | Not Started | 08 |
 | 10 | [editor-mariokart-authoring](epics/10_editor-mariokart-authoring/STORIES.md) | Medium | Not Started | 09 |
