@@ -20,6 +20,10 @@ export class LayerTransitionController {
     /**
      * @returns the transition that fired this frame (or null). Story 7.4 will
      * read this to apply the ramp's launchZVelocity to car.vz.
+     *
+     * Transitions are BIDIRECTIONAL — the same polygon swaps the car between
+     * its two adjacent layers regardless of approach direction. The
+     * launch impulse (when present) only applies in the authored direction.
      */
     apply(car: { position: { x: number; y: number }; layer: number }): LayerTransition | null {
         let currentlyInside: LayerTransition | null = null;
@@ -42,9 +46,13 @@ export class LayerTransitionController {
 
         this.lastInsideId = currentlyInside.id;
 
-        // Only fire when the car is at the expected source layer.
+        // Fire in either direction so the car can backtrack across a seam.
         if (car.layer === currentlyInside.fromLayer) {
             car.layer = currentlyInside.toLayer;
+            return currentlyInside;
+        }
+        if (car.layer === currentlyInside.toLayer) {
+            car.layer = currentlyInside.fromLayer;
             return currentlyInside;
         }
         return null;

@@ -24,6 +24,13 @@ interface LayerCollision {
      * is an independent closed ribbon (e.g. fig-8 lobe arcs); never flip.
      */
     kind: 'outerWithHoles' | 'ribbons';
+    /**
+     * Open polylines used for COLLISION (parallel to boundaries). When
+     * present, getWallHit walks these instead of the closed boundary —
+     * skips the cap edges that would block the car at chunk seams. Same
+     * shape as the render-side `strokes` (outer + inner per ribbon).
+     */
+    walls?: number[][][];
 }
 
 class Track {
@@ -188,6 +195,9 @@ class Track {
                 existing.boundaries.push(...region.boundaries);
                 existing.ringAreas.push(...ringAreas);
                 existing.inwardSign.push(...inwardSign);
+                if (region.strokes) {
+                    existing.walls = [...(existing.walls ?? []), ...region.strokes];
+                }
                 // outerIndex stays — pick the largest absolute area across all rings.
                 const absAreas = existing.ringAreas.map(a => Math.abs(a));
                 existing.outerIndex = absAreas.indexOf(Math.max(...absAreas));
@@ -198,6 +208,7 @@ class Track {
                     outerIndex,
                     inwardSign: [...inwardSign],
                     kind: 'ribbons',
+                    walls: region.strokes ? [...region.strokes] : undefined,
                 });
             }
             this.extraBoundariesForRender.push(region.boundaries);
@@ -223,6 +234,40 @@ class Track {
                 ? { boundaries: this.boundaries, ringAreas: this.ringAreas, outerIndex: this.outerIndex, inwardSign: this.inwardSign, kind: 'outerWithHoles' }
                 : { boundaries: [], ringAreas: [], outerIndex: 0, inwardSign: [], kind: 'ribbons' }
         );
+
+        // Chunked ribbons: walk OPEN walls (outer + inner polylines, no wrap)
+        // so the invisible cap edges don't block the car as it crosses a
+        // chunk seam. Each wall is one open polyline; the inward normal
+        // comes from the originating ring's winding (signed area) which we
+        // recover from inwardSign — outer (forward-traced) carries +1, inner
+        // (reverse-traced) carries -1 in the chunker's ribbon convention.
+        if (collision.kind === 'ribbons' && collision.walls && collision.walls.length > 0) {
+            const carPos = car.position;
+            const half = car.carType.dimensions.length / 2;
+            for (let w = 0; w < collision.walls.length; w++) {
+                const wall = collision.walls[w];
+                // Even wall index = outer (left of centerline); odd = inner.
+                // For both, inward = toward the centerline = into the ribbon.
+                // generateOpenRibbon places outer at +90° rotation of tangent
+                // and inner at -90°; the inward normal of an edge is the
+                // direction pointing back toward the centerline.
+                const isOuter = (w % 2) === 0;
+                for (let i = 0; i < wall.length - 1; i++) {
+                    const start = new Vector(wall[i][0], wall[i][1]);
+                    const end = new Vector(wall[i + 1][0], wall[i + 1][1]);
+                    const lineDist = Vector.dist(carPos, this.closestPointOnLine(start, end, carPos));
+                    if (lineDist < half) {
+                        const bv = Vector.sub(end, start);
+                        // Inward normal: outer wall points toward inner (right of forward),
+                        // inner wall points toward outer (left of forward).
+                        let n = new Vector(isOuter ? bv.y : -bv.y, isOuter ? -bv.x : bv.x);
+                        n = n.normalize();
+                        return { distance: lineDist, normalVector: n, wallStart: start, wallEnd: end };
+                    }
+                }
+            }
+            return null;
+        }
 
         for (let side = 0; side < collision.boundaries.length; side++) {
             const sideBoundaries = collision.boundaries[side];
