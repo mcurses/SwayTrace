@@ -422,16 +422,36 @@ class Game {
 
         // E07.3: evaluate layer-transition zones BEFORE collision so the right
         // layer's boundaries are used this tick.
-        this.layerTransitions.apply(localPlayer.car);
+        const fired = this.layerTransitions.apply(localPlayer.car);
+        if (fired?.kind === 'ramp' && (fired.launchZVelocity ?? 0) > 0) {
+            // E07.4: ramp launches the car upward
+            localPlayer.car.vz = fired.launchZVelocity!;
+        }
 
-        // Check for collisions
-        let wallHit = this.track.getWallHit(localPlayer.car);
-        if (wallHit !== null) {
-            localPlayer.car.velocity = localPlayer.car.velocity.mult(0.99);
-            let pushBack = wallHit.normalVector.mult(Math.abs(localPlayer.car.carType.dimensions.length / 2 - wallHit.distance) * .4);
-            localPlayer.car.position = localPlayer.car.position.add(pushBack.mult(4));
-            localPlayer.car.velocity = localPlayer.car.velocity.add(pushBack);
-            localPlayer.score.endDrift()
+        // E07.4: integrate vertical motion. Gravity is per-second, so multiply by stepMs/1000.
+        const dt = stepMs / 1000;
+        const GRAVITY_PER_SEC = 1500; // tuning: feels like a Mario Kart "small jump"
+        if (localPlayer.car.z > 0 || localPlayer.car.vz !== 0) {
+            localPlayer.car.vz -= GRAVITY_PER_SEC * dt;
+            localPlayer.car.z += localPlayer.car.vz * dt;
+            if (localPlayer.car.z <= 0) {
+                localPlayer.car.z = 0;
+                localPlayer.car.vz = 0;
+                // Small velocity damp on landing — feels like a thud
+                localPlayer.car.velocity = localPlayer.car.velocity.mult(0.95);
+            }
+        }
+
+        // Skip wall collisions while airborne — you're flying OVER the layer.
+        if (localPlayer.car.z <= 0) {
+            let wallHit = this.track.getWallHit(localPlayer.car);
+            if (wallHit !== null) {
+                localPlayer.car.velocity = localPlayer.car.velocity.mult(0.99);
+                let pushBack = wallHit.normalVector.mult(Math.abs(localPlayer.car.carType.dimensions.length / 2 - wallHit.distance) * .4);
+                localPlayer.car.position = localPlayer.car.position.add(pushBack.mult(4));
+                localPlayer.car.velocity = localPlayer.car.velocity.add(pushBack);
+                localPlayer.score.endDrift()
+            }
         }
 
         // Update dynamic zoom based on car speed

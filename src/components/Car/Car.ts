@@ -16,6 +16,10 @@ class Car {
     isDrifting: boolean;
     /** Which track layer the car is currently on. E07.2 default 0. Story 7.3 swaps via transitions. */
     layer: number = 0;
+    /** Vertical height above the ground (E07.4 jumps). 0 = on ground. */
+    z: number = 0;
+    /** Vertical velocity (units per second). Positive = rising. Story 7.4. */
+    vz: number = 0;
     isColliding: boolean;
     id: string;
     trail: Trail;
@@ -256,11 +260,26 @@ class Car {
             this.color = this.carType.baseColor;
         }
 
+        // E07.4: draw shadow underneath at the ground position (no z lift).
+        if (this.z > 0) {
+            const shadowAlpha = Math.max(0.05, 0.35 - this.z * 0.001);
+            ctx.save();
+            ctx.translate(this.position.x, this.position.y);
+            ctx.rotate(this.angle);
+            ctx.fillStyle = `rgba(0,0,0,${shadowAlpha})`;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, this.carType.dimensions.width / 2, this.carType.dimensions.length / 2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
         // Save the current context
         ctx.save();
 
-        // Translate and rotate the context
-        ctx.translate(this.position.x, this.position.y);
+        // E07.4: lift the car visually by z (purely vertical render offset; physics
+        // still uses position.x/y for everything else).
+        const zLift = this.z;
+        ctx.translate(this.position.x, this.position.y - zLift);
         ctx.rotate(this.angle);
 
         // Set stroke and fill styles

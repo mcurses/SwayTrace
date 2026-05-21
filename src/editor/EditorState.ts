@@ -42,6 +42,8 @@ export interface TrackRegion {
     layer: number;
     boundaries: number[][][];   // editor units (multiply by EDITOR_TO_WORLD_SCALE for world)
     surface?: 'asphalt' | 'grass' | 'sand';  // recorded for forward-compat; not yet consumed
+    /** E07.4: extra background layers that render BEHIND the standard parallax when the camera is over this region's centre. */
+    deepBackground?: { layers: { src: string; depth: number }[] };
 }
 
 /**
