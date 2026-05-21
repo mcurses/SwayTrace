@@ -30,11 +30,13 @@ import {
     IconPlayerPlay,
     IconGripVertical,
     IconX,
-    IconDots
+    IconDots,
+    IconLink
 } from '@tabler/icons-react';
 import TrackData from '../components/Playfield/TrackData';
 import {Integrations} from '../editor/Integrations';
 import {Serializer} from '../editor/Serializer';
+import {publishSharedTrack} from '../net/TrackSharingClient';
 import {getTrackThumb, clearThumbnailCache} from './trackThumbnails';
 import {EDITOR_TO_WORLD_SCALE} from '../config/Scale';
 
@@ -437,6 +439,34 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
         }
     }
 
+    async function handleShare() {
+        if (selectedRecords.length !== 1 || selectedRecords[0].type !== 'custom') return;
+        const track = selectedRecords[0];
+
+        try {
+            const bundle = Integrations.getCustomTrackBundle(track.id);
+            if (!bundle) throw new Error('Track bundle not found');
+
+            const result = await publishSharedTrack(bundle);
+            if (!result) {
+                showNotification('error', 'Failed to publish — is the server running?');
+                return;
+            }
+
+            const shareUrl = `${location.origin}/?track=${result.id}`;
+            try {
+                await navigator.clipboard.writeText(shareUrl);
+                showNotification('success', `Share URL copied: ${shareUrl}`);
+            } catch {
+                // Clipboard can fail on insecure origins; still show the URL.
+                showNotification('success', `Shared at ${shareUrl}`);
+            }
+        } catch (error) {
+            console.error('Failed to share track:', error);
+            showNotification('error', 'Failed to share track');
+        }
+    }
+
     async function handleCreateNew() {
         try {
             const bundle = Serializer.createEmptyBundle();
@@ -479,6 +509,7 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
     const canDuplicate = selectedRecords.some(t => t.type === 'custom');
     const canExport = selectedRecords.length > 0;
     const canOpenInEditor = selectedRecords.length === 1;
+    const canShare = selectedRecords.length === 1 && selectedRecords[0].type === 'custom';
 
     return (
         <Modal
@@ -545,6 +576,9 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
                     </Button>
                     <Button leftSection={<IconCopy size={16}/>} disabled={!canDuplicate} onClick={handleDuplicate}>
                         Duplicate
+                    </Button>
+                    <Button leftSection={<IconLink size={16}/>} disabled={!canShare} onClick={handleShare}>
+                        Share
                     </Button>
                     <Button leftSection={<IconTrash size={16}/>} disabled={!canDelete} onClick={handleDelete} color="red">
                         Delete
