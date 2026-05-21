@@ -7,3 +7,5 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P001 | WorldRenderer imports REMOTE_INTERPOLATION_DELAY_MS instead of redeclaring | Done | 456d311 |
 | P002 | LapCounter START_HYSTERESIS too tight for 120Hz physics (laps never registered) | Done | 574db41 |
 | P003–P007 | _Promoted back into E07 as stories 7.5 / 7.6 / 7.7 — they were epic-scope, not patch-scope. See `epics/07_layered-tracks/STORIES.md`._ | Promoted | — |
+| P008 | Figure-8 fix: LayerChunker chunks layer 0 too (suppress legacy self-intersecting primary bounds) | Done | d5a75eb |
+| P009 | AgentFacade — programmatic editor/runtime control on `window.__SWAYTRACE_AGENT__` | Done | d97f4a5 |
