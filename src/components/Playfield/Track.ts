@@ -17,6 +17,13 @@ interface LayerCollision {
     ringAreas: number[];
     outerIndex: number;
     inwardSign: number[];
+    /**
+     * Topology hint. 'outerWithHoles' = legacy primary bounds where the
+     * largest ring is the outer track and smaller rings are inner islands
+     * (collision normals get flipped on the holes). 'ribbons' = each ring
+     * is an independent closed ribbon (e.g. fig-8 lobe arcs); never flip.
+     */
+    kind: 'outerWithHoles' | 'ribbons';
 }
 
 class Track {
@@ -107,6 +114,15 @@ class Track {
         this.checkpoints = computeCheckpoints(this.boundaries, { stride });
     }
 
+    /**
+     * Replace the auto-derived checkpoints with an explicit list. Used by
+     * chunked / layered tracks where the legacy DTW-based generator can't
+     * pair "outer" and "inner" rings (each chunk is its own ribbon).
+     */
+    setCheckpoints(checkpoints: Checkpoint[]): void {
+        this.checkpoints = checkpoints;
+    }
+
     drawCheckpoints(ctx: CanvasRenderingContext2D, opts?: { showIds?: boolean; activated?: Set<number> }): void {
         for (const checkpoint of this.checkpoints) {
             ctx.save();
@@ -172,6 +188,7 @@ class Track {
                     ringAreas: [...ringAreas],
                     outerIndex,
                     inwardSign: [...inwardSign],
+                    kind: 'ribbons',
                 });
             }
             this.extraBoundariesForRender.push(region.boundaries);
@@ -193,15 +210,18 @@ class Track {
         const extra = this.extraLayers.get(carLayer);
         const collision: LayerCollision = extra ?? (
             (carLayer === 0 && !this.suppressPrimary)
-                ? { boundaries: this.boundaries, ringAreas: this.ringAreas, outerIndex: this.outerIndex, inwardSign: this.inwardSign }
-                : { boundaries: [], ringAreas: [], outerIndex: 0, inwardSign: [] }
+                ? { boundaries: this.boundaries, ringAreas: this.ringAreas, outerIndex: this.outerIndex, inwardSign: this.inwardSign, kind: 'outerWithHoles' }
+                : { boundaries: [], ringAreas: [], outerIndex: 0, inwardSign: [], kind: 'ribbons' }
         );
 
         for (let side = 0; side < collision.boundaries.length; side++) {
             const sideBoundaries = collision.boundaries[side];
-            for (let i = 0; i < sideBoundaries.length - 1; i++) {
-                const start = new Vector(sideBoundaries[i][0], sideBoundaries[i][1]);
-                const end = new Vector(sideBoundaries[i + 1][0], sideBoundaries[i + 1][1]);
+            // Close the ring: include the edge from last → first.
+            for (let i = 0; i < sideBoundaries.length; i++) {
+                const a = sideBoundaries[i];
+                const b = sideBoundaries[(i + 1) % sideBoundaries.length];
+                const start = new Vector(a[0], a[1]);
+                const end = new Vector(b[0], b[1]);
                 const carPos = car.position;
 
                 const lineDist = Vector.dist(carPos, this.closestPointOnLine(start, end, carPos));
@@ -210,7 +230,9 @@ class Track {
                     const boundaryVector = Vector.sub(end, start);
                     let normalVector = new Vector(-boundaryVector.y, boundaryVector.x);
                     normalVector = normalVector.mult(collision.inwardSign[side] || 1);
-                    if (side !== collision.outerIndex) {
+                    // Only flip for legacy outer/holes topology — chunked
+                    // ribbons are each self-contained closed loops.
+                    if (collision.kind === 'outerWithHoles' && side !== collision.outerIndex) {
                         normalVector = normalVector.mult(-1);
                     }
                     normalVector = normalVector.normalize();

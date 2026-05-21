@@ -34,7 +34,7 @@ import { Integrations } from "./editor/Integrations";
 import { fetchSharedTrack, isSharedTrackId, localIdForShared } from "./net/TrackSharingClient";
 import type { TrackDecoration, LayerTransition, TrackRegion } from "./editor/EditorState";
 import { LayerTransitionController } from "./race/LayerTransitionController";
-import { chunkByLayer } from "./editor/LayerChunker";
+import { chunkByLayer, generateCheckpointsFromCenterline } from "./editor/LayerChunker";
 import {EDITOR_GRID_SIZE, EDITOR_TO_WORLD_SCALE} from "./config/Scale";
 import { mountUI } from "./ui/mount";
 import { GameLoop } from "./core/GameLoop";
@@ -96,6 +96,10 @@ class Game {
     private lapCounter: LapCounter | null = null;
     private decorations: TrackDecoration[] = [];
     private deepBackgroundConfig: { layer: number; sprite: string; depth: number } | undefined;
+    // Spawn point captured by loadTrack — applied to the local car on the
+    // first simStep tick after creation (the local player doesn't exist yet
+    // during the initial loadTrack call).
+    private pendingSpawn: { x: number; y: number; angle: number } | null = null;
     private readonly layerTransitions = new LayerTransitionController();
     private showCheckpoints: boolean = false;
     private worldScale: number = .67;
@@ -350,6 +354,11 @@ class Game {
             CarData.types[0]?.name || "default",
             this.session.trackName
         );
+
+        if (localPlayer && this.pendingSpawn) {
+            this.applySpawnTo(localPlayer, this.pendingSpawn);
+            this.pendingSpawn = null;
+        }
 
         // Apply session settings when local player is first created
         if (localPlayer && !this.playerManager.getLapCounter() && this.track.checkpoints.length > 0) {
@@ -815,6 +824,40 @@ class Game {
             if (chunked) {
                 collected.push(...extraRegions);
                 suppressPrimary = true; // primary bounds is wrong for layered/self-crossing
+                // Replace the DTW-based checkpoint generator (which expects
+                // outer+inner of a single track) with centerline-derived
+                // checkpoints — robust for any closed centerline including
+                // self-crossing figure-8s.
+                const halfWidth = bundle.defaultWidth / 2;
+                const stride = Math.max(1, Math.floor(samples.length / 16));
+                const ckpts = generateCheckpointsFromCenterline(samples, halfWidth, widthSeries, stride)
+                    .map(c => ({
+                        ...c,
+                        a: { x: c.a.x * s, y: c.a.y * s },
+                        b: { x: c.b.x * s, y: c.b.y * s },
+                    }));
+                this.track.setCheckpoints(ckpts);
+                // Reset lap counter against the new checkpoint set.
+                this.playerManager.onTrackChanged(this.track, {
+                    minLapMs: 10000,
+                    requireAllCheckpoints: true,
+                });
+
+                // Teleport the local car onto the start checkpoint so it spawns
+                // ON the track (PlayerManager hardcodes (500, 1900) otherwise).
+                const start = ckpts[0];
+                if (start) {
+                    const dx = start.b.x - start.a.x;
+                    const dy = start.b.y - start.a.y;
+                    const spawn = {
+                        x: (start.a.x + start.b.x) / 2,
+                        y: (start.a.y + start.b.y) / 2,
+                        angle: Math.atan2(dy, dx) + Math.PI / 2,
+                    };
+                    this.pendingSpawn = spawn;
+                    const lp = this.playerManager.getLocalPlayer();
+                    if (lp) this.applySpawnTo(lp, spawn);
+                }
             }
         }
 
@@ -835,6 +878,15 @@ class Game {
     private setPlayerName(name: string) {
         this.state.updatePlayerName(name);
         // PlayerManager updates via the session:updated subscription in setup().
+    }
+
+    private applySpawnTo(player: Player, spawn: { x: number; y: number; angle: number }): void {
+        const car = player.car;
+        car.position.x = spawn.x;
+        car.position.y = spawn.y;
+        car.angle = spawn.angle;
+        car.velocity.x = 0;
+        car.velocity.y = 0;
     }
 
     /**

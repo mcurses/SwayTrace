@@ -9,3 +9,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P003–P007 | _Promoted back into E07 as stories 7.5 / 7.6 / 7.7 — they were epic-scope, not patch-scope. See `epics/07_layered-tracks/STORIES.md`._ | Promoted | — |
 | P008 | Figure-8 fix: LayerChunker chunks layer 0 too (suppress legacy self-intersecting primary bounds) | Done | d5a75eb |
 | P009 | AgentFacade — programmatic editor/runtime control on `window.__SWAYTRACE_AGENT__` | Done | d97f4a5 |
+| P010 | Chunked-track playability: car spawns on start line, collision contains the car, checkpoints derive from centerline | Done | _pending_ |

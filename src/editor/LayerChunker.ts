@@ -1,4 +1,5 @@
 import { BezierNode, LayerTransition, SeamOverride, TrackRegion } from './EditorState';
+import { Checkpoint } from '../race/CheckpointGenerator';
 
 /**
  * E07.5 / fig-8 fix: chunk a centerline with per-node `layer` annotations
@@ -77,6 +78,47 @@ function generateOpenRibbon(
         inner.push([p.x + ty * w, p.y + -tx * w]);
     }
     return [...outer, ...inner.reverse()];
+}
+
+/**
+ * Generate checkpoints by walking the centerline samples and emitting a
+ * perpendicular segment of length 2*halfWidth at every `stride`-th sample.
+ * Used for chunked tracks where the legacy outer/inner-ring DTW algorithm
+ * can't pair ribbons. Coordinates are in the same space as `samples`
+ * (editor units — caller is responsible for scaling to world units).
+ */
+export function generateCheckpointsFromCenterline(
+    samples: { x: number; y: number }[],
+    halfWidth: number,
+    perSampleWidth: number[],
+    stride: number,
+): Checkpoint[] {
+    const N = samples.length;
+    if (N < 3) return [];
+    const checkpoints: Checkpoint[] = [];
+    let id = 0;
+    for (let i = 0; i < N; i += stride) {
+        const p = samples[i];
+        const prev = samples[(i - 1 + N) % N];
+        const next = samples[(i + 1) % N];
+        let tx = next.x - prev.x;
+        let ty = next.y - prev.y;
+        const tLen = Math.hypot(tx, ty);
+        if (tLen === 0) continue;
+        tx /= tLen;
+        ty /= tLen;
+        const w = halfWidth * (perSampleWidth[i] ?? 1);
+        const nx = -ty;
+        const ny = tx;
+        checkpoints.push({
+            id,
+            a: { x: p.x + nx * w, y: p.y + ny * w },
+            b: { x: p.x - nx * w, y: p.y - ny * w },
+            isStart: id === 0,
+        });
+        id++;
+    }
+    return checkpoints;
 }
 
 function buildSeamPolygon(
