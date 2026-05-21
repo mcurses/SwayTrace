@@ -63,6 +63,18 @@ export interface LayerTransition {
     launchZVelocity?: number;   // story 7.4 — set on ramp transitions
 }
 
+/**
+ * Per-seam override applied to auto-derived transitions from story 7.5.
+ * Keyed by the canonical seam node id (the first node at the NEW layer
+ * along the centerline). Lets the author dial a ramp launch velocity
+ * without manually painting a transition polygon.
+ */
+export interface SeamOverride {
+    nodeId: string;
+    kind?: 'ramp' | 'portal';
+    launchZVelocity?: number;
+}
+
 export interface TrackBundle {
     version: number;
     id: string;
@@ -79,6 +91,7 @@ export interface TrackBundle {
     decorations?: TrackDecoration[];   // E07.1 — optional, legacy bundles omit
     regions?: TrackRegion[];           // E07.2 — additional track regions at other layers
     transitions?: LayerTransition[];   // E07.3 — zones that swap car.layer
+    seamOverrides?: SeamOverride[];    // E07.6 — per-seam kind/launchZVelocity overrides
     derived: {
         bounds?: number[][][];
         checkpoints?: Checkpoint[];
@@ -109,6 +122,7 @@ export class EditorState {
     public decorations: TrackDecoration[] = [];
     public regions: TrackRegion[] = [];
     public transitions: LayerTransition[] = [];
+    public seamOverrides: SeamOverride[] = [];
     public createdAt: number = Date.now();
     public updatedAt: number = Date.now();
 
@@ -140,6 +154,9 @@ export class EditorState {
                 : undefined,
             transitions: this.transitions.length > 0
                 ? this.transitions.map(t => ({ ...t, polygon: t.polygon.map(p => [...p]) }))
+                : undefined,
+            seamOverrides: this.seamOverrides.length > 0
+                ? this.seamOverrides.map(o => ({ ...o }))
                 : undefined,
             derived: {
                 bounds: this.derived.bounds ? JSON.parse(JSON.stringify(this.derived.bounds)) : undefined,
@@ -178,6 +195,9 @@ export class EditorState {
             : [];
         this.transitions = bundle.transitions
             ? bundle.transitions.map(t => ({ ...t, polygon: t.polygon.map(p => [...p]) }))
+            : [];
+        this.seamOverrides = bundle.seamOverrides
+            ? bundle.seamOverrides.map(o => ({ ...o }))
             : [];
         this.derived = {
             bounds: bundle.derived.bounds ? JSON.parse(JSON.stringify(bundle.derived.bounds)) : undefined,
@@ -262,6 +282,30 @@ export class EditorState {
             }
         }
         if (changed) this.markDirty();
+    }
+
+    public setSeamOverride(nodeId: string, patch: { kind?: 'ramp' | 'portal'; launchZVelocity?: number }): void {
+        const existing = this.seamOverrides.find(o => o.nodeId === nodeId);
+        if (existing) {
+            if (patch.kind !== undefined) existing.kind = patch.kind;
+            if (patch.launchZVelocity !== undefined) existing.launchZVelocity = patch.launchZVelocity;
+        } else {
+            this.seamOverrides.push({ nodeId, ...patch });
+        }
+        this.markDirty();
+    }
+
+    public getSeamOverride(nodeId: string): SeamOverride | undefined {
+        return this.seamOverrides.find(o => o.nodeId === nodeId);
+    }
+
+    public isSeamNode(nodeId: string): boolean {
+        const idx = this.centerPath.findIndex(n => n.id === nodeId);
+        if (idx < 0) return false;
+        const prevIdx = (idx - 1 + this.centerPath.length) % this.centerPath.length;
+        const cur = this.centerPath[idx].layer ?? 0;
+        const prev = this.centerPath[prevIdx].layer ?? 0;
+        return cur !== prev;
     }
 
     public removeNode(nodeId: string): void {

@@ -118,6 +118,17 @@ export class EditorManager {
                 if (this.selectedNodeId && this.editorState) {
                     const clamped = Math.max(0, Math.min(5, Math.round(value)));
                     this.editorState.setNodeLayer(this.selectedNodeId, clamped);
+                    this.refreshSeamOverrideUI();
+                }
+            },
+            onSeamKindChange: (kind) => {
+                if (this.selectedNodeId && this.editorState) {
+                    this.editorState.setSeamOverride(this.selectedNodeId, { kind });
+                }
+            },
+            onSeamLaunchVelocityChange: (value) => {
+                if (this.selectedNodeId && this.editorState) {
+                    this.editorState.setSeamOverride(this.selectedNodeId, { launchZVelocity: value });
                 }
             },
             onTrackNameChange: (name) => {
@@ -159,7 +170,7 @@ export class EditorManager {
                     this.selectedHandle = null;
                     
                     this.editorState.markDirty();
-                    this.editorUI.updateNodeSelection(null, this.editorState.centerPath);
+                    this.editorUI.updateNodeSelection(null, this.editorState.centerPath); this.refreshSeamOverrideUI();
                     
                     e.preventDefault();
                 }
@@ -201,6 +212,16 @@ export class EditorManager {
                 this.handleDecorTool(world.x, world.y);
                 break;
         }
+    }
+
+    private refreshSeamOverrideUI(): void {
+        if (!this.editorUI || !this.editorState) return;
+        if (!this.selectedNodeId || !this.editorState.isSeamNode(this.selectedNodeId)) {
+            this.editorUI.setSeamOverrideUI(false);
+            return;
+        }
+        const override = this.editorState.getSeamOverride(this.selectedNodeId);
+        this.editorUI.setSeamOverrideUI(true, override?.kind ?? 'portal', override?.launchZVelocity ?? 0);
     }
 
     private handleDecorTool(worldX: number, worldY: number): void {
@@ -280,7 +301,7 @@ export class EditorManager {
                     
                     this.selectedNodeId = newNode.id;
                     this.selectedHandle = null;
-                    this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath);
+                    this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath); this.refreshSeamOverrideUI();
                     this.updateNodeWidthControl();
                     
                     this.currentTool = 'select';
@@ -388,7 +409,7 @@ export class EditorManager {
 
     private updateEditorUI(): void {
         if (this.editorUI && this.editorState) {
-            this.editorUI.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath);
+            this.editorUI.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath); this.refreshSeamOverrideUI();
         }
     }
 

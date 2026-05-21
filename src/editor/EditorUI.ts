@@ -9,6 +9,8 @@ export interface EditorUICallbacks {
     onAutoShrinkToggle: (enabled: boolean) => void;
     onNodeWidthChange: (value: number) => void;
     onNodeLayerChange: (value: number) => void;
+    onSeamKindChange: (kind: 'ramp' | 'portal') => void;
+    onSeamLaunchVelocityChange: (value: number) => void;
     onTrackNameChange: (name: string) => void;
     onPlay: () => void;
     onSave: () => void;
@@ -271,6 +273,49 @@ export class EditorUI {
         nodeLayerControl.id = 'node-layer-control';
         this.setNodeLayerControlEnabled(false);
 
+        const seamSection = document.createElement('div');
+        seamSection.id = 'seam-override-section';
+        seamSection.style.display = 'none';
+        seamSection.style.borderTop = '1px solid #444';
+        seamSection.style.marginTop = '6px';
+        seamSection.style.paddingTop = '6px';
+
+        const seamLabel = document.createElement('div');
+        seamLabel.style.fontSize = '11px';
+        seamLabel.style.color = '#ffcf66';
+        seamLabel.textContent = 'Seam (layer-change) overrides:';
+        seamSection.appendChild(seamLabel);
+
+        const seamKindRow = document.createElement('div');
+        seamKindRow.style.display = 'flex';
+        seamKindRow.style.alignItems = 'center';
+        seamKindRow.style.gap = '6px';
+        seamKindRow.style.marginTop = '4px';
+        const seamKindLabel = document.createElement('label');
+        seamKindLabel.textContent = 'Kind';
+        seamKindLabel.style.fontSize = '11px';
+        seamKindLabel.style.color = '#ccc';
+        const seamKindSelect = document.createElement('select');
+        seamKindSelect.id = 'seam-kind-select';
+        for (const opt of ['portal', 'ramp']) {
+            const o = document.createElement('option');
+            o.value = opt;
+            o.textContent = opt;
+            seamKindSelect.appendChild(o);
+        }
+        seamKindSelect.addEventListener('change', () => {
+            this.callbacks.onSeamKindChange(seamKindSelect.value as 'ramp' | 'portal');
+        });
+        seamKindRow.appendChild(seamKindLabel);
+        seamKindRow.appendChild(seamKindSelect);
+        seamSection.appendChild(seamKindRow);
+
+        const seamVelControl = this.createSliderControl('Launch ZVel', 0, 2000, 0, (value) => {
+            this.callbacks.onSeamLaunchVelocityChange(value);
+        }, 50);
+        seamVelControl.id = 'seam-launch-velocity-control';
+        seamSection.appendChild(seamVelControl);
+
         const hintsLabel = document.createElement('div');
         hintsLabel.style.fontSize = '10px';
         hintsLabel.style.color = '#999';
@@ -280,6 +325,7 @@ export class EditorUI {
         nodeSection.appendChild(nodeTypeLabel);
         nodeSection.appendChild(nodeWidthControl);
         nodeSection.appendChild(nodeLayerControl);
+        nodeSection.appendChild(seamSection);
         nodeSection.appendChild(hintsLabel);
         
         // Track section
@@ -532,6 +578,7 @@ export class EditorUI {
         } else {
             this.setNodeWidthControlEnabled(false);
             this.setNodeLayerControlEnabled(false);
+            this.setSeamOverrideUI(false);
         }
     }
 
@@ -551,6 +598,22 @@ export class EditorUI {
         if (control) {
             const input = control.querySelector('input[type="number"]') as HTMLInputElement;
             if (input) input.value = String(value);
+        }
+    }
+
+    public setSeamOverrideUI(visible: boolean, kind?: 'ramp' | 'portal', launchZVelocity?: number): void {
+        const section = this.container.querySelector('#seam-override-section') as HTMLElement | null;
+        if (!section) return;
+        section.style.display = visible ? 'block' : 'none';
+        if (!visible) return;
+        const kindSel = this.container.querySelector('#seam-kind-select') as HTMLSelectElement | null;
+        if (kindSel) kindSel.value = kind ?? 'portal';
+        const velControl = this.container.querySelector('#seam-launch-velocity-control') as HTMLElement | null;
+        if (velControl) {
+            const slider = velControl.querySelector('input[type="range"]') as HTMLInputElement;
+            const valueEl = velControl.querySelector('span') as HTMLElement;
+            if (slider) slider.value = String(launchZVelocity ?? 0);
+            if (valueEl) valueEl.textContent = String(launchZVelocity ?? 0);
         }
     }
 

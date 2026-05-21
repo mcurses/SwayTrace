@@ -745,6 +745,7 @@ class Game {
                 samples,
                 defaultWidth: bundle.defaultWidth,
                 widthProfile: widthSeries,
+                seamOverrides: bundle.seamOverrides,
             });
             collected.push(...autoTransitions);
         }
@@ -797,6 +798,7 @@ class Game {
                 samples,
                 defaultWidth: bundle.defaultWidth,
                 widthProfile: widthSeries,
+                seamOverrides: bundle.seamOverrides,
             });
             collected.push(...extraRegions);
         }

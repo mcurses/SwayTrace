@@ -1,4 +1,4 @@
-import { BezierNode, LayerTransition, TrackRegion } from './EditorState';
+import { BezierNode, LayerTransition, SeamOverride, TrackRegion } from './EditorState';
 
 /**
  * E07.5: chunk a centerline with per-node `layer` annotations into one
@@ -16,6 +16,7 @@ export interface ChunkInput {
     samples: { x: number; y: number; t: number; sFrac: number }[];
     defaultWidth: number;
     widthProfile: number[]; // per-sample width multipliers
+    seamOverrides?: SeamOverride[]; // E07.6 — per-seam kind/launchZVelocity
 }
 
 export interface ChunkResult {
@@ -115,7 +116,9 @@ function buildSeamPolygon(
 }
 
 export function chunkByLayer(input: ChunkInput): ChunkResult {
-    const { centerPath, samples, defaultWidth, widthProfile } = input;
+    const { centerPath, samples, defaultWidth, widthProfile, seamOverrides = [] } = input;
+    const overrideByNode = new Map<string, SeamOverride>();
+    for (const o of seamOverrides) overrideByNode.set(o.nodeId, o);
 
     if (centerPath.length < 2 || samples.length < 2) {
         return { extraRegions: [], autoTransitions: [] };
@@ -170,13 +173,18 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         const tangentNext = samples[Math.min(samples.length - 1, i + 1)];
         const polygon = buildSeamPolygon(samplePoint, tangentPrev, tangentNext, halfWidth, seamDepth);
 
+        // Canonical seam node = the first node at the NEW layer
+        const seamNodeIdx = sampleToNodeIndex(samples[i].sFrac, centerPath.length);
+        const seamNodeId = centerPath[seamNodeIdx]?.id ?? '';
+        const override = overrideByNode.get(seamNodeId);
+
         autoTransitions.push({
             id: `auto_seam_${i}_${prevLayer}_to_${curLayer}`,
             polygon,
             fromLayer: prevLayer,
             toLayer: curLayer,
-            kind: 'portal',
-            launchZVelocity: 0,
+            kind: override?.kind ?? 'portal',
+            launchZVelocity: override?.launchZVelocity ?? 0,
         });
     }
 
