@@ -11,4 +11,4 @@ Last synced: 2026-05-21
 | 04 | server-authoritative | 0/5 | ⏸ Deferred (2026-05-21) — revisit when cheating, persisted leaderboards, or competitive multiplayer become a real ask |
 | 05 | track-sharing | 4/4 | Complete (2026-05-21) |
 | 06 | full-strict | 0/3 | Not Started (deferred from E01.5) |
-| 07 | layered-tracks | 4/7 | In Progress (2026-05-21 — original 4 runtime stories shipped; 3 follow-up stories 7.5–7.7 reopened the epic after recognising the work was epic-scope, not patch-scope) |
+| 07 | layered-tracks | 7/7 | Complete (2026-05-21 — runtime + per-node layer authoring + seam overrides + deep parallax; one follow-up: per-region deep-bg granularity) |

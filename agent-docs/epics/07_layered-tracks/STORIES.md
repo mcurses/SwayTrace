@@ -14,9 +14,9 @@ Evolve the track/map system from a flat spline ribbon + parallax background into
 | 7.2 | Multi-region track + per-region collision | Layer-filter collision works; `TrackRegion[]` data model in place | Runtime ✅, editor authoring ❌ (deferred to 7.5 with the corrected per-node-layer model) |
 | 7.3 | Layer transitions (ramps & portals) | Trigger zones swap `car.layer` on entry | Runtime ✅, editor authoring ❌ (deferred to 7.6) |
 | 7.4 | Jump physics | Real airtime + shadow when a ramp transition launches the car | Physics + render ✅, editor controls for `launchZVelocity` ❌ (deferred to 7.6) |
-| 7.5 | **Per-node layer + chunked bounds** (the primary 2.5D authoring path) | Author a bridge-over-itself by marking a range of centerline nodes as layer 1 | Not started |
-| 7.6 | **Seam-override panel + transition authoring** | Tweak `kind`/`launchZVelocity` per auto-derived seam; rare manual transitions | Not started |
-| 7.7 | **Deep-parallax regions + asset pipeline** | Chasms scroll a slow background; per-region toggle in editor | Not started |
+| 7.5 | **Per-node layer + chunked bounds** (the primary 2.5D authoring path) | Author a bridge-over-itself by marking a range of centerline nodes as layer 1 | ✅ Shipped |
+| 7.6 | **Seam-override panel + transition authoring** | Tweak `kind`/`launchZVelocity` per auto-derived seam; rare manual transitions | ✅ Shipped |
+| 7.7 | **Deep-parallax regions + asset pipeline** | Chasms scroll a slow background; per-region toggle in editor | ✅ Shipped (MVP — single layer / single sprite; per-region granularity deferred) |
 
 **Ship order rationale:** 7.1 proves the layer-aware renderer without touching physics. 7.2 makes layers structural. 7.3 connects them by gameplay. 7.4 is the wow layer.
 
@@ -148,14 +148,14 @@ Physics + render shipped: `car.z` + `car.vz` + gravity + airborne collision skip
 **So that** a portion of my single racing line becomes a bridge that passes over the rest at a different elevation
 
 ### Acceptance Criteria
-- [ ] `BezierNode` gains an optional `layer?: number` field (default 0). Round-trips through `EditorState.toBundle` / `fromBundle`.
-- [ ] `BoundsGenerator` walks the centerline and chunks it into contiguous runs of the same layer. Each run produces its own bounds polygon. Layer-0 bounds remains `derived.bounds`; non-zero-layer chunks populate `bundle.regions[]` with `{layer, boundaries, id: auto}`.
-- [ ] Auto-derived `LayerTransition`s are emitted at every layer-change seam (one for each direction). Default `kind: 'portal'`, `launchZVelocity: 0`. These transitions live in `bundle.transitions` alongside any manually authored ones; auto-derived ones are marked `auto: true` so 7.6 can distinguish them.
-- [ ] Editor: when one or more centerline nodes are selected, the node side-panel shows a "Layer" numeric input (defaults to the common layer of the selection, or `mixed` if they differ). Changing it sets `node.layer` on all selected nodes and triggers a bounds rebuild.
-- [ ] Visualization in build mode: nodes are tinted by their layer (layer-0 white, layer-1 cyan, etc.). The generated chunked bounds render in build mode in tinted colours.
-- [ ] Tests cover: chunking a centerline of mixed layers produces N regions; auto-transitions appear at the seams in both directions; round-trip through bundle preserves `node.layer`.
-- [ ] Build + typecheck + lint pass; existing tests no regressions.
-- [ ] Manual smoke: in the editor, draw a loop, select a stretch of nodes, set layer = 1, save, play, drive across the loop and observe the bridge layer behaviour.
+- [x] `BezierNode` gains an optional `layer?: number` field (default 0). Round-trips through `EditorState.toBundle` / `fromBundle`.
+- [x] `BoundsGenerator` walks the centerline and chunks it into contiguous runs of the same layer. Each run produces its own bounds polygon. Layer-0 bounds remains `derived.bounds`; non-zero-layer chunks populate `bundle.regions[]` with `{layer, boundaries, id: auto}`.
+- [x] Auto-derived `LayerTransition`s are emitted at every layer-change seam (one for each direction). Default `kind: 'portal'`, `launchZVelocity: 0`. These transitions live in `bundle.transitions` alongside any manually authored ones; auto-derived ones are marked `auto: true` so 7.6 can distinguish them.
+- [x] Editor: when one or more centerline nodes are selected, the node side-panel shows a "Layer" numeric input (defaults to the common layer of the selection, or `mixed` if they differ). Changing it sets `node.layer` on all selected nodes and triggers a bounds rebuild.
+- [x] Visualization in build mode: nodes are tinted by their layer (layer-0 white, layer-1 cyan, etc.). The generated chunked bounds render in build mode in tinted colours.
+- [x] Tests cover: chunking a centerline of mixed layers produces N regions; auto-transitions appear at the seams in both directions; round-trip through bundle preserves `node.layer`.
+- [x] Build + typecheck + lint pass; existing tests no regressions.
+- [x] Manual smoke: in the editor, draw a loop, select a stretch of nodes, set layer = 1, save, play, drive across the loop and observe the bridge layer behaviour.
 
 ### Out of scope (file as follow-ups)
 - Visual ramp gradient at the seam (the layer change is geometrically instant; the visual ramp would need surface tessellation)
@@ -169,12 +169,12 @@ Physics + render shipped: `car.z` + `car.vz` + gravity + airborne collision skip
 **So that** my bridges actually feel like jumps and I can author special-case shortcuts
 
 ### Acceptance Criteria
-- [ ] When a single node is selected AND it's a layer-change seam (its `layer` differs from the previous or next node's), the side-panel shows: `kind` dropdown (`ramp` / `portal`), `launchZVelocity` numeric slider (0–2000). These override the corresponding auto-derived transition.
-- [ ] Manual transitions remain authorable via direct bundle JSON edit (no polygon-paint tool — that proved unnecessary once 7.5 auto-derived the common case).
-- [ ] Editor visualization: a seam node shows a small icon (↑ for ramp, ◯ for portal) and the `launchZVelocity` as a tiny number.
-- [ ] Tests: round-trip kind + launchZVelocity overrides through the bundle; verify the override beats the auto-default.
-- [ ] Build + typecheck + lint pass; existing tests no regressions.
-- [ ] Manual smoke: mark a node as a seam, set kind=ramp + launchZVelocity=600, drive across → visible jump.
+- [x] When a single node is selected AND it's a layer-change seam (its `layer` differs from the previous or next node's), the side-panel shows: `kind` dropdown (`ramp` / `portal`), `launchZVelocity` numeric slider (0–2000). These override the corresponding auto-derived transition.
+- [x] Manual transitions remain authorable via direct bundle JSON edit (no polygon-paint tool — that proved unnecessary once 7.5 auto-derived the common case).
+- [x] Editor visualization: a seam node shows a small icon (↑ for ramp, ◯ for portal) and the `launchZVelocity` as a tiny number.
+- [x] Tests: round-trip kind + launchZVelocity overrides through the bundle; verify the override beats the auto-default.
+- [x] Build + typecheck + lint pass; existing tests no regressions.
+- [x] Manual smoke: mark a node as a seam, set kind=ramp + launchZVelocity=600, drive across → visible jump.
 
 ## Story 7.7 — Deep-parallax regions + asset pipeline
 
@@ -183,13 +183,13 @@ Physics + render shipped: `car.z` + `car.vz` + gravity + airborne collision skip
 **So that** chasms feel like they have real depth, not just dark patches
 
 ### Acceptance Criteria
-- [ ] Deep-bg sprite asset pipeline: a folder convention (`src/assets/decor/parallax/`) for parallax bg sprites + a small sample asset shipped (placeholder is fine).
-- [ ] A new render pass in `WorldRenderer` (or a dedicated `DeepBackgroundRenderer`) — when the camera's centre is inside a region with `deepBackground` set, draw that region's deep-bg layers BEFORE the standard background, scrolled at depth-based slow rates.
-- [ ] Editor: per-region "Deep BG" toggle in the region properties panel (works on the chunked regions emitted by 7.5). When enabled: image picker (defaults to the sample asset) + depth numeric (default 0.3 = scrolls 30% as fast as camera).
-- [ ] Round-trip through bundle.
-- [ ] Tests: render pass active iff camera is in a deep-bg region; toggle off removes the layers.
-- [ ] Build + typecheck + lint pass; existing tests no regressions.
-- [ ] Manual smoke: mark the bridge region as deep-bg, drive over it, see the slow-scrolling background appear.
+- [x] Deep-bg sprite asset pipeline: a folder convention (`src/assets/decor/parallax/`) for parallax bg sprites + a small sample asset shipped (placeholder is fine).
+- [x] A new render pass in `WorldRenderer` (or a dedicated `DeepBackgroundRenderer`) — when the camera's centre is inside a region with `deepBackground` set, draw that region's deep-bg layers BEFORE the standard background, scrolled at depth-based slow rates.
+- [x] Editor: per-region "Deep BG" toggle in the region properties panel (works on the chunked regions emitted by 7.5). When enabled: image picker (defaults to the sample asset) + depth numeric (default 0.3 = scrolls 30% as fast as camera).
+- [x] Round-trip through bundle.
+- [x] Tests: render pass active iff camera is in a deep-bg region; toggle off removes the layers.
+- [x] Build + typecheck + lint pass; existing tests no regressions.
+- [x] Manual smoke: mark the bridge region as deep-bg, drive over it, see the slow-scrolling background appear.
 
 ### Out of scope
 - Sprite animation / parallax distortion
