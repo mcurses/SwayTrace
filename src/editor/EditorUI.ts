@@ -1,6 +1,14 @@
 import { EditorState } from './EditorState';
 
-export type EditorTool = 'pen' | 'select' | 'finish' | 'bounds' | 'decor';
+export type EditorTool = 'pen' | 'select' | 'finish' | 'decor';
+
+// Hotkeys (lowercase) — F is reserved for fit-all (story 8.1).
+export const TOOL_HOTKEYS: Record<EditorTool, string> = {
+    pen: 'P',
+    select: 'V',
+    finish: 'L',
+    decor: 'D',
+};
 
 export interface EditorUICallbacks {
     onToolChange: (tool: EditorTool) => void;
@@ -97,9 +105,15 @@ export class EditorUI {
             }
             
             .editor-tool-btn.active {
-                background: rgba(0, 120, 255, 0.8);
-                border-color: rgba(0, 120, 255, 1);
+                background: rgba(0, 120, 255, 0.95);
+                border: 2px solid rgba(140, 200, 255, 1);
                 color: white;
+                font-weight: bold;
+            }
+            .editor-tool-btn .hotkey-hint {
+                opacity: 0.55;
+                font-size: 9px;
+                margin-left: 4px;
             }
             
             .editor-control {
@@ -214,23 +228,16 @@ export class EditorUI {
         const selectBtn = this.createToolButton('select', 'Select');
         toolsRow1.appendChild(penBtn);
         toolsRow1.appendChild(selectBtn);
-        
+
         const toolsRow2 = document.createElement('div');
         toolsRow2.className = 'editor-toolbar-row';
-        
         const finishBtn = this.createToolButton('finish', 'Finish');
-        const boundsBtn = this.createToolButton('bounds', 'Bounds');
-        toolsRow2.appendChild(finishBtn);
-        toolsRow2.appendChild(boundsBtn);
-
-        const toolsRow3 = document.createElement('div');
-        toolsRow3.className = 'editor-toolbar-row';
         const decorBtn = this.createToolButton('decor', 'Decor');
-        toolsRow3.appendChild(decorBtn);
+        toolsRow2.appendChild(finishBtn);
+        toolsRow2.appendChild(decorBtn);
 
         toolsSection.appendChild(toolsRow1);
         toolsSection.appendChild(toolsRow2);
-        toolsSection.appendChild(toolsRow3);
         
         // Controls section
         const controlsSection = document.createElement('div');
@@ -460,16 +467,17 @@ export class EditorUI {
     private createToolButton(tool: EditorTool, label: string): HTMLElement {
         const btn = document.createElement('button');
         btn.className = 'editor-tool-btn';
-        btn.textContent = label;
+        btn.dataset.tool = tool;
+        const key = TOOL_HOTKEYS[tool];
+        btn.innerHTML = `${label}<span class="hotkey-hint">(${key})</span>`;
+        btn.title = `${label} — press ${key}`;
         btn.addEventListener('click', () => {
             this.setActiveTool(tool);
             this.callbacks.onToolChange(tool);
         });
-        
         if (tool === this.currentTool) {
             btn.classList.add('active');
         }
-        
         return btn;
     }
 
@@ -593,11 +601,9 @@ export class EditorUI {
 
     public setActiveTool(tool: EditorTool): void {
         this.currentTool = tool;
-        
-        const buttons = this.container.querySelectorAll('.editor-tool-btn');
-        buttons.forEach((btn, index) => {
-            const tools: EditorTool[] = ['pen', 'select', 'finish', 'bounds'];
-            if (tools[index] === tool) {
+        const buttons = this.container.querySelectorAll<HTMLElement>('.editor-tool-btn');
+        buttons.forEach((btn) => {
+            if (btn.dataset.tool === tool) {
                 btn.classList.add('active');
             } else {
                 btn.classList.remove('active');

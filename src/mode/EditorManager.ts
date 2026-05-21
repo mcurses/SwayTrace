@@ -183,6 +183,7 @@ export class EditorManager {
             }
 
             // 8.1 — F to fit-all, 1 to reset to 1:1 centered.
+            // 8.2 — V/P/L/D tool hotkeys, Esc returns to select + clears selection.
             if (this.isVisible() && !this.isTextInputFocused()) {
                 if (e.key === 'f' || e.key === 'F') {
                     this.fitViewToContent();
@@ -190,6 +191,35 @@ export class EditorManager {
                 } else if (e.key === '1') {
                     if (this.editorViewport && this.editorState) {
                         this.editorViewport.reset(this.editorState.mapSize);
+                    }
+                    e.preventDefault();
+                } else if (e.key === 'v' || e.key === 'V') {
+                    this.activateTool('select');
+                    e.preventDefault();
+                } else if (e.key === 'p' || e.key === 'P') {
+                    this.activateTool('pen');
+                    e.preventDefault();
+                } else if (e.key === 'l' || e.key === 'L') {
+                    this.activateTool('finish');
+                    e.preventDefault();
+                } else if (e.key === 'd' || e.key === 'D') {
+                    this.activateTool('decor');
+                    e.preventDefault();
+                } else if (e.key === 'Escape') {
+                    this.activateTool('select');
+                    this.selectedNodeId = null;
+                    this.selectedHandle = null;
+                    this.editorUI?.updateNodeSelection(null, this.editorState?.centerPath ?? []);
+                    this.refreshSeamOverrideUI();
+                    e.preventDefault();
+                } else if ((e.key === '[' || e.key === ']') && this.selectedNodeId && this.editorState) {
+                    const node = this.editorState.centerPath.find(n => n.id === this.selectedNodeId);
+                    if (node) {
+                        const cur = node.layer ?? 0;
+                        const next = Math.max(0, cur + (e.key === ']' ? 1 : -1));
+                        this.editorState.setNodeLayer(this.selectedNodeId, next);
+                        this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath);
+                        this.refreshSeamOverrideUI();
                     }
                     e.preventDefault();
                 }
@@ -231,6 +261,11 @@ export class EditorManager {
                 this.handleDecorTool(world.x, world.y);
                 break;
         }
+    }
+
+    private activateTool(tool: EditorTool): void {
+        this.currentTool = tool;
+        this.editorUI?.setActiveTool(tool);
     }
 
     private isTextInputFocused(): boolean {
