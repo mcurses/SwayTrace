@@ -9,5 +9,5 @@ Last synced: 2026-05-21
 | 02 | extract-network-controller | 4/4 | Complete (2026-05-20) |
 | 03 | state-unification | 4/4 | Complete (2026-05-20) |
 | 04 | server-authoritative | 0/5 | ⏸ Deferred (2026-05-21) — revisit when cheating, persisted leaderboards, or competitive multiplayer become a real ask |
-| 05 | track-sharing | 0/4 | Not Started |
+| 05 | track-sharing | 4/4 | Complete (2026-05-21) |
 | 06 | full-strict | 0/3 | Not Started (deferred from E01.5) |
