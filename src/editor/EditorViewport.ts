@@ -20,6 +20,9 @@ export class EditorViewport {
     private isDragging = false;
     private lastMousePos = { x: 0, y: 0 };
 
+    public static readonly MIN_SCALE = 0.05;
+    public static readonly MAX_SCALE = 4.0;
+
     constructor(canvas: HTMLCanvasElement) {
         this.canvas = canvas;
         this.setupWheelGestures();
@@ -32,19 +35,8 @@ export class EditorViewport {
         try {
             this.wheelGestures = WheelGestures();
             this.wheelGestures.on(this.canvas);
-            
-            this.canvas.addEventListener('wheel', (event: WheelEvent) => {
-                // Two-finger pan
-                if (event.deltaX || event.deltaY) {
-                    this.transform.x -= event.deltaX;
-                    this.transform.y -= event.deltaY;
-                    
-                    // Update momentum velocity
-                    this.momentum.vx = -event.deltaX * 0.1;
-                    this.momentum.vy = -event.deltaY * 0.1;
-                }
-                event.preventDefault();
-            });
+
+            this.canvas.addEventListener('wheel', (event: WheelEvent) => this.handleWheel(event));
         } catch (error) {
             console.warn('WheelGestures not available, falling back to basic wheel events');
             this.setupFallbackWheel();
@@ -52,17 +44,61 @@ export class EditorViewport {
     }
 
     private setupFallbackWheel(): void {
-        this.canvas.addEventListener('wheel', (e) => {
-            e.preventDefault();
-            
-            // Basic wheel scrolling
-            this.transform.x -= e.deltaX;
-            this.transform.y -= e.deltaY;
-            
-            // Update momentum
-            this.momentum.vx = -e.deltaX * 0.1;
-            this.momentum.vy = -e.deltaY * 0.1;
-        });
+        this.canvas.addEventListener('wheel', (e) => this.handleWheel(e));
+    }
+
+    private handleWheel(event: WheelEvent): void {
+        event.preventDefault();
+        const rect = this.canvas.getBoundingClientRect();
+        const cursorX = event.clientX - rect.left;
+        const cursorY = event.clientY - rect.top;
+        // Browser convention: pinch on macOS trackpads fires wheel with ctrlKey.
+        // Mouse wheels (deltaMode === 1, deltaY integer step) also zoom by
+        // default. Plain two-finger trackpad scroll keeps the existing pan.
+        const isPinch = event.ctrlKey;
+        const isMouseWheel = event.deltaMode === 1 && Math.abs(event.deltaX) < 0.001;
+        if (isPinch || isMouseWheel) {
+            // Negative deltaY → wheel up → zoom in.
+            const factor = Math.exp(-event.deltaY * (isPinch ? 0.01 : 0.1));
+            this.zoomBy(factor, cursorX, cursorY);
+            return;
+        }
+        // Two-finger pan.
+        if (event.deltaX || event.deltaY) {
+            this.transform.x -= event.deltaX;
+            this.transform.y -= event.deltaY;
+            this.momentum.vx = -event.deltaX * 0.1;
+            this.momentum.vy = -event.deltaY * 0.1;
+        }
+    }
+
+    /**
+     * Scale by `factor` around the screen-space pivot (cursor position).
+     * The world point under the pivot stays fixed after zoom.
+     */
+    public zoomBy(factor: number, pivotScreenX: number, pivotScreenY: number): void {
+        const oldScale = this.transform.scale;
+        const newScale = Math.max(EditorViewport.MIN_SCALE, Math.min(EditorViewport.MAX_SCALE, oldScale * factor));
+        if (newScale === oldScale) return;
+        // World point under pivot before:  (pivot - transform) / oldScale
+        // After zoom we want the same world point to map back to pivot:
+        //   pivot = world * newScale + newTransform  →  newTransform = pivot - world * newScale
+        const worldX = (pivotScreenX - this.transform.x) / oldScale;
+        const worldY = (pivotScreenY - this.transform.y) / oldScale;
+        this.transform.scale = newScale;
+        this.transform.x = pivotScreenX - worldX * newScale;
+        this.transform.y = pivotScreenY - worldY * newScale;
+    }
+
+    /** Reset scale to 1 and center the supplied world rect in the canvas. */
+    public reset(mapSize: { width: number; height?: number }): void {
+        const w = mapSize.width;
+        const h = mapSize.height ?? mapSize.width;
+        this.transform.scale = 1;
+        this.transform.x = this.canvas.width / 2 - w / 2;
+        this.transform.y = this.canvas.height / 2 - h / 2;
+        this.momentum.vx = 0;
+        this.momentum.vy = 0;
     }
 
     private setupMouseEvents(): void {

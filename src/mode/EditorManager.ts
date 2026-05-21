@@ -171,13 +171,26 @@ export class EditorManager {
                 if (this.selectedNodeId && this.editorPath && this.editorState && this.editorUI) {
                     this.editorPath.removeNode(this.selectedNodeId);
                     this.editorState.removeNode(this.selectedNodeId);
-                    
+
                     this.selectedNodeId = null;
                     this.selectedHandle = null;
-                    
+
                     this.editorState.markDirty();
                     this.editorUI.updateNodeSelection(null, this.editorState.centerPath); this.refreshSeamOverrideUI();
-                    
+
+                    e.preventDefault();
+                }
+            }
+
+            // 8.1 — F to fit-all, 1 to reset to 1:1 centered.
+            if (this.isVisible() && !this.isTextInputFocused()) {
+                if (e.key === 'f' || e.key === 'F') {
+                    this.fitViewToContent();
+                    e.preventDefault();
+                } else if (e.key === '1') {
+                    if (this.editorViewport && this.editorState) {
+                        this.editorViewport.reset(this.editorState.mapSize);
+                    }
                     e.preventDefault();
                 }
             }
@@ -218,6 +231,33 @@ export class EditorManager {
                 this.handleDecorTool(world.x, world.y);
                 break;
         }
+    }
+
+    private isTextInputFocused(): boolean {
+        const el = document.activeElement;
+        if (!el) return false;
+        const tag = el.tagName;
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable;
+    }
+
+    private fitViewToContent(): void {
+        if (!this.editorViewport || !this.editorState) return;
+        const nodes = this.editorState.centerPath;
+        if (nodes.length === 0) {
+            this.editorViewport.reset(this.editorState.mapSize);
+            return;
+        }
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const n of nodes) {
+            if (n.x < minX) minX = n.x;
+            if (n.y < minY) minY = n.y;
+            if (n.x > maxX) maxX = n.x;
+            if (n.y > maxY) maxY = n.y;
+        }
+        // 10% padding around the centerline bbox.
+        const padX = (maxX - minX) * 0.1 + 50;
+        const padY = (maxY - minY) * 0.1 + 50;
+        this.editorViewport.fitToView({ minX: minX - padX, minY: minY - padY, maxX: maxX + padX, maxY: maxY + padY }, 0);
     }
 
     private refreshSeamOverrideUI(): void {
