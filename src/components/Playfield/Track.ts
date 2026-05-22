@@ -327,15 +327,15 @@ class Track {
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
 
+        // Pass 1 — fills (no clipping; fill extends under higher bridges
+        // so the lower road is visible when the bridge fades on approach).
         if (targetLayer === 0 && !this.suppressPrimary) {
             if (this.useSmoothRendering && this.smoothPath) {
                 ctx.fill(this.smoothPath, 'evenodd');
-                ctx.stroke(this.smoothPath);
             } else {
                 drawPolylineShape(ctx, this.boundaries, 1);
             }
         }
-
         const shadowOffset = 14;
         for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
             if ((this.extraLayerForRender[i] ?? 0) !== targetLayer) continue;
@@ -350,6 +350,30 @@ class Track {
             }
             ctx.fill(path, 'evenodd');
         }
+
+        // Pass 2 — walls, clipped to the area NOT covered by any HIGHER
+        // layer's chunk. Without this, a layer-0 wall passing under a
+        // layer-1 bridge would visibly cross the bridge's own wall at the
+        // X intersection (and would peek through when the bridge fades
+        // for approach). Fills are intentionally NOT clipped — see Pass 1.
+        const higherPaths: Path2D[] = [];
+        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
+            if ((this.extraLayerForRender[i] ?? 0) <= targetLayer) continue;
+            higherPaths.push(drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension));
+        }
+        if (higherPaths.length > 0) {
+            ctx.save();
+            const clipPath = new Path2D();
+            clipPath.rect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            for (const p of higherPaths) clipPath.addPath(p);
+            ctx.clip(clipPath, 'evenodd');
+        }
+
+        if (targetLayer === 0 && !this.suppressPrimary) {
+            if (this.useSmoothRendering && this.smoothPath) {
+                ctx.stroke(this.smoothPath);
+            }
+        }
         for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
             if ((this.extraLayerForRender[i] ?? 0) !== targetLayer) continue;
             const strokes = this.extraStrokesForRender[i];
@@ -362,6 +386,8 @@ class Track {
                 ctx.stroke(path);
             }
         }
+
+        if (higherPaths.length > 0) ctx.restore();
     }
 
     /**
