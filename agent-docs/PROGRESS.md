@@ -13,5 +13,5 @@ Last synced: 2026-05-21
 | 06 | full-strict | 0/3 | Not Started (deferred from E01.5) |
 | 07 | layered-tracks | 7/7 | Complete (2026-05-21 — runtime + per-node layer authoring + seam overrides + deep parallax; one follow-up: per-region deep-bg granularity) |
 | 08 | editor-quality-of-life | 6/6 | Complete (2026-05-21) |
-| 09 | editor-depth-legibility | 0/4 | Not Started |
+| 09 | editor-depth-legibility | 4/4 | Complete (2026-05-22) |
 | 10 | editor-mariokart-authoring | 0/4 | Not Started |

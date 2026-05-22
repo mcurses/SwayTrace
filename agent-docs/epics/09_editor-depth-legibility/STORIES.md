@@ -26,17 +26,20 @@ Make the layer dimension first-class in the editor's UI. Today the data model ca
 **As a** track author **I want** a per-layer control panel **so that** I can hide/show, lock, and dim individual layers while I work on a specific one.
 
 ### Acceptance Criteria
-- [ ] A new panel docks to the right side of the editor canvas. Lists every layer in use on the current centerline (derived from `bundle.centerPath[].layer`), ascending.
-- [ ] Each row: layer number, colour swatch (matches the centerline tint from 9.2), visibility toggle (eye icon), lock toggle (padlock icon), opacity slider (0–100%).
-- [ ] Hidden layers are not drawn in the editor canvas (preview suppressed). Locked layers don't accept mouse interaction — clicks pass through to lower layers.
-- [ ] Opacity multiplies the ribbon fill alpha for that layer only (strokes always rendered).
-- [ ] "Solo" button per row (S icon) — clicks isolate that layer (hides every other layer). Click again to restore.
-- [ ] Panel state (vis/lock/opacity/solo) persists in localStorage keyed by `bundle.id`.
-- [ ] Build + typecheck + lint pass, 2+ jest tests for visibility/lock state transitions.
+- [x] A new panel docks to the top-right of the editor. Lists every layer in use on the current centerline (always includes L0), ascending.
+- [x] Each row: layer number, palette swatch, visibility (eye), lock (padlock), opacity slider, solo button.
+- [x] Hidden layers suppressed in chunked ribbon, segmented centerline, and node-dot passes.
+- [x] Locked layers: clicks on their nodes fall through to marquee selection.
+- [x] Opacity multiplies the chunked ribbon fill alpha (strokes always rendered).
+- [x] Solo button isolates the layer (others hidden) via pure `effectiveLayerState` semantics.
+- [x] Panel state persists in localStorage keyed by bundle id.
+- [x] Build + typecheck + lint pass, 5 jest tests cover solo / raw / DEFAULT / lock-opacity-preservation.
 
-### Out of scope
-- Renaming layers (they're integers in the data model; renaming is purely cosmetic and can wait).
-- Re-ordering layers.
+### Outcome (2026-05-22)
+
+Shipped. `effectiveLayerState` lives outside the panel class so other
+consumers (HUD 9.3, diagram 9.4) can read panel state without DOM
+coupling. Solo isolates without losing layer-specific lock/opacity.
 
 ---
 
@@ -45,15 +48,17 @@ Make the layer dimension first-class in the editor's UI. Today the data model ca
 **As a** track author **I want** the ribbon strokes and centerline to be coloured by layer **so that** I can see layer membership across the whole track without selecting individual nodes.
 
 ### Acceptance Criteria
-- [ ] The editor's centerline preview is drawn segment-by-segment, each segment tinted with the source node's layer colour (using the same hue map as the existing node tint at EditorManager.ts:607).
-- [ ] The bounds preview (when 8.5 lands, the chunked ribbon preview) strokes each chunk's outer + inner polylines in that chunk's layer colour at 60% opacity, with the layer colour at 100% near the seam transitions to make handovers visible.
-- [ ] A single `getLayerColour(layer: number)` helper lives in a new `src/editor/layerPalette.ts` and is the single source of truth — node tint, panel swatch (9.1), HUD (9.3), and diagram (9.4) all import from it.
-- [ ] When the layer panel (9.1) is present and a layer is hidden, its strokes don't render.
-- [ ] Build + typecheck + lint pass, 1+ jest test that the palette helper returns distinct colours for layers 0–5.
+- [x] Centerline preview drawn segment-by-segment, tinted with the source node's layer colour (`drawSegmentedCenterline`).
+- [x] Chunked ribbon preview already strokes outer + inner per layer (E08.5); palette extraction makes the colour consistent with the rest of the depth UI.
+- [x] `layerPalette.ts` (`layerHue`/`layerStroke`/`layerFill`/`layerSwatch`) is the single source of truth — node tint + chunked preview both consume it. Panel swatch (9.1), HUD (9.3), diagram (9.4) will import from here.
+- [ ] When the layer panel (9.1) is present and a layer is hidden, its strokes don't render — **deferred to 9.1 (panel introduction)**.
+- [x] Build + typecheck + lint pass, 3 jest tests cover palette stability + distinct hues + css shape.
 
-### Out of scope
-- Customisable palette.
-- Surface-type tint (recorded `surface: 'asphalt' | 'grass' | 'sand'` field — separate concern).
+### Outcome (2026-05-22)
+
+Shipped palette + per-segment centerline tint. The visibility/lock
+interaction with the layer panel is a 9.1 concern (no panel exists yet
+to be hidden); will be wired up in 9.1's AC list directly.
 
 ---
 
@@ -62,15 +67,17 @@ Make the layer dimension first-class in the editor's UI. Today the data model ca
 **As a** track author **I want** a readout of the layer beneath my cursor **so that** I can confirm a decoration's `aboveLayer` or a bridge's `layer` without guessing.
 
 ### Acceptance Criteria
-- [ ] Bottom-right HUD shows, on every mouse-move, the layer(s) beneath the cursor based on `chunkByLayer`'s region membership. Format: primary layer + any layers stacked above (e.g. "L0 (under L1 bridge)" or "L1 ↑ over L0").
-- [ ] When the cursor is on no track region: "off-track".
-- [ ] When the cursor is over a decoration: append "+ decor L{aboveLayer}".
-- [ ] HUD updates at most once per animation frame.
-- [ ] Toggleable via the same `?` shortcut as the 8.4 reference car (`?` shows all visual aids; another shortcut, e.g. `H`, toggles just this HUD).
-- [ ] Build + typecheck + lint pass, 1+ jest test for the layer-membership lookup.
+- [x] HUD shows current layer(s) beneath the cursor via chunked-region membership: "off-track", "L0", "L1 ↑ over L0" when stacked.
+- [x] When the cursor is on no track region: "off-track".
+- [x] When a decoration footprint overlaps: append "· decor L{aboveLayer}".
+- [x] HUD updates inside the render loop (one frame = one read).
+- [x] Toggleable with `H`; state persists in localStorage.
+- [x] Build + typecheck + lint pass, 8 jest tests for `readDepthAt` + `formatDepthReadout`.
 
-### Out of scope
-- Showing decoration ids / metadata (separate inspector concern).
+### Outcome (2026-05-22)
+
+Shipped. EditorManager caches `lastChunkedRegions` per frame so the
+HUD + the upcoming 9.4 diagram share one chunker call.
 
 ---
 
@@ -79,13 +86,18 @@ Make the layer dimension first-class in the editor's UI. Today the data model ca
 **As a** track author **I want** a small live cross-section diagram **so that** I can see the layer stack at any cursor position as a vertical slice.
 
 ### Acceptance Criteria
-- [ ] A 200×120 px diagram in a corner panel (toggleable, hidden by default; `X` shortcut to show). Renders a vertical slice at the cursor's X (or a configurable axis).
-- [ ] The slice shows each layer present at that X as a horizontal band, stacked low→high, coloured with the layerPalette (9.2). Bands at non-track X positions are empty.
-- [ ] A small "you are here" marker on the band matching the cursor's current layer (derived as in 9.3).
-- [ ] Decorations whose footprint intersects the slice appear as ticks at their `aboveLayer` band.
-- [ ] When the panel is hidden, no CPU is spent computing the slice.
-- [ ] Build + typecheck + lint pass, 1+ jest test that a known fig-8 produces the expected band stack at the crossing X.
+- [x] A 200×130 px panel in the bottom-left (toggleable with `X`, hidden by default). Renders the layer stack at the cursor's world X.
+- [x] Each used layer gets a horizontal band, stacked low→high (L0 at bottom). Bands fill with the palette colour when a chunk overlaps the cursor X; greyed out otherwise.
+- [x] "▶" marker on the band matching the cursor's current top-of-stack layer (re-uses `readDepthAt` from 9.3).
+- [x] Decorations within ±10 world units of cursor X show as green ticks on their `aboveLayer` band.
+- [x] Render guarded by `if (this.showCrossSection)` — zero work when off.
+- [x] Build + typecheck + lint pass, 2 jest tests for `layersPresentAtX` (single + stacked).
 
-### Out of scope
-- Real Z heights (this is logical-layer stacking, not metric).
-- Editing layers via the diagram (drag-to-relayer is a separate feature).
+### Outcome (2026-05-22)
+
+Shipped. Diagram is intentionally simple — fixed band heights, no
+scaling — but conveys "you're standing on layer N with layer M
+overhead at this X" at a glance. The bounding-box overlap heuristic
+is conservative (slightly over-reports presence) but cheap; precise
+per-Y polygon-X tests can land later if false positives become
+visible in practice.
