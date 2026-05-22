@@ -59,6 +59,10 @@ export class WorldRenderer {
     private camera: Camera;
     private background: Background | null;
     private trackCtx: CanvasRenderingContext2D;
+    // E11.1: optional per-layer canvases. When present, the per-frame
+    // composite iterates them and applies dynamic alpha to higher-than-
+    // player layers so bridges fade as the player approaches from below.
+    private layerCanvases: Map<number, HTMLCanvasElement> | null = null;
     private trails: TiledCanvas;
     private particleSystem: ParticleSystem;
     private miniMap: MiniMap;
@@ -84,6 +88,10 @@ export class WorldRenderer {
         this.background = bg;
     }
 
+    setLayerCanvases(map: Map<number, HTMLCanvasElement> | null): void {
+        this.layerCanvases = map;
+    }
+
     setMiniMap(mm: MiniMap): void {
         this.miniMap = mm;
     }
@@ -103,6 +111,44 @@ export class WorldRenderer {
             rise: 50,
             scalePunch: 1.25
         });
+    }
+
+    /**
+     * E11.1 — Composite the track. With per-layer canvases we draw layers
+     * in ascending order, lerping alpha of higher-than-player layers from
+     * 1.0 → MIN_ALPHA as the local player gets within FADE_START world
+     * units of any chunk on that layer. Falls back to the legacy single
+     * full canvas when no per-layer canvases are set (older paths /
+     * tests / spectator).
+     */
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number): void {
+        const FADE_START = 200; // ~10 car lengths (car length ≈ 20)
+        const FADE_END = 0;
+        const MIN_ALPHA = 0.35;
+
+        if (!this.layerCanvases || this.layerCanvases.size === 0) {
+            ctx.drawImage(this.trackCtx.canvas, 0, 0);
+            return;
+        }
+
+        const layers = track.getUsedRenderLayers();
+        const px = localPlayer?.car?.position?.x ?? null;
+        const py = localPlayer?.car?.position?.y ?? null;
+
+        for (const L of layers) {
+            const surface = this.layerCanvases.get(L);
+            if (!surface) continue;
+            let alpha = 1.0;
+            if (L > localPlayerLayer && px !== null && py !== null) {
+                const d = track.distanceToLayerChunks(px, py, L);
+                if (d <= FADE_END) alpha = MIN_ALPHA;
+                else if (d >= FADE_START) alpha = 1.0;
+                else alpha = MIN_ALPHA + (1.0 - MIN_ALPHA) * ((d - FADE_END) / (FADE_START - FADE_END));
+            }
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(surface, 0, 0);
+        }
+        ctx.globalAlpha = 1.0;
     }
 
     private updatePopups(deltaMs: number): void {
@@ -184,7 +230,7 @@ export class WorldRenderer {
             });
         }
 
-        ctx.drawImage(this.trackCtx.canvas, 0, 0);
+        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0);
 
         if (decorations.length > 0) {
             this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);

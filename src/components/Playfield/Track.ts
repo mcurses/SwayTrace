@@ -300,6 +300,101 @@ class Track {
         return this.geoLayerAt(x, y);
     }
 
+    /**
+     * E11.1 — Distinct render layers in ascending order. Includes layer 0
+     * for legacy primary bounds when not suppressed, plus every layer
+     * present in the chunked extra regions. Used by per-layer compositing
+     * so higher layers can be drawn with dynamic alpha.
+     */
+    public getUsedRenderLayers(): number[] {
+        const set = new Set<number>();
+        if (!this.suppressPrimary) set.add(0);
+        for (const l of this.extraLayerForRender) set.add(l);
+        return [...set].sort((a, b) => a - b);
+    }
+
+    /**
+     * E11.1 — Render ONLY chunks belonging to `targetLayer` (plus the
+     * legacy primary bounds, but only when targetLayer === 0 and primary
+     * isn't suppressed). Each target layer can then live on its own
+     * offscreen canvas and be composited with per-layer alpha.
+     */
+    public drawLayer(ctx: CanvasRenderingContext2D, targetLayer: number): void {
+        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.fillStyle = 'rgb(60,60,60)';
+        ctx.strokeStyle = 'rgb(0,0,0)';
+        ctx.lineWidth = 20;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+
+        if (targetLayer === 0 && !this.suppressPrimary) {
+            if (this.useSmoothRendering && this.smoothPath) {
+                ctx.fill(this.smoothPath, 'evenodd');
+                ctx.stroke(this.smoothPath);
+            } else {
+                drawPolylineShape(ctx, this.boundaries, 1);
+            }
+        }
+
+        const shadowOffset = 14;
+        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
+            if ((this.extraLayerForRender[i] ?? 0) !== targetLayer) continue;
+            const path = drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension);
+            if (targetLayer > 0) {
+                ctx.save();
+                ctx.translate(shadowOffset, shadowOffset);
+                ctx.fillStyle = 'rgba(0,0,0,0.45)';
+                ctx.fill(path, 'evenodd');
+                ctx.restore();
+                ctx.fillStyle = 'rgb(60,60,60)';
+            }
+            ctx.fill(path, 'evenodd');
+        }
+        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
+            if ((this.extraLayerForRender[i] ?? 0) !== targetLayer) continue;
+            const strokes = this.extraStrokesForRender[i];
+            if (strokes) {
+                for (const line of strokes) {
+                    ctx.stroke(drawCRSplineOpen(line, 1, this.smoothTension));
+                }
+            } else {
+                const path = drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension);
+                ctx.stroke(path);
+            }
+        }
+    }
+
+    /**
+     * E11.1 — Min distance from (x, y) to any chunk belonging to `layer`.
+     * Negative when (x, y) is inside one of those chunks (depth = how far
+     * past the nearest edge). +Infinity when no chunks for that layer.
+     * Used by WorldRenderer to lerp per-layer alpha as the local player
+     * approaches a bridge polygon from below.
+     */
+    public distanceToLayerChunks(x: number, y: number, layer: number): number {
+        const data = this.extraLayers.get(layer);
+        if (!data) return Infinity;
+        let bestDist = Infinity;
+        let inside = false;
+        for (const ring of data.boundaries) {
+            if (Track.pointInPolygon(x, y, ring)) inside = true;
+            for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+                const d = Track.pointToSegmentDistance(x, y, ring[j][0], ring[j][1], ring[i][0], ring[i][1]);
+                if (d < bestDist) bestDist = d;
+            }
+        }
+        return inside ? -bestDist : bestDist;
+    }
+
+    private static pointToSegmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+        const dx = bx - ax, dy = by - ay;
+        const lenSq = dx * dx + dy * dy;
+        let t = lenSq === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / lenSq;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        const cx = ax + t * dx, cy = ay + t * dy;
+        return Math.hypot(px - cx, py - cy);
+    }
+
     private static pointInPolygon(x: number, y: number, polygon: number[][]): boolean {
         let inside = false;
         for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {

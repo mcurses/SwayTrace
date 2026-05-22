@@ -73,6 +73,10 @@ class Game {
     lastTimestamp: number = 0;
     private trackCanvas: HTMLCanvasElement;
     private trackCtx: CanvasRenderingContext2D;
+    // E11.1: per-layer pre-rendered surfaces. WorldRenderer composites them
+    // with dynamic alpha so a bridge fades semi-transparent when the local
+    // player drives near it from below.
+    private trackLayerCanvases: Map<number, HTMLCanvasElement> | null = null;
     private miniMapCanvas: HTMLCanvasElement;
     private miniMapCtx: CanvasRenderingContext2D;
     private trails: TiledCanvas;
@@ -220,7 +224,7 @@ class Game {
         this.trackCanvas.height = this.mapSize.height;
         this.trackCtx = this.trackCanvas.getContext('2d');
         this.trackCtx.globalAlpha = 1;
-        this.track.draw(this.trackCtx);
+        this.rerenderTrack();
 
         this.effects = new VisualEffectsController();
         this.effects.setParticleSystem(this.particleSystem);
@@ -326,6 +330,7 @@ class Game {
             ui: this.ui,
             canvasSizeRef: this.canvasSize
         });
+        this.worldRenderer.setLayerCanvases(this.trackLayerCanvases);
 
         // Start the game loop
         this.loop = new GameLoop({
@@ -809,18 +814,46 @@ class Game {
         this.layerTransitions.setTransitions(scaled);
     }
 
+    /**
+     * E11.1 — Re-paint the full trackCanvas (used by the trails wash + as
+     * a fallback) AND the per-layer canvases (used by WorldRenderer for
+     * dynamic alpha when the player drives near a higher layer's chunk).
+     * Called on init and after each layered-track switch.
+     */
+    private rerenderTrack(): void {
+        this.track.draw(this.trackCtx);
+        this.renderLayerCanvases();
+        this.worldRenderer?.setLayerCanvases(this.trackLayerCanvases);
+    }
+
+    private renderLayerCanvases(): void {
+        const layers = this.track.getUsedRenderLayers();
+        const map = new Map<number, HTMLCanvasElement>();
+        for (const layer of layers) {
+            const c = document.createElement('canvas');
+            c.width = this.mapSize.width;
+            c.height = this.mapSize.height;
+            const cx = c.getContext('2d');
+            if (!cx) continue;
+            cx.globalAlpha = 1;
+            this.track.drawLayer(cx, layer);
+            map.set(layer, c);
+        }
+        this.trackLayerCanvases = map;
+    }
+
     private applyExtraRegions(name: string): void {
         if (!Integrations.isCustomTrack(name)) {
             this.track.setExtraRegions([]);
             this.track.setSuppressPrimary(false);
-            this.track.draw(this.trackCtx);
+            this.rerenderTrack();
             return;
         }
         const bundle = Integrations.getCustomTrackBundle(name);
         if (!bundle) {
             this.track.setExtraRegions([]);
             this.track.setSuppressPrimary(false);
-            this.track.draw(this.trackCtx);
+            this.rerenderTrack();
             return;
         }
 
