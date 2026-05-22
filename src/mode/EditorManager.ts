@@ -5,6 +5,7 @@ import { BoundsGenerator } from '../editor/BoundsGenerator';
 import { chunkByLayer } from '../editor/LayerChunker';
 import { nodesInRect, toggleSelection } from '../editor/selection';
 import { EditorHistory } from '../editor/EditorHistory';
+import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
 import { EditorUI, EditorTool } from '../editor/EditorUI';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
@@ -817,19 +818,45 @@ export class EditorManager {
         }
 
         const preview = this.boundsGenerator.generateGhostPreview(state);
-        if (preview.centerline.length > 1) {
-            this.editorCtx.strokeStyle = 'rgba(255, 255, 0, 0.8)';
-            this.editorCtx.lineWidth = 2;
-            this.editorCtx.beginPath();
-            this.editorCtx.moveTo(preview.centerline[0][0], preview.centerline[0][1]);
-            for (let i = 1; i < preview.centerline.length; i++) {
-                this.editorCtx.lineTo(preview.centerline[i][0], preview.centerline[i][1]);
-            }
-            this.editorCtx.closePath();
-            this.editorCtx.stroke();
-        }
+        this.drawSegmentedCenterline();
         this.drawBoundsPreview(preview.outer, 'rgba(255, 255, 255, 0.5)');
         this.drawBoundsPreview(preview.inner, 'rgba(255, 255, 255, 0.5)');
+    }
+
+    /**
+     * 9.2 — draw the resampled centerline coloured per segment by the
+     * source node's layer. Replaces the old single-yellow polyline so the
+     * author can see layer membership flowing along the racing line.
+     */
+    private drawSegmentedCenterline(): void {
+        if (!this.editorCtx || !this.editorState || !this.editorPath) return;
+        const state = this.editorState;
+        if (state.centerPath.length < 2) return;
+        this.editorPath.setNodes(state.centerPath);
+        const samples = this.editorPath.resampleWithParams(Math.min(state.resampleN, 128));
+        if (samples.length < 2) return;
+        const N = state.centerPath.length;
+        const ctx = this.editorCtx;
+        ctx.lineWidth = 2;
+        // Walk consecutive samples and emit a stroke whenever the
+        // source-node layer changes (batches same-layer runs to one path).
+        let runStart = 0;
+        const layerAt = (sFrac: number) => state.centerPath[Math.min(N - 1, Math.floor(sFrac * N))]?.layer ?? 0;
+        let curLayer = layerAt(samples[0].sFrac);
+        for (let i = 1; i <= samples.length; i++) {
+            const nextLayer = i < samples.length ? layerAt(samples[i].sFrac) : -1;
+            if (nextLayer !== curLayer || i === samples.length) {
+                ctx.strokeStyle = layerStroke(curLayer, 0.85);
+                ctx.beginPath();
+                ctx.moveTo(samples[runStart].x, samples[runStart].y);
+                for (let j = runStart + 1; j < i; j++) ctx.lineTo(samples[j].x, samples[j].y);
+                // Close the visual jump across the seam with the FIRST sample of the next run.
+                if (i < samples.length) ctx.lineTo(samples[i].x, samples[i].y);
+                ctx.stroke();
+                runStart = i;
+                curLayer = nextLayer;
+            }
+        }
     }
 
     private drawChunkedRibbonPreview(): void {
@@ -852,9 +879,8 @@ export class EditorManager {
         // Sort low-layer first so higher layers render on top — same as runtime.
         const sorted = [...extraRegions].sort((a, b) => a.layer - b.layer);
         for (const region of sorted) {
-            const hue = region.layer === 0 ? 50 : (180 + region.layer * 60) % 360;
-            const fill = `hsla(${hue}, 80%, 50%, 0.18)`;
-            const stroke = `hsla(${hue}, 80%, 60%, 0.85)`;
+            const fill = layerFill(region.layer);
+            const stroke = layerStroke(region.layer);
             const ring = region.boundaries[0];
             if (!ring || ring.length < 3) continue;
             this.editorCtx.fillStyle = fill;
@@ -951,9 +977,8 @@ export class EditorManager {
             let fill = isSelected ? 'rgba(255, 100, 100, 0.9)' :
                        isSmooth ? 'rgba(100, 150, 255, 0.8)' : 'rgba(255, 255, 100, 0.8)';
             if (nodeLayer > 0 && !isSelected) {
-                // cyan-shifted for layer 1, magenta for 2, etc.
-                const hue = (180 + nodeLayer * 60) % 360;
-                fill = `hsla(${hue}, 80%, 60%, 0.9)`;
+                // Layer tint via palette helper (shared with chunked preview + panel).
+                fill = layerSwatch(nodeLayer);
             }
             this.editorCtx.fillStyle = fill;
 
