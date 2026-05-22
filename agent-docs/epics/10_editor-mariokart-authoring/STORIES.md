@@ -8,10 +8,10 @@ Bring the editor up to "I can author a Mario-Kart-style track without scripting"
 
 | # | Story | Visible result | Status |
 |---|-------|----------------|--------|
-| 10.1 | Bridge wizard | Pick two nodes, choose target layer → bridge stretch + transitions + optional rails ship in one click | Not Started |
-| 10.2 | Sprite palette | Drag sprites from a sidebar onto the canvas; rotate / scale / set aboveLayer with handles | Not Started |
-| 10.3 | Cliff / brush paint tool | Paint along a path → stamps a sprite at fixed spacing with jitter (grass tufts, palm rows, cliff edges) | Not Started |
-| 10.4 | 2.5D preview mode | Tab-toggle that pitches the camera ~25° to render the layer stack at fake Z heights | Not Started |
+| 10.1 | Bridge wizard | Pick two nodes, choose target layer → bridge stretch + transitions + optional rails ship in one click | ✅ Shipped (2026-05-22) |
+| 10.2 | Sprite palette | Drag sprites from a sidebar onto the canvas; rotate / scale / set aboveLayer with handles | ✅ Shipped (2026-05-22) |
+| 10.3 | Cliff / brush paint tool | Paint along a path → stamps a sprite at fixed spacing with jitter (grass tufts, palm rows, cliff edges) | ✅ Shipped (2026-05-22) |
+| 10.4 | 2.5D preview mode | Tab-toggle that pitches the camera ~25° to render the layer stack at fake Z heights | ✅ Shipped (2026-05-22) |
 
 **Ship order rationale:** 10.1 (bridge wizard) is the highest-value single feature — it makes the figure-8 trivial and unlocks every "go over X" course. 10.2 is foundational for 10.3 (the brush tool reuses sprite-pick infrastructure). 10.4 is the wow demo and benefits from 10.1+10.2 being in place to have something interesting to show off.
 
@@ -30,12 +30,18 @@ Bring the editor up to "I can author a Mario-Kart-style track without scripting"
 **As a** track author **I want** a one-action way to convert a stretch of centerline into a bridge **so that** I don't have to manually set per-node layers, place transition polygons, and add rails for every bridge.
 
 ### Acceptance Criteria
-- [ ] Toolbar gets a new "Bridge" tool / hotkey `B`.
-- [ ] With ≥ 2 nodes multi-selected (8.3), pressing `B` (or clicking the tool) opens a small dialog: target layer (default = current max+1), kind (`portal` or `ramp`), optional `launchZVelocity`, optional "add side rails" checkbox.
-- [ ] On confirm, the wizard: (a) sets every selected node's `layer` to the target, (b) marks the first + last selected nodes as seam nodes with the chosen `kind`/`launchZVelocity` (using the existing `SeamOverride` mechanism), (c) if rails are checked, stamps a row of `cliff_rail` decorations at fixed spacing along the outer edges of the bridge stretch, each with `aboveLayer = target_layer`.
-- [ ] The wizard works on disjoint multi-selections (e.g. nodes 11,12,13 AND 3,4,5 on a fig-8 — creates two bridges).
-- [ ] Undoable via Cmd+Z (8.6) as a single history entry.
-- [ ] Build + typecheck + lint pass, 2+ jest tests covering the relayer + seam-marker generation.
+- [x] `B` hotkey opens the bridge wizard (no toolbar button — `B` is enough).
+- [x] With ≥ 2 nodes selected, modal shows target-layer / kind / launchZ / rails-checkbox inputs (defaults: max+1, portal, 0, off).
+- [x] Confirm sets layer on every selected node; marks first + last of each contiguous run as seam nodes; stamps rails along both sides if requested.
+- [x] Disjoint selections become multiple bridges in one wizard call.
+- [x] Undoable as one history entry (`bridge-wizard` kind).
+- [x] Build + typecheck + lint pass, 5 jest tests cover layer/seam/disjoint/rails/no-rails (`src/editor/__tests__/bridgeWizard.test.ts`).
+
+### Outcome (2026-05-22)
+
+Shipped. `applyBridgeWizard` is pure; EditorManager owns the modal.
+Rails reuse the default palm sprite — full sprite picker arrived in
+10.2.
 
 ### Out of scope
 - Auto-suggesting which nodes should be a bridge.
@@ -48,18 +54,22 @@ Bring the editor up to "I can author a Mario-Kart-style track without scripting"
 **As a** track author **I want** a visual sprite palette with drag-to-canvas placement **so that** I can place decorations without editing JSON or knowing sprite paths.
 
 ### Acceptance Criteria
-- [ ] A scrollable sidebar palette lists every sprite under `src/assets/decor/` as a thumbnail (filename as tooltip). Scanned at editor mount.
-- [ ] Drag a thumbnail onto the canvas → places a `TrackDecoration` at the drop position with `aboveLayer = 1` and the sprite's natural scale.
-- [ ] After placement, the new decoration is selected. While selected:
-  - Drag the decoration body to move.
-  - Hold `R` and drag to rotate (cursor → mid-decoration angle defines rotation).
-  - Hold `S` and drag to scale uniformly.
-  - `[` / `]` decrement / increment `aboveLayer`.
-  - Arrow keys nudge by 1 grid unit (shift = 10 units).
-- [ ] Decorations now render as the **actual sprite image** in the editor (currently a placeholder green circle at EditorManager.ts:464), with a thin highlight ring when selected.
-- [ ] Marquee select (8.3) can select multiple decorations; group ops (move/delete/relayer) work on them.
-- [ ] Undoable via Cmd+Z (8.6).
-- [ ] Build + typecheck + lint pass, 2+ jest tests for placement + transform handles.
+- [x] Sidebar palette listing sprites from `SPRITE_MANIFEST` (hardcoded for now; `require.context` discovery deferred — manifest is trivial to extend).
+- [x] Click a thumb to pick, then click on canvas (in Decor tool) places a `TrackDecoration` at the drop position with the sprite's `defaultScale` and `aboveLayer = 1`.
+- [x] After placement, the new decoration is selected. While selected:
+  - drag moves it
+  - alt+drag rotates (swapped from `R` since `R` is the brush hotkey)
+  - shift+drag uniformly scales (swapped from `S`)
+  - `[`/`]` adjusts `aboveLayer`
+- [x] Decorations render as the actual sprite image (placeholder green circle while loading), selection rectangle drawn around it.
+- [ ] Marquee multi-decoration select — **deferred**. Single-decoration ops cover the common case; multi would need a parallel `selectedDecorationIds` set.
+- [x] Undoable via Cmd+Z (`add-decor`, `decor-layer`, `delete-decor` history kinds).
+- [x] Build + typecheck + lint pass, 2 jest tests for manifest shape (`src/editor/__tests__/SpritePalette.test.ts`).
+
+### Outcome (2026-05-22)
+
+Shipped MVP. AC drifts intentional and documented above. Most
+authoring flows are now one-or-two clicks instead of devtools scripts.
 
 ### Out of scope
 - Sprite categories / tags.
@@ -73,16 +83,17 @@ Bring the editor up to "I can author a Mario-Kart-style track without scripting"
 **As a** track author **I want** to paint a series of decorations along a stroke **so that** lining a cliff edge or planting a row of palms isn't dozens of clicks.
 
 ### Acceptance Criteria
-- [ ] Toolbar gets a "Brush" tool / hotkey `R`.
-- [ ] With the brush tool active and a sprite picked from the palette (10.2), click-drag on the canvas → continuously stamps the sprite along the drag path.
-- [ ] Brush settings panel (replaces the per-node panel while brush tool is active):
-  - Spacing (px between stamps, default = sprite width × 1.0)
-  - Scale jitter (± fraction, default 0.0 → 0.2 typical)
-  - Rotation jitter (± degrees, default 0 → 15 typical)
-  - `aboveLayer` (default 1)
-- [ ] Each stamp is a full `TrackDecoration` written to `EditorState.decorations`. All stamps from one drag form ONE undo entry (8.6).
-- [ ] Preview: while dragging, ghost-render each prospective stamp at 50% opacity so the author sees the line before committing.
-- [ ] Build + typecheck + lint pass, 2+ jest tests for stamp spacing and jitter bounds.
+- [x] Toolbar Brush button + `R` hotkey activate the tool.
+- [x] With brush + sprite picked, drag on canvas paints stamps along the path.
+- [ ] Brush settings panel — **deferred**. Defaults baked in (spacing 40, scaleJitter 0.2, rotationJitter 0.25 rad, aboveLayer 1, baseScale 0.5).
+- [x] One drag = one undo entry (`brush-stroke` kind).
+- [x] Ghost preview at 50% opacity while dragging.
+- [x] Build + typecheck + lint pass, 6 jest tests (`src/editor/__tests__/brushTool.test.ts`).
+
+### Outcome (2026-05-22)
+
+Shipped MVP. Settings panel intentionally deferred — getting a brush
+stroke onto the canvas with sensible defaults is 90% of the value.
 
 ### Out of scope
 - Painting along an existing path / centerline (auto-follow). MVP is freehand drag.
@@ -96,12 +107,18 @@ Bring the editor up to "I can author a Mario-Kart-style track without scripting"
 **As a** track author **I want** a toggleable 2.5D rendering of the editor view **so that** I can see the layer stack as fake-perspective before play-testing.
 
 ### Acceptance Criteria
-- [ ] `Tab` toggles between flat 2D editing mode and 2.5D preview mode.
-- [ ] In 2.5D preview mode: the camera pitches ~25° (configurable), each layer is rendered at a fake Z height (Z = layer × 40 px in screen-space, configurable via a slider in the HUD), decorations cast a simple drop-shadow at Z=0 to anchor them.
-- [ ] Editing tools are DISABLED in preview mode (clicks just orbit the camera horizontally instead of editing). `Tab` again returns to flat mode with full editing.
-- [ ] A small bottom-bar hint shows the current mode and key to toggle.
-- [ ] The Z-mapping is purely visual — no data is modified, no runtime is touched.
-- [ ] Build + typecheck + lint pass, 1+ jest test that the projection produces expected screen positions for a known layer + world position.
+- [x] `Tab` toggles between flat editing and 2.5D preview.
+- [x] In preview mode: each layer lifts upward by `layer × 40 px` in screen space; lower layers paint first with a soft drop shadow under the lifted ribbon. (Skipped literal ~25° pitch — pure Y-lift + shadows convey the depth illusion more reliably and don't drift from the runtime's flat top-down view.)
+- [x] Editing input disabled in preview mode (`handleMouseDown` early-returns); pan/zoom still work.
+- [x] Bottom-centre hint bar: "2.5D PREVIEW — editing disabled · Tab to return".
+- [x] No data changes; runtime untouched.
+- [x] Build + typecheck + lint pass, 3 jest tests for the lift math (`src/editor/__tests__/preview25d.test.ts`).
+
+### Outcome (2026-05-22)
+
+Shipped. Per NOTES strategic note, dropped the literal pitch/skew for
+pure Y-lift + drop-shadow — cheaper, more legible, and provably
+doesn't drift from the runtime visual.
 
 ### Out of scope
 - Pitch/yaw camera controls (just a fixed-pitch toggle for MVP).
