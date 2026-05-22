@@ -13,4 +13,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P011 | Chunked-track rendering: overlap chunks at seams, layer-sorted draw order, stroke open polylines (no cap edges) | Done | 2cf9c51 |
 | P012 | Chunked-track: invisible cap walls removed from collision + bidirectional layer transitions (reverse direction now works) | Done | ed4d3a2 |
 | P013 | Chunked-track collision: inner wall normal was inverted (in-place `.reverse()` mutated the returned polyline) — outer wall pushed inward correctly, inner wall pushed *outward* | Done | 90eb723 |
-| P014 | Minimap rendering for chunked tracks: read `track.extraBoundariesForRender` + strokes when `suppressPrimary` is set, repaint after `applyExtraRegions` runs (the legacy single-loop was painted with broken bounds) | Done | _pending_ |
+| P014 | Minimap rendering for chunked tracks: read `track.extraBoundariesForRender` + strokes when `suppressPrimary` is set, repaint after `applyExtraRegions` runs (the legacy single-loop was painted with broken bounds) | Done | 9591b88 |
