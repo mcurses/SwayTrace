@@ -125,3 +125,58 @@ describe('Track.geoLayerAt — P018 geometric layer snap', () => {
         expect(track.geoLayerAt(10, 10)).toBe(0);
     });
 });
+
+describe('Track.geoLayerSnapTarget — P019 current-layer-aware snap', () => {
+    function buildBridgeOverRoad(): Track {
+        const stubCtx: any = { canvas: { width: 1, height: 1 } };
+        const track = new Track('synth', stubCtx, { width: 1000, height: 1000 }, [[]]);
+        track.setSuppressPrimary(true);
+        track.setExtraRegions([
+            { layer: 0, boundaries: [[[0, 0], [100, 0], [100, 100], [0, 100]]] },
+            { layer: 1, boundaries: [[[20, 20], [80, 20], [80, 80], [20, 80]]] },
+        ]);
+        return track;
+    }
+
+    it('REGRESSION: car on layer 0 driving under the bridge is NOT snapped to layer 1', () => {
+        // This was the recorder dump bug: car on the layer-0 road
+        // passed XY-under the layer-1 bridge polygon, P018 snapped it
+        // up to layer 1, then the bridge's edge wall ejected it.
+        const track = buildBridgeOverRoad();
+        expect(track.geoLayerSnapTarget(50, 50, 0)).toBeNull();
+    });
+
+    it('car on layer 1 (on the bridge) is NOT snapped down to layer 0', () => {
+        const track = buildBridgeOverRoad();
+        expect(track.geoLayerSnapTarget(50, 50, 1)).toBeNull();
+    });
+
+    it('car NOT contained by its current layer DOES snap to the containing layer', () => {
+        // Car claims layer 1 but is at an XY only layer 0 covers —
+        // it has wandered out of its layer-1 chunk (P018 motivation).
+        const track = buildBridgeOverRoad();
+        expect(track.geoLayerSnapTarget(10, 10, 1)).toBe(0);
+    });
+
+    it('returns null when car is off every chunk', () => {
+        const track = buildBridgeOverRoad();
+        expect(track.geoLayerSnapTarget(500, 500, 0)).toBeNull();
+    });
+
+    it('REGRESSION (NT1337 wallhit): car on layer 0 driving under the bridge stays on layer 0', () => {
+        // Recorder dump wallhit-1779487969179.json: at t=9446 the car
+        // was at (4756, 3142) driving south on the layer-0 path; the
+        // P018 snap pulled it up to layer 1 because the layer-1 bridge
+        // polygon also covers this XY (intersection). It then drove
+        // ~1s further south on layer 1 and bonked the bridge's edge
+        // wall at (4873, 4198).
+        const track = buildNT1337TrackInWorldUnits();
+        const snapAtCrossing = track.geoLayerSnapTarget(4756, 3142, 0);
+        // If layer 0 contains this XY → null. Otherwise → must not be 1
+        // (the broken-promotion case). Either outcome leaves the car on
+        // layer 0 across the next collision check.
+        if (snapAtCrossing !== null) {
+            expect(snapAtCrossing).not.toBe(1);
+        }
+    });
+});

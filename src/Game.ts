@@ -438,16 +438,21 @@ class Game {
             // E07.4: ramp launches the car upward
             localPlayer.car.vz = fired.launchZVelocity!;
         }
-        // P018: snap layer to geometry. Transition polygons are tiny
-        // (28 world units along centerline) and can be missed when the
-        // car enters another chunk via the P011 overlap zone, off-
-        // centerline. If we're geometrically inside a different chunk's
-        // polygon than `car.layer` says, the chunk wins. Bridges (higher
-        // layers) take priority over the surface below.
+        // P018+P019: snap layer to geometry when the current layer's
+        // chunk no longer contains the car (entered another chunk via
+        // the P011 overlap, off-centerline). P019: do NOT snap up to a
+        // higher layer just because a bridge polygon also covers this
+        // XY — a car driving on the road UNDER the bridge must stay
+        // on layer 0. Promotion onto a bridge is owned by transition
+        // polygons (P012), not geometric containment.
         if (localPlayer.car.z <= 0) {
-            const geoLayer = this.track.geoLayerAt(localPlayer.car.position.x, localPlayer.car.position.y);
-            if (geoLayer !== null && geoLayer !== localPlayer.car.layer) {
-                localPlayer.car.layer = geoLayer;
+            const snapTo = this.track.geoLayerSnapTarget(
+                localPlayer.car.position.x,
+                localPlayer.car.position.y,
+                localPlayer.car.layer,
+            );
+            if (snapTo !== null) {
+                localPlayer.car.layer = snapTo;
             }
         }
 

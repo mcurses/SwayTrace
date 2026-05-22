@@ -272,6 +272,34 @@ class Track {
         return bestLayer;
     }
 
+    /**
+     * P019 — Returns the layer the car should snap to, or null if its
+     * current layer is still valid.
+     *
+     * Policy:
+     *  - If `currentLayer`'s chunk contains the car → null (no snap;
+     *    the car is legitimately on its current layer, even if a
+     *    higher layer's bridge polygon also covers this XY — e.g.
+     *    driving on the road UNDER a bridge).
+     *  - Otherwise → highest-containing layer (or null if none).
+     *
+     * Layer-up transitions (driving onto the bridge) are owned by
+     * LayerTransitionController polygons (P012), not geometric
+     * containment. This snap only catches the case where the car
+     * ended up in some chunk that isn't its current layer's — e.g.
+     * via the P011 overlap zone — and needs to be re-anchored.
+     */
+    public geoLayerSnapTarget(x: number, y: number, currentLayer: number): number | null {
+        if (this.extraLayers.size === 0) return null;
+        const currentChunk = this.extraLayers.get(currentLayer);
+        if (currentChunk) {
+            for (const ring of currentChunk.boundaries) {
+                if (Track.pointInPolygon(x, y, ring)) return null;
+            }
+        }
+        return this.geoLayerAt(x, y);
+    }
+
     private static pointInPolygon(x: number, y: number, polygon: number[][]): boolean {
         let inside = false;
         for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
