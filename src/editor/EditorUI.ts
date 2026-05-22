@@ -1,6 +1,6 @@
 import { EditorState } from './EditorState';
 
-export type EditorTool = 'pen' | 'select' | 'finish' | 'decor';
+export type EditorTool = 'pen' | 'select' | 'finish' | 'decor' | 'brush';
 
 // Hotkeys (lowercase) — F is reserved for fit-all (story 8.1).
 export const TOOL_HOTKEYS: Record<EditorTool, string> = {
@@ -8,6 +8,7 @@ export const TOOL_HOTKEYS: Record<EditorTool, string> = {
     select: 'V',
     finish: 'L',
     decor: 'D',
+    brush: 'R',
 };
 
 export interface EditorUICallbacks {
@@ -236,8 +237,14 @@ export class EditorUI {
         toolsRow2.appendChild(finishBtn);
         toolsRow2.appendChild(decorBtn);
 
+        const toolsRow3 = document.createElement('div');
+        toolsRow3.className = 'editor-toolbar-row';
+        const brushBtn = this.createToolButton('brush', 'Brush');
+        toolsRow3.appendChild(brushBtn);
+
         toolsSection.appendChild(toolsRow1);
         toolsSection.appendChild(toolsRow2);
+        toolsSection.appendChild(toolsRow3);
         
         // Controls section
         const controlsSection = document.createElement('div');

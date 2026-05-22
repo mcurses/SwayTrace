@@ -11,6 +11,7 @@ import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/dep
 import { TrackRegion } from '../editor/EditorState';
 import { applyBridgeWizard, BridgeWizardOptions } from '../editor/bridgeWizard';
 import { SpritePalette, SpriteEntry } from '../editor/SpritePalette';
+import { computeBrushStamps, stampsToDecorations, BrushSettings } from '../editor/brushTool';
 import { EditorUI, EditorTool } from '../editor/EditorUI';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
@@ -75,6 +76,11 @@ export class EditorManager {
     private pickedSprite: SpriteEntry | null = null;
     private selectedDecorationId: string | null = null;
     private spriteImageCache: Map<string, HTMLImageElement> = new Map();
+    // 10.3 — brush tool state.
+    private brushSettings: BrushSettings = {
+        spacing: 40, scaleJitter: 0.2, rotationJitter: 0.25, aboveLayer: 1, baseScale: 0.5,
+    };
+    private brushDragPath: { x: number; y: number }[] | null = null;
     // 9.3 — cached chunker output for the current render frame. Set by
     // `drawChunkedRibbonPreview`, read by the depth HUD + cross-section.
     private lastChunkedRegions: TrackRegion[] = [];
@@ -279,6 +285,9 @@ export class EditorManager {
                 } else if (e.key === 'd' || e.key === 'D') {
                     this.activateTool('decor');
                     e.preventDefault();
+                } else if (e.key === 'r' || e.key === 'R') {
+                    this.activateTool('brush');
+                    e.preventDefault();
                 } else if (e.key === 'Escape') {
                     this.activateTool('select');
                     this.selectedNodeId = null;
@@ -382,6 +391,10 @@ export class EditorManager {
             case 'decor':
                 this.handleDecorTool(world.x, world.y);
                 this.commitHistory('add-decor');
+                break;
+            case 'brush':
+                this.brushDragPath = [{ x: world.x, y: world.y }];
+                this.isDragging = true;
                 break;
         }
     }
@@ -590,6 +603,8 @@ export class EditorManager {
                 this.handlePenToolDrag(dx, dy);
             } else if (this.currentTool === 'select') {
                 this.handleSelectToolDrag(world.x, world.y, dx, dy);
+            } else if (this.currentTool === 'brush' && this.brushDragPath) {
+                this.brushDragPath.push({ x: world.x, y: world.y });
             }
         }
     }
@@ -614,7 +629,19 @@ export class EditorManager {
             this.updateEditorUI();
             this.updateNodeWidthControl();
         }
-        if (wasDragging && this.editorState) {
+        // 10.3 — finalise brush stroke into actual decorations as one undo entry.
+        if (this.currentTool === 'brush' && this.brushDragPath && this.editorState) {
+            const sprite = this.pickedSprite?.src ?? 'assets/decor/palm.svg';
+            const stamps = computeBrushStamps(this.brushDragPath, this.brushSettings);
+            const decos = stampsToDecorations(stamps, sprite, this.brushSettings.aboveLayer);
+            for (const d of decos) this.editorState.addDecoration(d);
+            if (decos.length > 0) {
+                this.editorState.markDirty();
+                this.commitHistory('brush-stroke');
+            }
+            this.brushDragPath = null;
+        }
+        if (wasDragging && this.currentTool !== 'brush' && this.editorState) {
             // One history entry per drag interaction (drag-handle drag-node drag-group).
             this.commitHistory(hadHandleSelected ? 'drag-handle' : 'drag-node');
         }
@@ -912,6 +939,11 @@ export class EditorManager {
             this.drawMarquee();
         }
 
+        // 10.3 — brush ghost preview while dragging.
+        if (this.brushDragPath && this.brushDragPath.length > 0) {
+            this.drawBrushGhost();
+        }
+
         // Reset transform for UI
         this.editorViewport.resetTransform(this.editorCtx);
 
@@ -993,6 +1025,34 @@ export class EditorManager {
         ctx.fillRect(w - textWidth - padding * 3, h - 50, textWidth + padding * 2, 20);
         ctx.fillStyle = '#a8e6a8';
         ctx.fillText(text, w - textWidth - padding * 2, h - 36);
+        ctx.restore();
+    }
+
+    private drawBrushGhost(): void {
+        if (!this.editorCtx || !this.brushDragPath) return;
+        const stamps = computeBrushStamps(this.brushDragPath, this.brushSettings);
+        const sprite = this.pickedSprite?.src ?? 'assets/decor/palm.svg';
+        const img = this.getSpriteImage(sprite);
+        const ctx = this.editorCtx;
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        for (const s of stamps) {
+            ctx.save();
+            ctx.translate(s.x, s.y);
+            ctx.rotate(s.rotation);
+            const baseSize = 32 * s.scale;
+            if (img && img.complete && img.naturalWidth > 0) {
+                const w = baseSize;
+                const aspect = img.naturalHeight / img.naturalWidth;
+                ctx.drawImage(img, -w / 2, -w * aspect / 2, w, w * aspect);
+            } else {
+                ctx.fillStyle = 'rgba(168,230,168,0.6)';
+                ctx.beginPath();
+                ctx.arc(0, 0, baseSize / 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
         ctx.restore();
     }
 
