@@ -930,7 +930,7 @@ class Game {
         }));
         this.track.setExtraRegions(scaled);
         this.track.setSuppressPrimary(suppressPrimary);
-        this.track.draw(this.trackCtx);
+        this.rerenderTrack();
     }
 
     private setPlayerName(name: string) {
