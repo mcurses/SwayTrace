@@ -6,6 +6,7 @@ import { chunkByLayer } from '../editor/LayerChunker';
 import { nodesInRect, toggleSelection } from '../editor/selection';
 import { EditorHistory } from '../editor/EditorHistory';
 import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
+import { LayerPanel } from '../editor/LayerPanel';
 import { EditorUI, EditorTool } from '../editor/EditorUI';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
@@ -63,6 +64,8 @@ export class EditorManager {
     // 8.6 — undo/redo history. Initialised lazily when the first editor
     // state arrives. Snapshots are full TrackBundles via state.toBundle.
     private history: EditorHistory<TrackBundle> | null = null;
+    // 9.1 — layer panel (vis / lock / opacity / solo per layer).
+    private layerPanel: LayerPanel | null = null;
     private showScaleAnchor: boolean = (() => {
         try { return localStorage.getItem('swaytrace.editor.scaleAnchor') !== '0'; } catch { return true; }
     })();
@@ -104,6 +107,11 @@ export class EditorManager {
         this.editorViewport = new this.config.deps.EditorViewport(this.editorCanvas!);
         this.editorPath = new this.config.deps.EditorPath();
         this.boundsGenerator = new this.config.deps.BoundsGenerator();
+        // 9.1 — layer panel parented to <body> so it floats over the editor canvas.
+        this.layerPanel = new LayerPanel(document.body, () => {
+            // The render loop re-reads panel state every frame; the onChange
+            // hook exists only for future force-redraw scenarios.
+        });
         
         this.editorUI = new this.config.deps.EditorUI({
             onToolChange: (tool) => this.currentTool = tool,
@@ -321,6 +329,19 @@ export class EditorManager {
                 this.commitHistory('add-decor');
                 break;
         }
+    }
+
+    /** 9.1 — distinct layers in use on the current centerline, with 0 always included. */
+    private usedLayers(): number[] {
+        if (!this.editorState) return [0];
+        const set = new Set<number>([0]);
+        for (const n of this.editorState.centerPath) set.add(n.layer ?? 0);
+        return [...set].sort((a, b) => a - b);
+    }
+
+    private syncLayerPanel(): void {
+        if (!this.layerPanel || !this.editorState) return;
+        this.layerPanel.setLayers(this.usedLayers(), this.editorState.trackId);
     }
 
     private ensureHistory(): void {
@@ -541,6 +562,14 @@ export class EditorManager {
 
         const nodeId = this.editorPath.hitTestNode({ x, y }, 15);
         if (nodeId) {
+            // 9.1 — locked layers ignore clicks (selection passes through).
+            const hitNode = this.editorState.centerPath.find(n => n.id === nodeId);
+            const hitLayer = hitNode?.layer ?? 0;
+            if (this.layerPanel?.getEffectiveState(hitLayer).locked) {
+                // Treat as empty-space click for marquee behaviour.
+                this.marqueeDrag = { fromWorld: { x, y }, toWorld: { x, y }, additive: this.modifierKeys.shift };
+                return;
+            }
             this.selectedHandle = null;
             if (this.modifierKeys.shift) {
                 this.selectedNodeIds = toggleSelection(this.selectedNodeIds, nodeId);
@@ -656,15 +685,18 @@ export class EditorManager {
 
     public render(): void {
         if (!this.editorCtx || !this.editorViewport || !this.editorState) return;
-        
+
+        // 9.1 — keep the layer panel in sync with the centerline.
+        this.syncLayerPanel();
+
         // Clear canvas
         this.editorCtx.setTransform(1, 0, 0, 1, 0, 0);
         this.editorCtx.fillStyle = '#1a1a1a';
         this.editorCtx.fillRect(0, 0, this.editorCanvas!.width, this.editorCanvas!.height);
-        
+
         // Apply viewport transform
         this.editorViewport.applyTransform(this.editorCtx);
-        
+
         // Draw grid
         this.drawGrid();
         
@@ -846,13 +878,15 @@ export class EditorManager {
         for (let i = 1; i <= samples.length; i++) {
             const nextLayer = i < samples.length ? layerAt(samples[i].sFrac) : -1;
             if (nextLayer !== curLayer || i === samples.length) {
-                ctx.strokeStyle = layerStroke(curLayer, 0.85);
-                ctx.beginPath();
-                ctx.moveTo(samples[runStart].x, samples[runStart].y);
-                for (let j = runStart + 1; j < i; j++) ctx.lineTo(samples[j].x, samples[j].y);
-                // Close the visual jump across the seam with the FIRST sample of the next run.
-                if (i < samples.length) ctx.lineTo(samples[i].x, samples[i].y);
-                ctx.stroke();
+                const eff = this.layerPanel?.getEffectiveState(curLayer);
+                if (!eff || eff.visible) {
+                    ctx.strokeStyle = layerStroke(curLayer, 0.85);
+                    ctx.beginPath();
+                    ctx.moveTo(samples[runStart].x, samples[runStart].y);
+                    for (let j = runStart + 1; j < i; j++) ctx.lineTo(samples[j].x, samples[j].y);
+                    if (i < samples.length) ctx.lineTo(samples[i].x, samples[i].y);
+                    ctx.stroke();
+                }
                 runStart = i;
                 curLayer = nextLayer;
             }
@@ -879,7 +913,10 @@ export class EditorManager {
         // Sort low-layer first so higher layers render on top — same as runtime.
         const sorted = [...extraRegions].sort((a, b) => a.layer - b.layer);
         for (const region of sorted) {
-            const fill = layerFill(region.layer);
+            const eff = this.layerPanel?.getEffectiveState(region.layer);
+            if (eff && !eff.visible) continue;
+            const opacity = eff?.opacity ?? 1;
+            const fill = layerFill(region.layer, 0.18 * opacity);
             const stroke = layerStroke(region.layer);
             const ring = region.boundaries[0];
             if (!ring || ring.length < 3) continue;
@@ -968,9 +1005,11 @@ export class EditorManager {
         
         // Draw nodes on top
         for (const node of this.editorState.centerPath) {
+            const nodeLayer = node.layer ?? 0;
+            const eff = this.layerPanel?.getEffectiveState(nodeLayer);
+            if (eff && !eff.visible) continue;
             const isSelected = node.id === this.selectedNodeId || this.selectedNodeIds.has(node.id);
             const isSmooth = node.type === 'smooth';
-            const nodeLayer = node.layer ?? 0;
 
             // E07.5: tint by layer. Layer 0 keeps the original colour; higher
             // layers shift to distinct hues so the bridge is visually obvious.
@@ -1022,6 +1061,7 @@ export class EditorManager {
         if (this.editorUI) {
             this.editorUI.show();
         }
+        this.layerPanel?.setVisibility(true);
     }
 
     public hide(): void {
@@ -1031,6 +1071,7 @@ export class EditorManager {
         if (this.editorUI) {
             this.editorUI.hide();
         }
+        this.layerPanel?.setVisibility(false);
     }
 
     public isVisible(): boolean {
