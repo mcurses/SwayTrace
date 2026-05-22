@@ -81,6 +81,9 @@ export class EditorManager {
         spacing: 40, scaleJitter: 0.2, rotationJitter: 0.25, aboveLayer: 1, baseScale: 0.5,
     };
     private brushDragPath: { x: number; y: number }[] | null = null;
+    // 10.4 — 2.5D preview mode.
+    private previewMode: boolean = false;
+    private static readonly LAYER_LIFT_PX = 40;
     // 9.3 — cached chunker output for the current render frame. Set by
     // `drawChunkedRibbonPreview`, read by the depth HUD + cross-section.
     private lastChunkedRegions: TrackRegion[] = [];
@@ -310,6 +313,9 @@ export class EditorManager {
                 } else if (e.key === 'b' || e.key === 'B') {
                     this.openBridgeWizard();
                     e.preventDefault();
+                } else if (e.key === 'Tab') {
+                    this.previewMode = !this.previewMode;
+                    e.preventDefault();
                 } else if ((e.key === '[' || e.key === ']') && this.editorState) {
                     // 10.2 — selected decoration: [/] adjusts its aboveLayer.
                     if (this.selectedDecorationId) {
@@ -364,7 +370,9 @@ export class EditorManager {
 
     private handleMouseDown(e: MouseEvent): void {
         if (!this.editorViewport || !this.editorState || !this.editorPath) return;
-        
+        // 10.4 — preview mode disables editing input.
+        if (this.previewMode) return;
+
         if (e.button === 1 || (e.button === 0 && this.modifierKeys.cmd)) {
             return;
         }
@@ -953,6 +961,24 @@ export class EditorManager {
         if (this.showDepthHUD) this.drawDepthHUD();
         // 9.4 — cross-section diagram in the bottom-left corner.
         if (this.showCrossSection) this.drawCrossSectionDiagram();
+        // 10.4 — preview-mode hint bar centered at the bottom.
+        if (this.previewMode) this.drawPreviewHint();
+    }
+
+    private drawPreviewHint(): void {
+        if (!this.editorCtx) return;
+        const ctx = this.editorCtx;
+        const w = this.editorCanvas!.width;
+        const h = this.editorCanvas!.height;
+        const text = '2.5D PREVIEW — editing disabled · Tab to return';
+        ctx.save();
+        ctx.font = '12px monospace';
+        const textWidth = ctx.measureText(text).width;
+        ctx.fillStyle = 'rgba(255, 207, 102, 0.92)';
+        ctx.fillRect((w - textWidth) / 2 - 10, h - 30, textWidth + 20, 22);
+        ctx.fillStyle = '#1a1a1a';
+        ctx.fillText(text, (w - textWidth) / 2, h - 14);
+        ctx.restore();
     }
 
     private drawCrossSectionDiagram(): void {
@@ -1116,13 +1142,15 @@ export class EditorManager {
     private drawDecorations(): void {
         if (!this.editorCtx || !this.editorState) return;
         const ctx = this.editorCtx;
+        const scale = this.editorViewport?.getTransform().scale ?? 1;
+        const liftWorld = this.previewMode ? EditorManager.LAYER_LIFT_PX / scale : 0;
         for (const d of this.editorState.decorations) {
             const eff = this.layerPanel?.getEffectiveState(d.aboveLayer);
             if (eff && !eff.visible) continue;
             const img = this.getSpriteImage(d.sprite);
             const isSelected = d.id === this.selectedDecorationId;
             ctx.save();
-            ctx.translate(d.x, d.y);
+            ctx.translate(d.x, d.y - d.aboveLayer * liftWorld);
             if (d.rotation) ctx.rotate(d.rotation);
             const baseSize = 32 * (d.scale ?? 1);
             if (img && img.complete && img.naturalWidth > 0) {
@@ -1262,6 +1290,8 @@ export class EditorManager {
         this.lastChunkedRegions = extraRegions;
         // Sort low-layer first so higher layers render on top — same as runtime.
         const sorted = [...extraRegions].sort((a, b) => a.layer - b.layer);
+        const scale = this.editorViewport?.getTransform().scale ?? 1;
+        const liftWorld = this.previewMode ? EditorManager.LAYER_LIFT_PX / scale : 0;
         for (const region of sorted) {
             const eff = this.layerPanel?.getEffectiveState(region.layer);
             if (eff && !eff.visible) continue;
@@ -1270,6 +1300,20 @@ export class EditorManager {
             const stroke = layerStroke(region.layer);
             const ring = region.boundaries[0];
             if (!ring || ring.length < 3) continue;
+            // 10.4 — preview mode: paint a soft drop shadow at no-lift first,
+            // then translate up by the layer's Z lift before drawing.
+            if (this.previewMode && region.layer > 0) {
+                this.editorCtx.save();
+                this.editorCtx.fillStyle = 'rgba(0,0,0,0.25)';
+                this.editorCtx.beginPath();
+                this.editorCtx.moveTo(ring[0][0], ring[0][1]);
+                for (let i = 1; i < ring.length; i++) this.editorCtx.lineTo(ring[i][0], ring[i][1]);
+                this.editorCtx.closePath();
+                this.editorCtx.fill();
+                this.editorCtx.restore();
+            }
+            this.editorCtx.save();
+            if (this.previewMode) this.editorCtx.translate(0, -region.layer * liftWorld);
             this.editorCtx.fillStyle = fill;
             this.editorCtx.beginPath();
             this.editorCtx.moveTo(ring[0][0], ring[0][1]);
@@ -1289,6 +1333,7 @@ export class EditorManager {
                     this.editorCtx.stroke();
                 }
             }
+            this.editorCtx.restore();
         }
     }
 
