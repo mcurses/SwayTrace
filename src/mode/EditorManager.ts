@@ -10,6 +10,7 @@ import { LayerPanel } from '../editor/LayerPanel';
 import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/depthLookup';
 import { TrackRegion } from '../editor/EditorState';
 import { applyBridgeWizard, BridgeWizardOptions } from '../editor/bridgeWizard';
+import { SpritePalette, SpriteEntry } from '../editor/SpritePalette';
 import { EditorUI, EditorTool } from '../editor/EditorUI';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
@@ -69,6 +70,11 @@ export class EditorManager {
     private history: EditorHistory<TrackBundle> | null = null;
     // 9.1 — layer panel (vis / lock / opacity / solo per layer).
     private layerPanel: LayerPanel | null = null;
+    // 10.2 — sprite palette + selected decoration + sprite-image cache.
+    private spritePalette: SpritePalette | null = null;
+    private pickedSprite: SpriteEntry | null = null;
+    private selectedDecorationId: string | null = null;
+    private spriteImageCache: Map<string, HTMLImageElement> = new Map();
     // 9.3 — cached chunker output for the current render frame. Set by
     // `drawChunkedRibbonPreview`, read by the depth HUD + cross-section.
     private lastChunkedRegions: TrackRegion[] = [];
@@ -124,6 +130,11 @@ export class EditorManager {
         this.layerPanel = new LayerPanel(document.body, () => {
             // The render loop re-reads panel state every frame; the onChange
             // hook exists only for future force-redraw scenarios.
+        });
+        // 10.2 — sprite palette sidebar.
+        this.spritePalette = new SpritePalette(document.body, (entry) => {
+            this.pickedSprite = entry;
+            if (entry) this.activateTool('decor');
         });
         
         this.editorUI = new this.config.deps.EditorUI({
@@ -213,6 +224,15 @@ export class EditorManager {
             this.modifierKeys.shift = e.shiftKey;
             this.modifierKeys.cmd = e.metaKey || e.ctrlKey;
             
+            // 10.2 — selected decoration: Delete removes it.
+            if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible() && this.selectedDecorationId && this.editorState) {
+                this.editorState.removeDecoration(this.selectedDecorationId);
+                this.selectedDecorationId = null;
+                this.editorState.markDirty();
+                this.commitHistory('delete-decor');
+                e.preventDefault();
+                return;
+            }
             // Handle node deletion (single OR multi).
             if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible()) {
                 if (this.editorPath && this.editorState && this.editorUI) {
@@ -282,6 +302,17 @@ export class EditorManager {
                     this.openBridgeWizard();
                     e.preventDefault();
                 } else if ((e.key === '[' || e.key === ']') && this.editorState) {
+                    // 10.2 — selected decoration: [/] adjusts its aboveLayer.
+                    if (this.selectedDecorationId) {
+                        const d = this.editorState.decorations.find(x => x.id === this.selectedDecorationId);
+                        if (d) {
+                            d.aboveLayer = Math.max(0, (d.aboveLayer ?? 1) + (e.key === ']' ? 1 : -1));
+                            this.editorState.markDirty();
+                            this.commitHistory('decor-layer');
+                        }
+                        e.preventDefault();
+                        return;
+                    }
                     const targets = this.selectedNodeIds.size > 0
                         ? [...this.selectedNodeIds]
                         : (this.selectedNodeId ? [this.selectedNodeId] : []);
@@ -509,18 +540,34 @@ export class EditorManager {
         this.editorUI.setSeamOverrideUI(true, override?.kind ?? 'portal', override?.launchZVelocity ?? 0);
     }
 
+    private hitTestDecoration(worldX: number, worldY: number, radius: number = 32): string | null {
+        if (!this.editorState) return null;
+        // Iterate in reverse so the most recently placed decoration wins.
+        for (let i = this.editorState.decorations.length - 1; i >= 0; i--) {
+            const d = this.editorState.decorations[i];
+            const dx = d.x - worldX;
+            const dy = d.y - worldY;
+            const r = radius * (d.scale ?? 1);
+            if (dx * dx + dy * dy <= r * r) return d.id;
+        }
+        return null;
+    }
+
     private handleDecorTool(worldX: number, worldY: number): void {
         if (!this.editorState) return;
+        const sprite = this.pickedSprite?.src ?? 'assets/decor/palm.svg';
+        const scale = this.pickedSprite?.defaultScale ?? 1;
         const decoration = {
-            id: 'd_' + Math.random().toString(36).substr(2, 9),
-            sprite: 'assets/decor/palm.svg',
+            id: 'd_' + Math.random().toString(36).slice(2, 11),
+            sprite,
             x: worldX,
             y: worldY,
-            scale: 1,
+            scale,
             rotation: 0,
             aboveLayer: 1,
         };
         this.editorState.addDecoration(decoration);
+        this.selectedDecorationId = decoration.id;
     }
 
     private handleMouseMove(e: MouseEvent): void {
@@ -658,6 +705,19 @@ export class EditorManager {
         }
 
         const nodeId = this.editorPath.hitTestNode({ x, y }, 15);
+        if (!nodeId) {
+            // 10.2 — try a decoration hit-test before falling through to marquee.
+            const decoId = this.hitTestDecoration(x, y);
+            if (decoId) {
+                this.selectedDecorationId = decoId;
+                this.selectedNodeId = null;
+                this.selectedNodeIds = new Set();
+                this.selectedHandle = null;
+                this.isDragging = true;
+                this.groupDragLastWorld = { x, y };
+                return;
+            }
+        }
         if (nodeId) {
             // 9.1 — locked layers ignore clicks (selection passes through).
             const hitNode = this.editorState.centerPath.find(n => n.id === nodeId);
@@ -667,6 +727,8 @@ export class EditorManager {
                 this.marqueeDrag = { fromWorld: { x, y }, toWorld: { x, y }, additive: this.modifierKeys.shift };
                 return;
             }
+            // Clicking a node clears any decoration selection.
+            this.selectedDecorationId = null;
             this.selectedHandle = null;
             if (this.modifierKeys.shift) {
                 this.selectedNodeIds = toggleSelection(this.selectedNodeIds, nodeId);
@@ -704,6 +766,37 @@ export class EditorManager {
         if (this.marqueeDrag) {
             this.marqueeDrag.toWorld = { x: worldX, y: worldY };
             return;
+        }
+
+        // 10.2 — selected decoration: drag moves it; R+drag rotates around
+        // its centre; S+drag uniformly scales it.
+        if (this.selectedDecorationId) {
+            const d = this.editorState.decorations.find(x => x.id === this.selectedDecorationId);
+            if (d) {
+                if (this.modifierKeys.alt && this.groupDragLastWorld) {
+                    // alt (option) + drag: rotate around the decoration center.
+                    const a0 = Math.atan2(this.groupDragLastWorld.y - d.y, this.groupDragLastWorld.x - d.x);
+                    const a1 = Math.atan2(worldY - d.y, worldX - d.x);
+                    d.rotation = (d.rotation ?? 0) + (a1 - a0);
+                    this.editorState.markDirty();
+                    this.groupDragLastWorld = { x: worldX, y: worldY };
+                } else if (this.modifierKeys.shift && this.groupDragLastWorld) {
+                    // shift+drag: uniform scale by radial distance ratio.
+                    const r0 = Math.hypot(this.groupDragLastWorld.x - d.x, this.groupDragLastWorld.y - d.y);
+                    const r1 = Math.hypot(worldX - d.x, worldY - d.y);
+                    if (r0 > 0.01) {
+                        const factor = r1 / r0;
+                        d.scale = Math.max(0.1, Math.min(5, (d.scale ?? 1) * factor));
+                        this.editorState.markDirty();
+                    }
+                    this.groupDragLastWorld = { x: worldX, y: worldY };
+                } else {
+                    d.x = worldX;
+                    d.y = worldY;
+                    this.editorState.markDirty();
+                }
+                return;
+            }
         }
 
         if (this.selectedHandle) {
@@ -964,22 +1057,44 @@ export class EditorManager {
         if (!this.editorCtx || !this.editorState) return;
         const ctx = this.editorCtx;
         for (const d of this.editorState.decorations) {
+            const eff = this.layerPanel?.getEffectiveState(d.aboveLayer);
+            if (eff && !eff.visible) continue;
+            const img = this.getSpriteImage(d.sprite);
+            const isSelected = d.id === this.selectedDecorationId;
             ctx.save();
             ctx.translate(d.x, d.y);
-            ctx.globalAlpha = 0.6;
-            ctx.fillStyle = '#3f9a36';
-            ctx.beginPath();
-            ctx.arc(0, 0, 24 * (d.scale ?? 1), 0, Math.PI * 2);
-            ctx.fill();
-            ctx.globalAlpha = 1;
-            ctx.strokeStyle = '#2f7a2a';
-            ctx.lineWidth = 2;
-            ctx.stroke();
+            if (d.rotation) ctx.rotate(d.rotation);
+            const baseSize = 32 * (d.scale ?? 1);
+            if (img && img.complete && img.naturalWidth > 0) {
+                const w = baseSize;
+                const aspect = img.naturalHeight / img.naturalWidth;
+                ctx.drawImage(img, -w / 2, -w * aspect / 2, w, w * aspect);
+            } else {
+                // Placeholder while sprite loads.
+                ctx.fillStyle = 'rgba(63,154,54,0.5)';
+                ctx.beginPath();
+                ctx.arc(0, 0, baseSize / 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            if (isSelected) {
+                ctx.strokeStyle = '#ff6a3d';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(-baseSize / 2 - 2, -baseSize / 2 - 2, baseSize + 4, baseSize + 4);
+            }
             ctx.fillStyle = '#fff';
             ctx.font = '10px sans-serif';
-            ctx.fillText(`L${d.aboveLayer}`, -8, 4);
+            ctx.fillText(`L${d.aboveLayer}`, -10, baseSize / 2 + 12);
             ctx.restore();
         }
+    }
+
+    private getSpriteImage(src: string): HTMLImageElement | null {
+        let img = this.spriteImageCache.get(src);
+        if (img) return img;
+        img = new Image();
+        img.src = src;
+        this.spriteImageCache.set(src, img);
+        return img;
     }
 
     private drawGrid(): void {
@@ -1237,6 +1352,7 @@ export class EditorManager {
             this.editorUI.show();
         }
         this.layerPanel?.setVisibility(true);
+        this.spritePalette?.setVisibility(true);
     }
 
     public hide(): void {
@@ -1247,6 +1363,7 @@ export class EditorManager {
             this.editorUI.hide();
         }
         this.layerPanel?.setVisibility(false);
+        this.spritePalette?.setVisibility(false);
     }
 
     public isVisible(): boolean {
