@@ -59,6 +59,10 @@ class Track {
     // When present they're stroked instead of the closed boundary, so cap
     // edges don't render as visible black lines.
     private extraStrokesForRender: (number[][][] | undefined)[] = [];
+    // P016 — layer of each render entry (parallel to the two arrays above).
+    // Used by `draw()` to paint a drop shadow under higher-layer ribbons so
+    // bridges visibly sit above the lobes at crossings.
+    private extraLayerForRender: number[] = [];
     
     // Smooth rendering cache
     private smoothPath: Path2D | null = null;
@@ -179,6 +183,7 @@ class Track {
         this.extraLayers.clear();
         this.extraBoundariesForRender = [];
         this.extraStrokesForRender = [];
+        this.extraLayerForRender = [];
         // Render bottom-up so higher layers (bridges) paint over lower
         // ones (lobe surfaces) — covers the chunk caps that would
         // otherwise show as black strokes inside the track.
@@ -213,6 +218,7 @@ class Track {
             }
             this.extraBoundariesForRender.push(region.boundaries);
             this.extraStrokesForRender.push(region.strokes);
+            this.extraLayerForRender.push(region.layer);
         }
     }
 
@@ -343,9 +349,22 @@ class Track {
         // E07.2 / fig-8 fix: paint per-layer regions. When suppressPrimary is
         // true these carry the entire track surface (including layer 0).
         // Pass 1 — fills, in render order (bottom layers first, so higher
-        // layers overpaint lower ones).
-        for (const regionBoundaries of this.extraBoundariesForRender) {
-            const path = drawCRSplinePath(regionBoundaries, 1, this.smoothTension);
+        // layers overpaint lower ones). For layers > 0 (bridges), paint a
+        // soft drop shadow first — offset down-right in world units — so
+        // the bridge visibly sits ABOVE the lobe at crossings (P016).
+        const baseFill = 'rgb(60,60,60)';
+        const shadowOffset = 14; // world units; reads as a clear drop at any zoom
+        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
+            const layer = this.extraLayerForRender[i] ?? 0;
+            const path = drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension);
+            if (layer > 0) {
+                ctx.save();
+                ctx.translate(shadowOffset, shadowOffset);
+                ctx.fillStyle = 'rgba(0,0,0,0.45)';
+                ctx.fill(path, 'evenodd');
+                ctx.restore();
+            }
+            ctx.fillStyle = baseFill;
             ctx.fill(path, 'evenodd');
         }
         // Pass 2 — strokes. When the region carries open `strokes`
