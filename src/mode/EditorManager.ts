@@ -9,6 +9,7 @@ import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
 import { LayerPanel } from '../editor/LayerPanel';
 import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/depthLookup';
 import { TrackRegion } from '../editor/EditorState';
+import { applyBridgeWizard, BridgeWizardOptions } from '../editor/bridgeWizard';
 import { EditorUI, EditorTool } from '../editor/EditorUI';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
@@ -277,6 +278,9 @@ export class EditorManager {
                     this.showCrossSection = !this.showCrossSection;
                     try { localStorage.setItem('swaytrace.editor.crossSection', this.showCrossSection ? '1' : '0'); } catch {}
                     e.preventDefault();
+                } else if (e.key === 'b' || e.key === 'B') {
+                    this.openBridgeWizard();
+                    e.preventDefault();
                 } else if ((e.key === '[' || e.key === ']') && this.editorState) {
                     const targets = this.selectedNodeIds.size > 0
                         ? [...this.selectedNodeIds]
@@ -362,6 +366,79 @@ export class EditorManager {
     private syncLayerPanel(): void {
         if (!this.layerPanel || !this.editorState) return;
         this.layerPanel.setLayers(this.usedLayers(), this.editorState.trackId);
+    }
+
+    private openBridgeWizard(): void {
+        if (!this.editorState) return;
+        const selected = this.selectedNodeIds.size > 0
+            ? this.selectedNodeIds
+            : (this.selectedNodeId ? new Set([this.selectedNodeId]) : new Set<string>());
+        if (selected.size < 2) {
+            console.warn('Bridge wizard: select at least 2 nodes first.');
+            return;
+        }
+        // Modal already open? Guard.
+        if (document.getElementById('editor-bridge-wizard')) return;
+
+        const usedLayers = this.usedLayers();
+        const defaultTarget = (Math.max(...usedLayers) || 0) + 1;
+
+        const overlay = document.createElement('div');
+        overlay.id = 'editor-bridge-wizard';
+        overlay.style.cssText = [
+            'position: fixed', 'top: 0', 'left: 0', 'right: 0', 'bottom: 0',
+            'background: rgba(0,0,0,0.4)',
+            'display: flex', 'align-items: center', 'justify-content: center',
+            'z-index: 2000',
+        ].join(';');
+
+        const modal = document.createElement('div');
+        modal.style.cssText = [
+            'background: rgba(28,28,28,0.98)',
+            'border: 1px solid rgba(255,255,255,0.2)',
+            'border-radius: 8px', 'padding: 16px', 'min-width: 280px',
+            'color: #e0e0e0', 'font-family: monospace', 'font-size: 12px',
+        ].join(';');
+
+        modal.innerHTML = `
+            <h3 style="margin: 0 0 12px 0; color: #ffcf66;">Bridge Wizard (${selected.size} nodes)</h3>
+            <label style="display:block;margin-bottom:8px;">Target layer
+                <input id="bw-layer" type="number" min="1" max="5" value="${defaultTarget}" style="margin-left:8px;width:60px;">
+            </label>
+            <label style="display:block;margin-bottom:8px;">Kind
+                <select id="bw-kind" style="margin-left:8px;">
+                    <option value="portal">portal</option>
+                    <option value="ramp">ramp (launches car)</option>
+                </select>
+            </label>
+            <label style="display:block;margin-bottom:8px;">Launch Z velocity
+                <input id="bw-launch" type="number" min="0" max="2000" value="0" step="50" style="margin-left:8px;width:80px;">
+            </label>
+            <label style="display:block;margin-bottom:12px;">
+                <input id="bw-rails" type="checkbox"> Add side rails
+            </label>
+            <div style="display:flex;justify-content:flex-end;gap:8px;">
+                <button id="bw-cancel" style="padding:4px 12px;">Cancel</button>
+                <button id="bw-ok" style="padding:4px 12px;background:#3478f6;color:white;border:none;border-radius:3px;">Build bridge</button>
+            </div>
+        `;
+        overlay.appendChild(modal);
+        document.body.appendChild(overlay);
+
+        const close = () => overlay.remove();
+        document.getElementById('bw-cancel')!.addEventListener('click', close);
+        document.getElementById('bw-ok')!.addEventListener('click', () => {
+            const targetLayer = parseInt((document.getElementById('bw-layer') as HTMLInputElement).value, 10);
+            const kind = (document.getElementById('bw-kind') as HTMLSelectElement).value as 'portal' | 'ramp';
+            const launchZVelocity = parseFloat((document.getElementById('bw-launch') as HTMLInputElement).value);
+            const addRails = (document.getElementById('bw-rails') as HTMLInputElement).checked;
+            const opts: BridgeWizardOptions = { targetLayer, kind, launchZVelocity, addRails };
+            applyBridgeWizard(this.editorState!, selected, opts);
+            this.commitHistory('bridge-wizard');
+            this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState!.centerPath);
+            this.refreshSeamOverrideUI();
+            close();
+        });
     }
 
     private ensureHistory(): void {
