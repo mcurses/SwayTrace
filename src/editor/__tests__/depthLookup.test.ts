@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { readDepthAt, formatDepthReadout } from '../depthLookup';
+import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../depthLookup';
 import { TrackRegion } from '../EditorState';
 
 function square(layer: number, cx: number, cy: number, size = 10): TrackRegion {
@@ -36,6 +36,20 @@ describe('readDepthAt', () => {
             10,
         );
         expect(r.decorationLayers).toEqual([2]);
+    });
+});
+
+describe('layersPresentAtX', () => {
+    it('returns layers whose chunk bbox contains the X', () => {
+        const regions = [square(0, 0, 0, 20), square(1, 100, 0, 20)];
+        expect(layersPresentAtX(0, regions)).toEqual([0]);
+        expect(layersPresentAtX(100, regions)).toEqual([1]);
+        expect(layersPresentAtX(50, regions)).toEqual([]);
+    });
+
+    it('reports stacked layers when chunks of different layers overlap in X', () => {
+        const regions = [square(0, 0, 0, 30), square(1, 5, 0, 10)];
+        expect(layersPresentAtX(2, regions)).toEqual([0, 1]);
     });
 });
 

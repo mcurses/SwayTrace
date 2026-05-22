@@ -7,7 +7,7 @@ import { nodesInRect, toggleSelection } from '../editor/selection';
 import { EditorHistory } from '../editor/EditorHistory';
 import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
 import { LayerPanel } from '../editor/LayerPanel';
-import { readDepthAt, formatDepthReadout } from '../editor/depthLookup';
+import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/depthLookup';
 import { TrackRegion } from '../editor/EditorState';
 import { EditorUI, EditorTool } from '../editor/EditorUI';
 import { Serializer } from '../editor/Serializer';
@@ -73,6 +73,10 @@ export class EditorManager {
     private lastChunkedRegions: TrackRegion[] = [];
     private showDepthHUD: boolean = (() => {
         try { return localStorage.getItem('swaytrace.editor.depthHUD') !== '0'; } catch { return true; }
+    })();
+    // 9.4 — cross-section diagram toggle.
+    private showCrossSection: boolean = (() => {
+        try { return localStorage.getItem('swaytrace.editor.crossSection') === '1'; } catch { return false; }
     })();
     private showScaleAnchor: boolean = (() => {
         try { return localStorage.getItem('swaytrace.editor.scaleAnchor') !== '0'; } catch { return true; }
@@ -268,6 +272,10 @@ export class EditorManager {
                 } else if (e.key === 'h' || e.key === 'H') {
                     this.showDepthHUD = !this.showDepthHUD;
                     try { localStorage.setItem('swaytrace.editor.depthHUD', this.showDepthHUD ? '1' : '0'); } catch {}
+                    e.preventDefault();
+                } else if (e.key === 'x' || e.key === 'X') {
+                    this.showCrossSection = !this.showCrossSection;
+                    try { localStorage.setItem('swaytrace.editor.crossSection', this.showCrossSection ? '1' : '0'); } catch {}
                     e.preventDefault();
                 } else if ((e.key === '[' || e.key === ']') && this.editorState) {
                     const targets = this.selectedNodeIds.size > 0
@@ -741,6 +749,59 @@ export class EditorManager {
         this.drawZoomHUD();
         // 9.3 — cursor depth HUD just above the zoom HUD.
         if (this.showDepthHUD) this.drawDepthHUD();
+        // 9.4 — cross-section diagram in the bottom-left corner.
+        if (this.showCrossSection) this.drawCrossSectionDiagram();
+    }
+
+    private drawCrossSectionDiagram(): void {
+        if (!this.editorCtx || !this.cursorWorld || !this.editorState) return;
+        const ctx = this.editorCtx;
+        const h = this.editorCanvas!.height;
+        const panelW = 200;
+        const panelH = 130;
+        const left = 10;
+        const top = h - panelH - 10;
+        ctx.save();
+        ctx.fillStyle = 'rgba(20,20,20,0.92)';
+        ctx.fillRect(left, top, panelW, panelH);
+        ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(left, top, panelW, panelH);
+        ctx.font = '10px monospace';
+        ctx.fillStyle = '#ffcf66';
+        ctx.fillText(`Cross-section @ X=${Math.round(this.cursorWorld.x)}`, left + 8, top + 14);
+
+        const layers = this.usedLayers();
+        const present = new Set(layersPresentAtX(this.cursorWorld.x, this.lastChunkedRegions));
+        // Determine the cursor's current layer (top of stack, like the HUD).
+        const stack = readDepthAt(this.cursorWorld, this.lastChunkedRegions, this.editorState.decorations);
+        const youHere = stack.layersAtCursor[stack.layersAtCursor.length - 1] ?? null;
+
+        const bandTop = top + 24;
+        const bandArea = panelH - 32;
+        const bandHeight = Math.max(10, bandArea / Math.max(1, layers.length));
+        // Render bands bottom-up so L0 sits at the bottom of the panel.
+        for (let i = 0; i < layers.length; i++) {
+            const layer = layers[i];
+            const y = bandTop + bandArea - (i + 1) * bandHeight;
+            const isPresent = present.has(layer);
+            ctx.fillStyle = isPresent ? layerFill(layer, 0.45) : 'rgba(40,40,40,0.55)';
+            ctx.fillRect(left + 36, y, panelW - 44, bandHeight - 2);
+            ctx.fillStyle = '#e0e0e0';
+            ctx.fillText(`L${layer}`, left + 8, y + bandHeight / 2 + 4);
+            if (youHere === layer) {
+                ctx.fillStyle = '#ff6a3d';
+                ctx.fillText('▶', left + 24, y + bandHeight / 2 + 4);
+            }
+            // Decoration ticks: each decoration whose x is within 10 world units of cursor X.
+            for (const d of this.editorState.decorations) {
+                if (d.aboveLayer === layer && Math.abs(d.x - this.cursorWorld.x) < 10) {
+                    ctx.fillStyle = '#a8e6a8';
+                    ctx.fillRect(left + panelW - 14, y + 2, 4, bandHeight - 6);
+                }
+            }
+        }
+        ctx.restore();
     }
 
     private drawDepthHUD(): void {

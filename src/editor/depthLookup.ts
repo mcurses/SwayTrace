@@ -45,6 +45,32 @@ export function readDepthAt(
     };
 }
 
+/**
+ * For each layer present in `chunkedRegions`, return whether any of its
+ * chunks' bounding box contains the given X. Used by the cross-section
+ * diagram (9.4) to show which layers stack at this column.
+ */
+export function layersPresentAtX(
+    x: number,
+    chunkedRegions: TrackRegion[],
+): number[] {
+    const set = new Set<number>();
+    for (const region of chunkedRegions) {
+        for (const ring of region.boundaries) {
+            let minX = Infinity, maxX = -Infinity;
+            for (const [px] of ring) {
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+            }
+            if (x >= minX && x <= maxX) {
+                set.add(region.layer);
+                break;
+            }
+        }
+    }
+    return [...set].sort((a, b) => a - b);
+}
+
 export function formatDepthReadout(r: DepthReadout): string {
     if (r.layersAtCursor.length === 0 && r.decorationLayers.length === 0) {
         return 'off-track';
