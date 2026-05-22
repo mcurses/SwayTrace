@@ -7,6 +7,8 @@ import { nodesInRect, toggleSelection } from '../editor/selection';
 import { EditorHistory } from '../editor/EditorHistory';
 import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
 import { LayerPanel } from '../editor/LayerPanel';
+import { readDepthAt, formatDepthReadout } from '../editor/depthLookup';
+import { TrackRegion } from '../editor/EditorState';
 import { EditorUI, EditorTool } from '../editor/EditorUI';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
@@ -66,6 +68,12 @@ export class EditorManager {
     private history: EditorHistory<TrackBundle> | null = null;
     // 9.1 — layer panel (vis / lock / opacity / solo per layer).
     private layerPanel: LayerPanel | null = null;
+    // 9.3 — cached chunker output for the current render frame. Set by
+    // `drawChunkedRibbonPreview`, read by the depth HUD + cross-section.
+    private lastChunkedRegions: TrackRegion[] = [];
+    private showDepthHUD: boolean = (() => {
+        try { return localStorage.getItem('swaytrace.editor.depthHUD') !== '0'; } catch { return true; }
+    })();
     private showScaleAnchor: boolean = (() => {
         try { return localStorage.getItem('swaytrace.editor.scaleAnchor') !== '0'; } catch { return true; }
     })();
@@ -256,6 +264,10 @@ export class EditorManager {
                 } else if (e.key === '?') {
                     this.showScaleAnchor = !this.showScaleAnchor;
                     try { localStorage.setItem('swaytrace.editor.scaleAnchor', this.showScaleAnchor ? '1' : '0'); } catch {}
+                    e.preventDefault();
+                } else if (e.key === 'h' || e.key === 'H') {
+                    this.showDepthHUD = !this.showDepthHUD;
+                    try { localStorage.setItem('swaytrace.editor.depthHUD', this.showDepthHUD ? '1' : '0'); } catch {}
                     e.preventDefault();
                 } else if ((e.key === '[' || e.key === ']') && this.editorState) {
                     const targets = this.selectedNodeIds.size > 0
@@ -727,6 +739,30 @@ export class EditorManager {
 
         // 8.4 — zoom HUD bottom-right.
         this.drawZoomHUD();
+        // 9.3 — cursor depth HUD just above the zoom HUD.
+        if (this.showDepthHUD) this.drawDepthHUD();
+    }
+
+    private drawDepthHUD(): void {
+        if (!this.editorCtx || !this.cursorWorld || !this.editorState) return;
+        const readout = readDepthAt(
+            this.cursorWorld,
+            this.lastChunkedRegions,
+            this.editorState.decorations,
+        );
+        const text = formatDepthReadout(readout);
+        const ctx = this.editorCtx;
+        const w = this.editorCanvas!.width;
+        const h = this.editorCanvas!.height;
+        ctx.save();
+        ctx.font = '11px monospace';
+        const padding = 8;
+        const textWidth = ctx.measureText(text).width;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(w - textWidth - padding * 3, h - 50, textWidth + padding * 2, 20);
+        ctx.fillStyle = '#a8e6a8';
+        ctx.fillText(text, w - textWidth - padding * 2, h - 36);
+        ctx.restore();
     }
 
     private drawMarquee(): void {
@@ -910,6 +946,7 @@ export class EditorManager {
             widthProfile: widthSeries,
             seamOverrides: state.seamOverrides,
         });
+        this.lastChunkedRegions = extraRegions;
         // Sort low-layer first so higher layers render on top — same as runtime.
         const sorted = [...extraRegions].sort((a, b) => a.layer - b.layer);
         for (const region of sorted) {
