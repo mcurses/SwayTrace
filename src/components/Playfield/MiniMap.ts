@@ -28,9 +28,9 @@ export default class MiniMap {
 
     initBackground(ctx: CanvasRenderingContext2D): void {
         ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-        ctx.fillStyle = 'rgba(0,0,0,0.5)';
-        ctx.strokeStyle = 'rgb(255,255,255)';
-        ctx.lineWidth = 1;
+        ctx.fillStyle = 'rgba(40,40,40,0.9)';
+        ctx.strokeStyle = 'rgb(220,220,220)';
+        ctx.lineWidth = 2;
 
         // P011 / E10: chunked tracks suppress the legacy primary bounds.
         // Mirror that here — fill each chunked ribbon, stroke the open
