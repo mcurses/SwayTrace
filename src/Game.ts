@@ -703,6 +703,11 @@ class Game {
             this.decorations = this.loadDecorationsForTrack(name);
             // E07.2: install extra layer regions and redraw the track surface.
             this.applyExtraRegions(name);
+            // Chunked geometry exists only after applyExtraRegions runs — the
+            // minimap was painted with empty/legacy bounds; repaint it now.
+            if (this.miniMap && this.miniMapCtx) {
+                this.miniMap.initBackground(this.miniMapCtx);
+            }
             // E07.3: install layer-transition zones.
             this.applyLayerTransitions(name);
             // E07.7: load deep-background config.

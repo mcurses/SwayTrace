@@ -26,12 +26,47 @@ export default class MiniMap {
         this.initBackground(ctx)
     }
 
-    initBackground(ctx) {
+    initBackground(ctx: CanvasRenderingContext2D): void {
         ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-        ctx.fillStyle = 'rgba(0,0,0,0.5)'; // semi-transparent black
-        ctx.strokeStyle = 'rgb(255,255,255)'; // white border
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.strokeStyle = 'rgb(255,255,255)';
         ctx.lineWidth = 1;
-        // ctx.fillRect(minimapWidth / 2, minimapHeight / 2, minimapWidth, minimapHeight);
+
+        // P011 / E10: chunked tracks suppress the legacy primary bounds.
+        // Mirror that here — fill each chunked ribbon, stroke the open
+        // outer/inner polylines so cap edges stay invisible (same topology
+        // as the runtime track render).
+        if (this.track.isPrimarySuppressed()) {
+            const ribbons = this.track.getExtraBoundariesForRender();
+            const strokes = this.track.getExtraStrokesForRender();
+            for (let i = 0; i < ribbons.length; i++) {
+                const ringSet = ribbons[i];
+                for (const ring of ringSet) {
+                    if (ring.length < 3) continue;
+                    ctx.beginPath();
+                    ctx.moveTo(ring[0][0] * this.scale + this.position.x, ring[0][1] * this.scale + this.position.y);
+                    for (let j = 1; j < ring.length; j++) {
+                        ctx.lineTo(ring[j][0] * this.scale + this.position.x, ring[j][1] * this.scale + this.position.y);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+                }
+                const lines = strokes[i];
+                if (lines) {
+                    for (const line of lines) {
+                        if (line.length < 2) continue;
+                        ctx.beginPath();
+                        ctx.moveTo(line[0][0] * this.scale + this.position.x, line[0][1] * this.scale + this.position.y);
+                        for (let j = 1; j < line.length; j++) {
+                            ctx.lineTo(line[j][0] * this.scale + this.position.x, line[j][1] * this.scale + this.position.y);
+                        }
+                        ctx.stroke();
+                    }
+                }
+            }
+            return;
+        }
+
         drawPolylineShape(ctx, this.track.boundaries, this.scale);
     }
 

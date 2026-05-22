@@ -226,6 +226,21 @@ class Track {
     }
     private suppressPrimary: boolean = false;
 
+    /** True iff chunked extra regions carry the entire surface (legacy primary bounds skipped). */
+    public isPrimarySuppressed(): boolean {
+        return this.suppressPrimary;
+    }
+
+    /** Per-region closed ring boundaries (for fill / minimap). Empty when not chunked. */
+    public getExtraBoundariesForRender(): number[][][][] {
+        return this.extraBoundariesForRender;
+    }
+
+    /** Per-region open stroke polylines (parallel to boundaries). May contain undefined for legacy regions. */
+    public getExtraStrokesForRender(): (number[][][] | undefined)[] {
+        return this.extraStrokesForRender;
+    }
+
     getWallHit(car): WallHit {
         const carLayer = (car?.layer ?? 0) | 0;
         const extra = this.extraLayers.get(carLayer);
