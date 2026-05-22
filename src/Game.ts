@@ -438,6 +438,18 @@ class Game {
             // E07.4: ramp launches the car upward
             localPlayer.car.vz = fired.launchZVelocity!;
         }
+        // P018: snap layer to geometry. Transition polygons are tiny
+        // (28 world units along centerline) and can be missed when the
+        // car enters another chunk via the P011 overlap zone, off-
+        // centerline. If we're geometrically inside a different chunk's
+        // polygon than `car.layer` says, the chunk wins. Bridges (higher
+        // layers) take priority over the surface below.
+        if (localPlayer.car.z <= 0) {
+            const geoLayer = this.track.geoLayerAt(localPlayer.car.position.x, localPlayer.car.position.y);
+            if (geoLayer !== null && geoLayer !== localPlayer.car.layer) {
+                localPlayer.car.layer = geoLayer;
+            }
+        }
 
         // E07.4: integrate vertical motion. Gravity is per-second, so multiply by stepMs/1000.
         const dt = stepMs / 1000;
@@ -770,6 +782,7 @@ class Game {
                 defaultWidth: bundle.defaultWidth,
                 widthProfile: widthSeries,
                 seamOverrides: bundle.seamOverrides,
+                nodeArcLengthFractions: path.getNodeArcLengthFractions(),
             });
             collected.push(...autoTransitions);
         }
@@ -825,6 +838,7 @@ class Game {
                 defaultWidth: bundle.defaultWidth,
                 widthProfile: widthSeries,
                 seamOverrides: bundle.seamOverrides,
+                nodeArcLengthFractions: path.getNodeArcLengthFractions(),
             });
             if (chunked) {
                 collected.push(...extraRegions);

@@ -114,6 +114,7 @@ export class AgentFacade {
             defaultWidth: s.defaultWidth,
             widthProfile: widthSeries,
             seamOverrides: s.seamOverrides,
+            nodeArcLengthFractions: path.getNodeArcLengthFractions(),
         });
     }
 

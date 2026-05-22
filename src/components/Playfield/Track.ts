@@ -247,6 +247,43 @@ class Track {
         return this.extraStrokesForRender;
     }
 
+    /**
+     * P018 — Which chunked layer geometrically contains (x, y)? When
+     * multiple chunks contain it (overlap zones between layers), the
+     * HIGHEST layer wins so bridges take priority over the surface
+     * below. Returns null if no chunked layer contains the point.
+     *
+     * Used by the runtime to snap `car.layer` to actual geometry instead
+     * of relying on small transition polygons — the chunks' polygons
+     * spatially overlap (P011 overlap) so the polygon-only path missed
+     * the layer swap when the car entered another chunk via the overlap.
+     */
+    public geoLayerAt(x: number, y: number): number | null {
+        if (this.extraLayers.size === 0) return null;
+        let bestLayer: number | null = null;
+        for (const [layer, data] of this.extraLayers) {
+            for (const ring of data.boundaries) {
+                if (Track.pointInPolygon(x, y, ring)) {
+                    if (bestLayer === null || layer > bestLayer) bestLayer = layer;
+                    break;
+                }
+            }
+        }
+        return bestLayer;
+    }
+
+    private static pointInPolygon(x: number, y: number, polygon: number[][]): boolean {
+        let inside = false;
+        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+            const xi = polygon[i][0], yi = polygon[i][1];
+            const xj = polygon[j][0], yj = polygon[j][1];
+            const intersects = ((yi > y) !== (yj > y)) &&
+                (x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi);
+            if (intersects) inside = !inside;
+        }
+        return inside;
+    }
+
     getWallHit(car): WallHit {
         const carLayer = (car?.layer ?? 0) | 0;
         const extra = this.extraLayers.get(carLayer);

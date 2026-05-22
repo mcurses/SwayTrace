@@ -19,6 +19,15 @@ export interface ChunkInput {
     defaultWidth: number;
     widthProfile: number[]; // per-sample width multipliers
     seamOverrides?: SeamOverride[]; // E07.6 — per-seam kind/launchZVelocity
+    /**
+     * P018 — sFrac values at each centerPath node (arc-length fractions
+     * of the closed loop). When provided, the chunker uses arc-length-
+     * aware sample-to-node mapping so the layer assignment matches the
+     * actual centerline geometry. EditorPath.getNodeArcLengthFractions
+     * returns this. When omitted, falls back to uniform `floor(sFrac * N)`
+     * (correct only for linearly-sampled centerlines).
+     */
+    nodeArcLengthFractions?: number[];
 }
 
 export interface ChunkResult {
@@ -36,7 +45,16 @@ export interface ChunkResult {
     autoTransitions: LayerTransition[];
 }
 
-function sampleToNodeIndex(sFrac: number, nodeCount: number): number {
+function sampleToNodeIndex(sFrac: number, nodeCount: number, nodeFracs?: number[]): number {
+    if (nodeFracs && nodeFracs.length === nodeCount) {
+        // Arc-length-aware: find the largest i where nodeFracs[i] <= sFrac.
+        // nodeFracs[0] is always 0 (start of loop).
+        for (let i = nodeCount - 1; i >= 0; i--) {
+            if (nodeFracs[i] <= sFrac) return i;
+        }
+        return 0;
+    }
+    // Fallback: uniform — only correct when samples are linearly distributed.
     const segmentFrac = sFrac * nodeCount;
     return Math.min(nodeCount - 1, Math.floor(segmentFrac));
 }
@@ -44,8 +62,9 @@ function sampleToNodeIndex(sFrac: number, nodeCount: number): number {
 function sampleLayers(
     centerPath: BezierNode[],
     samples: { sFrac: number }[],
+    nodeFracs?: number[],
 ): number[] {
-    return samples.map(s => centerPath[sampleToNodeIndex(s.sFrac, centerPath.length)]?.layer ?? 0);
+    return samples.map(s => centerPath[sampleToNodeIndex(s.sFrac, centerPath.length, nodeFracs)]?.layer ?? 0);
 }
 
 /**
@@ -227,7 +246,7 @@ function buildRuns(perSampleLayer: number[]): Run[] {
 }
 
 export function chunkByLayer(input: ChunkInput): ChunkResult {
-    const { centerPath, samples, defaultWidth, widthProfile, seamOverrides = [] } = input;
+    const { centerPath, samples, defaultWidth, widthProfile, seamOverrides = [], nodeArcLengthFractions } = input;
     const overrideByNode = new Map<string, SeamOverride>();
     for (const o of seamOverrides) overrideByNode.set(o.nodeId, o);
 
@@ -236,7 +255,7 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
     }
 
     const halfWidth = defaultWidth / 2;
-    const perSampleLayer = sampleLayers(centerPath, samples);
+    const perSampleLayer = sampleLayers(centerPath, samples, nodeArcLengthFractions);
 
     // P017 — always chunk, even for flat (no layered nodes) tracks. The
     // legacy single-loop BoundsGenerator path mangles self-crossing closed
@@ -306,7 +325,7 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         const tangentNext = samples[Math.min(samples.length - 1, i + 1)];
         const polygon = buildSeamPolygon(samplePoint, tangentPrev, tangentNext, halfWidth, seamDepth);
 
-        const seamNodeIdx = sampleToNodeIndex(samples[i].sFrac, centerPath.length);
+        const seamNodeIdx = sampleToNodeIndex(samples[i].sFrac, centerPath.length, nodeArcLengthFractions);
         const seamNodeId = centerPath[seamNodeIdx]?.id ?? '';
         const override = overrideByNode.get(seamNodeId);
 

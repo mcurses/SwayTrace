@@ -1286,6 +1286,7 @@ export class EditorManager {
             defaultWidth: state.defaultWidth,
             widthProfile: widthSeries,
             seamOverrides: state.seamOverrides,
+            nodeArcLengthFractions: this.editorPath.getNodeArcLengthFractions(),
         });
         this.lastChunkedRegions = extraRegions;
         // Sort low-layer first so higher layers render on top — same as runtime.
