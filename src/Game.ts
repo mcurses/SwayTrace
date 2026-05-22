@@ -821,8 +821,19 @@ class Game {
      * Called on init and after each layered-track switch.
      */
     private rerenderTrack(): void {
-        this.track.draw(this.trackCtx);
         this.renderLayerCanvases();
+        // Composite per-layer canvases into the full trackCanvas at alpha
+        // 1.0. The trails wash (Game.ts:552 overlayImage) periodically
+        // repaints this onto the trails layer — if we used the unclipped
+        // track.draw output instead, the lower-layer walls clipped out in
+        // drawLayer would reappear at the bridge crossing on every wash.
+        this.trackCtx.clearRect(0, 0, this.trackCanvas.width, this.trackCanvas.height);
+        if (this.trackLayerCanvases) {
+            for (const layer of this.track.getUsedRenderLayers()) {
+                const c = this.trackLayerCanvases.get(layer);
+                if (c) this.trackCtx.drawImage(c, 0, 0);
+            }
+        }
         this.worldRenderer?.setLayerCanvases(this.trackLayerCanvases);
     }
 
