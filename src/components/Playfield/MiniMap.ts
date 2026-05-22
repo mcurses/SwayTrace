@@ -34,8 +34,12 @@ export default class MiniMap {
 
         // P011 / E10: chunked tracks suppress the legacy primary bounds.
         // Mirror that here — fill each chunked ribbon, stroke the open
-        // outer/inner polylines so cap edges stay invisible (same topology
-        // as the runtime track render).
+        // outer/inner polylines so cap edges stay invisible.
+        //
+        // NOTE: this paints into the OFFSCREEN minimap canvas that's sized
+        // exactly to the scaled mapSize. WorldRenderer composites it onto
+        // the main canvas at `position` later. Do NOT add `position` here
+        // (that's what the legacy `drawPolylineShape` does too — scale-only).
         if (this.track.isPrimarySuppressed()) {
             const ribbons = this.track.getExtraBoundariesForRender();
             const strokes = this.track.getExtraStrokesForRender();
@@ -44,9 +48,9 @@ export default class MiniMap {
                 for (const ring of ringSet) {
                     if (ring.length < 3) continue;
                     ctx.beginPath();
-                    ctx.moveTo(ring[0][0] * this.scale + this.position.x, ring[0][1] * this.scale + this.position.y);
+                    ctx.moveTo(ring[0][0] * this.scale, ring[0][1] * this.scale);
                     for (let j = 1; j < ring.length; j++) {
-                        ctx.lineTo(ring[j][0] * this.scale + this.position.x, ring[j][1] * this.scale + this.position.y);
+                        ctx.lineTo(ring[j][0] * this.scale, ring[j][1] * this.scale);
                     }
                     ctx.closePath();
                     ctx.fill();
@@ -56,9 +60,9 @@ export default class MiniMap {
                     for (const line of lines) {
                         if (line.length < 2) continue;
                         ctx.beginPath();
-                        ctx.moveTo(line[0][0] * this.scale + this.position.x, line[0][1] * this.scale + this.position.y);
+                        ctx.moveTo(line[0][0] * this.scale, line[0][1] * this.scale);
                         for (let j = 1; j < line.length; j++) {
-                            ctx.lineTo(line[j][0] * this.scale + this.position.x, line[j][1] * this.scale + this.position.y);
+                            ctx.lineTo(line[j][0] * this.scale, line[j][1] * this.scale);
                         }
                         ctx.stroke();
                     }

@@ -14,3 +14,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P012 | Chunked-track: invisible cap walls removed from collision + bidirectional layer transitions (reverse direction now works) | Done | ed4d3a2 |
 | P013 | Chunked-track collision: inner wall normal was inverted (in-place `.reverse()` mutated the returned polyline) — outer wall pushed inward correctly, inner wall pushed *outward* | Done | 90eb723 |
 | P014 | Minimap rendering for chunked tracks: read `track.extraBoundariesForRender` + strokes when `suppressPrimary` is set, repaint after `applyExtraRegions` runs (the legacy single-loop was painted with broken bounds) | Done | 9591b88 |
+| P015 | Minimap chunked render wrote at `world × scale + position` into the OFFSCREEN canvas — position is for the later `drawImage` composite, not the offscreen draw. Coords landed off-canvas, leaving the minimap empty. Test now asserts offscreen coords are bounded. | Done | _pending_ |
