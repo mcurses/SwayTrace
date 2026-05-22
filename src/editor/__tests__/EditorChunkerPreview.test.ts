@@ -52,7 +52,7 @@ describe('editor preview ↔ chunker integration', () => {
         }
     });
 
-    it('emits chunked=false (legacy preview path) when every node is layer 0', () => {
+    it('P017: chunks even an all-layer-0 centerline (no fallback to broken legacy bounds)', () => {
         const state = new EditorState();
         state.centerPath = [
             node('a', 0, 0, 0),
@@ -75,7 +75,9 @@ describe('editor preview ↔ chunker integration', () => {
             seamOverrides: state.seamOverrides,
         });
 
-        expect(result.chunked).toBe(false);
-        expect(result.extraRegions).toEqual([]);
+        expect(result.chunked).toBe(true);
+        expect(result.extraRegions.length).toBe(1);
+        expect(result.extraRegions[0].layer).toBe(0);
+        expect(result.extraRegions[0].strokes?.length).toBe(2);
     });
 });

@@ -23,13 +23,18 @@ const samples = centerPath.map((n, i) => ({
 const widthProfile = samples.map(() => 1);
 
 describe('chunkByLayer', () => {
-    it('emits no regions and chunked=false when all nodes are layer 0', () => {
+    it('P017: emits a single layer-0 region for an all-layer-0 closed centerline', () => {
         const flat = centerPath.map(n => ({ ...n, layer: 0 }));
         const { extraRegions, chunked, autoTransitions } = chunkByLayer({
             centerPath: flat, samples, defaultWidth: 100, widthProfile,
         });
-        expect(extraRegions).toEqual([]);
-        expect(chunked).toBe(false);
+        // Always chunk (P017) — even flat tracks, so self-crossing closed
+        // loops don't fall back to the broken legacy single-loop bounds.
+        expect(chunked).toBe(true);
+        expect(extraRegions.length).toBe(1);
+        expect(extraRegions[0].layer).toBe(0);
+        expect(extraRegions[0].strokes?.length).toBe(2);
+        // No layer changes → no transitions.
         expect(autoTransitions).toEqual([]);
     });
 

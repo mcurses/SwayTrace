@@ -86,6 +86,46 @@ function generateOpenRibbon(
 }
 
 /**
+ * Closed-loop variant of generateOpenRibbon — for the single-full-loop
+ * case where the run covers the entire (closed) centerline. Tangents at
+ * EVERY index use wrap-around neighbours so the offset is continuous
+ * across the seam. The returned `outer` and `inner` polylines have the
+ * first point appended at the end so consumers that walk forward
+ * `wall[i] → wall[i+1]` naturally cover the closing edge too (P017).
+ */
+function generateClosedRibbon(
+    points: { x: number; y: number }[],
+    halfWidth: number,
+    perPointScale: number[],
+): { closed: number[][]; outer: number[][]; inner: number[][] } {
+    const n = points.length;
+    const outer: number[][] = [];
+    const inner: number[][] = [];
+    for (let i = 0; i < n; i++) {
+        const p = points[i];
+        const w = halfWidth * (perPointScale[i] ?? 1);
+        const prev = points[(i - 1 + n) % n];
+        const next = points[(i + 1) % n];
+        let tx = next.x - prev.x;
+        let ty = next.y - prev.y;
+        const tLen = Math.hypot(tx, ty);
+        if (tLen > 0) {
+            tx /= tLen;
+            ty /= tLen;
+        }
+        outer.push([p.x + -ty * w, p.y + tx * w]);
+        inner.push([p.x + ty * w, p.y + -tx * w]);
+    }
+    // Append the first point of each to close the polyline — collision
+    // walks `wall[i] → wall[i+1]` for i in [0, len-1), so this gives us
+    // the wrap edge for free.
+    const outerClosed = [...outer, outer[0]];
+    const innerClosed = [...inner, inner[0]];
+    const innerReversed = inner.slice().reverse();
+    return { closed: [...outer, ...innerReversed], outer: outerClosed, inner: innerClosed };
+}
+
+/**
  * Generate checkpoints by walking the centerline samples and emitting a
  * perpendicular segment of length 2*halfWidth at every `stride`-th sample.
  * Used for chunked tracks where the legacy outer/inner-ring DTW algorithm
@@ -198,14 +238,11 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
     const halfWidth = defaultWidth / 2;
     const perSampleLayer = sampleLayers(centerPath, samples);
 
-    // If no node carries a non-zero layer, the legacy single-loop bounds
-    // generation still works (and we don't want to disturb existing
-    // tracks). Bail early.
-    const hasLayered = perSampleLayer.some(L => L !== 0);
-    if (!hasLayered) {
-        return { extraRegions: [], chunked: false, autoTransitions: [] };
-    }
-
+    // P017 — always chunk, even for flat (no layered nodes) tracks. The
+    // legacy single-loop BoundsGenerator path mangles self-crossing closed
+    // loops via sanitizeRing (same root cause as P008). Emitting one
+    // layer-0 ribbon through the chunker pipeline gives us the open-
+    // polyline collision walls which handle self-crossings correctly.
     const runs = buildRuns(perSampleLayer);
 
     // Extend each chunk by `overlap` samples at each end so adjacent
@@ -214,17 +251,23 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
     // chunk's region — when the renderer paints higher layers on top of
     // lower ones, the bridge ribbons cover the layer-0 caps and the
     // visible result is one continuous track surface.
+    //
+    // SKIP overlap for a single full-loop run (flat track): that case
+    // wants a closed ribbon, not duplicated wrap samples.
     const N = perSampleLayer.length;
-    const overlap = 2;
-    const wrapIdx = (i: number) => ((i % N) + N) % N;
-    for (const run of runs) {
-        const first = run.indices[0];
-        const last = run.indices[run.indices.length - 1];
-        const before: number[] = [];
-        for (let k = overlap; k >= 1; k--) before.push(wrapIdx(first - k));
-        const after: number[] = [];
-        for (let k = 1; k <= overlap; k++) after.push(wrapIdx(last + k));
-        run.indices = [...before, ...run.indices, ...after];
+    const isSingleFullLoop = runs.length === 1 && runs[0].indices.length === N;
+    if (!isSingleFullLoop) {
+        const overlap = 2;
+        const wrapIdx = (i: number) => ((i % N) + N) % N;
+        for (const run of runs) {
+            const first = run.indices[0];
+            const last = run.indices[run.indices.length - 1];
+            const before: number[] = [];
+            for (let k = overlap; k >= 1; k--) before.push(wrapIdx(first - k));
+            const after: number[] = [];
+            for (let k = 1; k <= overlap; k++) after.push(wrapIdx(last + k));
+            run.indices = [...before, ...run.indices, ...after];
+        }
     }
 
     const extraRegions: TrackRegion[] = [];
@@ -237,7 +280,9 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         }
         const slice = run.indices.map(i => samples[i]);
         const widthSlice = run.indices.map(i => widthProfile[i] ?? 1);
-        const ribbon = generateOpenRibbon(slice, halfWidth, widthSlice);
+        const ribbon = isSingleFullLoop
+            ? generateClosedRibbon(slice, halfWidth, widthSlice)
+            : generateOpenRibbon(slice, halfWidth, widthSlice);
         extraRegions.push({
             id: `auto_region_L${run.layer}_${idx}`,
             layer: run.layer,
