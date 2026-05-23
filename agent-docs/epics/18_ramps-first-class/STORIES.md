@@ -1,61 +1,149 @@
 # E18 — Ramps as first-class racing surface
 
-User ask (2026-05-24, translated): "Ramps need to become first-class
-citizens — they're part of the basic racing experience. Right now
-there's just a sudden drop in height and nothing else. What I want is
-that when you drive up a ramp, you slowly get bigger and so on. The
-rendering doesn't have to be fancy — in my head it was something like
-a rectangle being warped on screen, or like CSS's 2D Perspective.
-Probably you won't do this with CSS, but just a rectangle where you
-can move the four corner points individually. That probably lets you
-fake a lot of perspective without much compute."
+User ask (2026-05-24): ramps need to feel like ramps. Today the car
+instantly snaps from one layer's render scale to the next when it
+crosses the seam — there's no visual sense of "climbing". The user
+wants smooth scaling and an editable ramp length. The "portal" seam
+kind is being retired — every layer transition is now a ramp.
 
-## What "first class" means here
+## Locked decisions (2026-05-24)
 
-- **Car scales smoothly** while climbing a ramp (instead of the
-  current step jump that happens at the layer transition).
-- **The ramp surface itself** reads as a sloped quad — not a flat
-  road segment at a different parallax. Cheap fake-3D via
-  four-corner-pinned quad warp, not real 3D.
-- **Hooks into the existing seam / layer-transition system**, doesn't
-  invent a parallel mechanism.
+- **MVP scope** = 18.1 + 18.2 only. Quad-warp ramp surface (was 18.3)
+  is deferred to a follow-up epic.
+- **What scales** = only the car sprite. World / camera stay flat.
+- **Down-ramps** = symmetric. The same lerp domain that grows the car
+  going up shrinks it going down (`lerp(fromLayer, toLayer, t)` works
+  in both directions because `apply()` swaps the layers when the car
+  backtracks).
+- **Portals are gone**. Existing data with `kind: 'portal'` is treated
+  as a ramp at runtime; the field stays on the type for one release as
+  a vestigial no-op then gets removed in a cleanup patch.
+- **Default ramp length** = current behaviour (≈ 0.5 of the segment
+  arc on each side of the seam). Editing it is the new affordance.
 
-## Draft stories (refine in `/epic-start`)
+## How layer transitions work today
 
-- 18.1 — Smooth car scale across ramp traversal: instead of switching
-  the per-layer perspective `factor` in one frame at the layer-change
-  seam, interpolate the car's render scale across the ramp's
-  arc-length window (see 18.2).
-- 18.2 — **Editable ramp length** (user-requested 2026-05-24): every
-  ramp seam grows a `rampLengthFraction: number` field on its
-  `SeamOverride`, representing the fraction of the segment-arc that
-  the ramp visually occupies on each side of the seam (default 0.5).
-  Editable inline in the React Node Panel when the selected node has
-  a ramp seam — slider `[0, 1]`. The interpolation in 18.1 reads this
-  value to know "how long is the ramp", so a long ramp = gradual
-  scale climb, short ramp = punchy scale jump.
-- 18.3 — Ramp surface as a 4-corner quad warp: render the ramp chunk
-  with `ctx.transform` driven by four user-pickable corner points so
-  the apparent perspective tilts up. Editor: drag the four corners in
-  the V tool when a ramp seam is selected.
-- 18.4 — Persistence: `rampLengthFraction` + corner offsets live on
-  the seam override (`SeamOverride.cornerWarp`, …) so they save/load
-  with the bundle.
-- 18.5 — Defaults: a freshly-created ramp gets sensible default
-  values so it looks like a ramp without any editor fiddling.
+- A `LayerTransition` is a polygon (world units, computed by the
+  chunker at track-build time) sitting between two adjacent
+  same-arc segments on different layers. Lives in `src/race/
+  LayerTransitionController.ts`.
+- Each frame, `LayerTransitionController.apply(car)` checks whether
+  the car is inside any transition polygon. If yes and the car's
+  previous `layer` matches `fromLayer`, it sets `car.layer = toLayer`
+  in one frame — an instant integer swap.
+- `WorldRenderer` reads `car.layer` (integer) and computes the car's
+  render scale via the perspective formula `factor = H / (H − L)`
+  with `H = 20` (line 537). That's why crossing a seam looks like a
+  hard scale jump: the integer changed in one frame.
+- Per-layer track canvases are also drawn at integer-layer factors,
+  so the road's apparent size only changes when *the car* changes
+  layer (not when the car traverses the ramp arc).
 
-## Out of scope
+## Story 18.1 — Smooth per-frame car render scale across the ramp arc
 
-- Real 3D height-mapped geometry (we're 2.5D, not 3D).
-- Physics changes — cars stay on the 2D plane, only the *visual*
-  scale/perspective changes.
-- Per-frame dynamic camera tilt — the warp is static per ramp.
+The smallest possible change that fixes "instant snap" → "gradual
+climb." Add a fractional `renderLayer: number` on `Car` that lerps
+from `fromLayer` to `toLayer` while the car is inside a ramp
+transition polygon, driven by the car's progress along the polygon's
+ramp axis. `car.layer` (integer) stays authoritative for collision
+and state; only `renderLayer` feeds the perspective scale.
+
+- [ ] `Car` grows a `renderLayer: number` field initialised to
+  `layer` so cars not on ramps still scale exactly as today.
+- [ ] `LayerTransitionController` exposes a new method
+  `getProgress(x, y, transition)` that returns `t ∈ [0, 1]` —
+  the car's position along the transition polygon's long axis (the
+  ramp axis, perpendicular to the seam). Computed by projecting
+  `(x − polyCentroid)` onto the polygon's principal axis.
+- [ ] Each frame, after `apply()`, walk the *current* transition
+  the car is inside (if any) and set
+  `car.renderLayer = lerp(fromLayer, toLayer, t)` where the lerp
+  direction matches the car's current `layer` (so backtracking still
+  looks correct).
+- [ ] When NOT inside any transition, `car.renderLayer` is snapped
+  to `car.layer` so the value stays well-defined.
+- [ ] `WorldRenderer.draw` line 536 reads `car.renderLayer ??
+  car.layer` for the factor computation. Other readers of
+  `car.layer` (LapCounter, collision) are unchanged.
+- [ ] Visual probe: replay-trace fixture drives a car across a ramp
+  from layer 0 to layer 1; sample `car.renderLayer` at 5 frames
+  during traversal and assert it monotonically grows from 0→1
+  instead of stepping 0→0→…→1.
+
+## Story 18.2 — Editable ramp length (rampLengthFraction)
+
+Length = how far before/after the seam the ramp polygon extends.
+Longer polygon = the 18.1 lerp has more space to play out = gradual
+climb. Shorter = punchy. Default value matches today's behaviour
+(`0.5`), so existing tracks look identical unless the user touches
+the slider.
+
+- [ ] `SeamOverride` grows `rampLengthFraction?: number` (range
+  `[0, 1]`, default `0.5`).
+- [ ] `chunkByLayer` (the place that builds ramp polygons today)
+  reads the per-seam fraction and elongates / shortens the polygon
+  accordingly. Today the polygon length is a fixed `seamDepth`
+  constant (`src/editor/LayerChunker.ts:217-220`); replace with
+  `seamDepth = fraction * adjacentArcLength`.
+- [ ] React `NodePanel` renders a `Slider` labeled "Ramp length"
+  `[0, 1]` step `0.05` whenever the selected node is a layer-change
+  seam. Always shown (no kind gating — every seam is a ramp now).
+- [ ] Slider drag commits one history entry per pause: `onChange`
+  updates EditorState live, `onChangeEnd` calls `commitHistory`.
+  Avoids one undo entry per pixel of drag.
+- [ ] Bundle save / load round-trips the field; old bundles without
+  it fall back to `0.5`.
+
+## Story 18.3 — Portal retirement + persistence
+
+The user said "nuke the portal concept for now — everything is a
+ramp." This story handles the cleanup so 18.1 + 18.2 don't need to
+branch on kind.
+
+- [ ] Runtime: `LayerTransitionController` treats every transition
+  as a ramp. The integer `car.layer` swap still happens at polygon
+  entry (so collision/state stay correct), and the smooth
+  `renderLayer` lerp from 18.1 runs for *every* seam, not just
+  ones with `kind === 'ramp'`.
+- [ ] React `NodePanel` removes the "Kind: portal/ramp"
+  `SegmentedControl` and just shows the ramp length slider +
+  launch ZVel.
+- [ ] `SeamOverride.kind` stays in the type as a deprecated /
+  ignored field for one release (so old bundles don't lose data).
+  Flagged for removal in a follow-up cleanup patch.
+- [ ] `TrackBundle` save preserves `rampLengthFraction` per seam.
+- [ ] Bundle load: missing field → default `0.5`. Existing bundles
+  with `kind: 'portal'` load fine — the field is just unused.
+
+## Deferred (post-MVP follow-up epic)
+
+- **Quad-warp ramp surface**: visibly tilting the asphalt via a
+  four-corner-pinned warp + tessellated trapezoid render. Was
+  story 18.3 in the original draft; deferred per user pick after
+  18.1 + 18.2 ship and we can feel whether the smooth scale alone
+  is enough payoff.
+
+## Out of scope (this epic)
+
+- Real 3D height-mapped geometry — we're 2.5D.
+- Physics changes — cars stay on the 2D collision plane; only the
+  *visual* scale changes.
+- Camera tilt or zoom changes — only the car sprite scales (per
+  user pick "2a"). World stays flat.
+- Quad-warp ramp surface (see Deferred above).
+- Removing the `SeamOverride.kind` field — kept one release as
+  vestigial, cleanup patch handles deletion.
 
 ## Findings reference
 
-- `src/editor/EditorState.ts` — `SeamOverride` is where the warp data
-  hangs off.
-- `src/render/WorldRenderer.ts` — per-layer `factor` interpolation
-  happens here today; 18.1 hooks into the same path.
-- `src/components/Playfield/Track.ts` — `drawLayer` is where the
-  ramp surface is painted; 18.2 adds the quad-warp transform here.
+- `src/race/LayerTransitionController.ts` — owns ramp polygons and
+  the integer-snap currently in production. 18.1 hooks in here.
+- `src/render/WorldRenderer.ts:534-549` — car scale render. 18.1
+  swaps `car.layer` → `car.renderLayer` at line 536.
+- `src/editor/LayerChunker.ts` — `buildSeamPolygon` + the chunker
+  call site set polygon length; 18.2 multiplies in the fraction.
+- `src/editor/EditorState.ts:107-111` — `SeamOverride` shape; 18.2
+  / 18.3 add fields here.
+- `src/editor/react/Inspector.tsx` `NodePanel` — slider lives here.
+- `src/components/Playfield/Track.ts:469+` `drawLayer` — quad-warp
+  tessellation injected here for ramp chunks.

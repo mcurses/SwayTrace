@@ -1,64 +1,135 @@
 # E19 — Simple, low-fi but physically-plausible shadows
 
-User ask (2026-05-24, translated): "Realistic shadows would be cool —
-the whole visual style of the game is somehow realistic but built
-from super simple things. The simplest way to make a shadow that
-belongs in this world. A simple shadow system where the light source
-can theoretically move. Also for the car. High prio is that it
-needs very little performance and looks low-fidelity but somehow
-physically accurate. I don't have a clear idea of the technical
-implications."
+User ask (2026-05-24): the game's visual style is "realistic but
+built from super simple things." Shadows would land in that style —
+a single global light direction the user can rotate, all casters
+projecting consistent shadows. High priority on perf (target: under
+2 ms/frame of shadow work) and on the "low-fi but physically
+accurate" feel. Cars, mountains, decorations all cast.
 
-## Recommended technical sketch (refine in `/epic-start`)
+## What exists today
 
-A single global directional light vector `L = (lx, ly, lz)` that the
-user can rotate. Shadows are simple offset+blur copies of the silhouette
-of each shadow-caster, projected onto the road plane.
+- `Car.render()` already draws a primitive shadow **only when
+  `z > 0`** (jumping) — a black ellipse directly under the car,
+  alpha fading with z. Lives at `src/components/Car/Car.ts:263-274`.
+- No shadows for mountains (E15) or decorations (E10).
+- No global lighting concept — shadows today are local to the car
+  and not tied to a light direction.
 
-- **Cars**: project the car sprite as a darkened, slightly stretched
-  copy offset by `L.xy * height` and softened with a small blur. Cheap
-  to render per frame.
-- **Mountains**: render their stack of rings a second time, each
-  ring offset by `L.xy * (peakLayer - ringLayer) * heightScale`, with
-  multiplicative darkening into the road / lower layers. Long
-  per-ring shadows ⇒ "mountain casts shadow" without raycasting.
-- **Decorations** (E10): same offset+darken, single pass.
+The existing car shadow becomes a special case of the new system
+(light direction lerps the shadow offset; `z > 0` lifts the shadow
+back to the ground plane).
 
-The "physically accurate" feel comes from consistent direction across
-all casters — the user moves one slider (light angle) and *everything*
-shifts together.
+## The technical model
 
-## Draft stories (refine in `/epic-start`)
+One global light vector `L = (lx, ly, lz)`:
+- `lx, ly` — XY direction the light is shining (a 2D unit vector).
+- `lz` — light elevation (0 = horizon, 1 = directly overhead). Maps
+  to shadow length: long shadows at low elevation, short at noon.
 
-- 19.1 — Global light vector in EditorState + settings UI (angle +
-  elevation sliders). Persisted in TrackBundle so per-track lighting
-  is possible.
-- 19.2 — Car shadow: offset+blur silhouette under the player's
-  sprite. Per-frame, cheap. Read light vector from current track.
-- 19.3 — Mountain shadows: project each terrain ring with a layer-
-  dependent offset; multiplicative darken so they fall onto the road
-  visibly without dimming the world.
-- 19.4 — Decoration shadows: same primitive applied to placed sprites.
-- 19.5 — Performance gate: total shadow render time stays under 2 ms
-  per frame on the dev box; measured via the existing perfFrame
-  liveDebug telemetry.
+For any caster at height `h` above the ground plane, its shadow on
+the ground is offset from its base by `(lx * h / lz, ly * h / lz)`
+in world units, with shape = silhouette of the caster, fill =
+multiplicative darken so it composes with whatever is underneath.
+
+Heights:
+- **Car**: ~6 world units when on the ground, plus `z` for jumps.
+- **Mountain ring at layer L**: `h = L * heightPerLayer`, with
+  `heightPerLayer ≈ 4 world units` (tunable constant).
+- **Decoration**: heuristic — derive from sprite height in world
+  units, or store `decoration.heightHint?: number`.
+
+Rendering primitive: each shadow is the caster's silhouette
+re-drawn at the offset position with `globalCompositeOperation =
+'multiply'` against a near-black colour at low alpha. Multiply
+darkens whatever's underneath without forcing solid black, so
+shadows on a dark road read as a slightly darker road, not a hard
+edge.
+
+## Story 19.1 — Global light vector on EditorState + UI
+
+- [ ] `TrackBundle` grows `light?: { angle: number; elevation:
+  number }` (angle in degrees `[0, 360)`, elevation `[0.1, 1]` —
+  0.1 floor prevents infinite-length shadows). EditorState
+  mirrors.
+- [ ] Default: `{ angle: 135, elevation: 0.6 }` — slightly behind-
+  and-right "afternoon sun" feel.
+- [ ] React inspector: new "Lighting" panel inside the existing
+  Track Settings collapsible. Two sliders + a small XY arrow
+  preview showing the light direction.
+- [ ] Bundle save / load round-trips; old bundles get the default.
+
+## Story 19.2 — Car shadow (replaces today's jump-only ellipse)
+
+- [ ] `Car.render` always draws a shadow at the ground position
+  (z = 0), offset by the light vector × car height.
+- [ ] When `car.z > 0` (jumping), shadow stays at ground but the
+  silhouette scales/blurs to reflect distance from ground (your
+  existing alpha-fade-with-z heuristic, generalised).
+- [ ] Shadow shape = car's rectangle silhouette rotated by
+  `car.angle`. Fill = `rgba(0, 0, 0, 0.45)` with
+  `globalCompositeOperation = 'multiply'`.
+- [ ] Optional soft edge: 1-pixel `filter: blur(2px)` on the
+  shadow context, behind a feature flag so the perf cost is
+  measurable.
+- [ ] Reads the light vector from `Game.currentLight` (populated
+  from the current bundle).
+
+## Story 19.3 — Mountain shadows
+
+- [ ] In `WorldRenderer.compositeTrack`'s per-layer mountain pass,
+  emit a *shadow pre-pass* before the ring itself: same ring
+  shape, offset by `(lx, ly) * heightPerLayer * ringLayer / lz`,
+  filled with multiply-darken.
+- [ ] Shadow only from the visible-to-camera side: skip the pre-
+  pass when `ringLayer === 0` (no height = no shadow).
+- [ ] Shadows project onto LOWER layers (road, lower terrain) so
+  they composite via the per-layer canvas pipeline. Implementation:
+  draw the shadow ellipse on the *base layer's* canvas, not on the
+  ring's own layer.
+- [ ] Caps total mountain-shadow count to avoid pathological
+  performance on tracks with 100+ mountains: only mountains
+  within the camera-visible rect (with some padding) draw shadows.
+
+## Story 19.4 — Decoration shadows
+
+- [ ] `Decoration` grows `heightHint?: number` (world units;
+  default = sprite height in world units when not set).
+- [ ] `DecorationRenderer` emits a shadow pre-pass per visible
+  decoration with the same offset+multiply primitive.
+- [ ] If `heightHint = 0`, skip (flat-ground decorations like road
+  paint don't cast).
+
+## Story 19.5 — Performance gate
+
+- [ ] Total shadow render time per frame measured via the
+  existing `perfFrame` liveDebug event (new `shadowMs` key).
+- [ ] Auto-skip distant mountain shadows when frame budget is
+  exceeded (>2 ms shadowMs sustained over 60 frames).
+- [ ] Replay-trace probe captures `shadowMs` over a 300-frame run
+  on a fixture track and asserts the 95th percentile < 2 ms.
 
 ## Out of scope
 
-- Real-time soft shadows / shadow mapping (overkill for 2.5D + the
-  low-fi goal).
-- Self-shadowing (a mountain casting a shadow on itself — too costly
-  for the visual gain).
-- Dynamic per-frame light animation (day/night cycle) — light
-  direction is settable but static during a session.
+- Real-time shadow mapping / raycasting (overkill).
+- Self-shadowing (a mountain casting on itself).
+- Soft shadows beyond the optional 2 px blur (no penumbra
+  approximation, no PCF).
+- Dynamic day/night cycle (light vector is set per track, static
+  during a session).
+- Shadows from chunked road segments / bridges onto each other.
+  Bridges already imply elevation but rendering bridge-shadow-on-
+  road is a big enough sub-problem to defer.
 
 ## Findings reference
 
-- `src/render/WorldRenderer.ts` — shadow passes hook in alongside the
-  existing layer composite.
-- `src/components/Player/Player.ts` — car sprite render is where the
-  car shadow attaches.
-- `src/editor/EditorState.ts` — light vector lives next to
-  `deepBackground` as another track-scoped scene parameter.
-- `src/components/Playfield/Track.ts` — terrain ring render (currently
-  in WorldRenderer per E15) needs the shadow pre-pass.
+- `src/components/Car/Car.ts:263-274` — existing primitive
+  shadow; 19.2 generalises it.
+- `src/render/WorldRenderer.ts` `compositeTrack` — per-layer
+  pipeline where 19.3 hooks the mountain-shadow pre-pass.
+- `src/components/Decoration/DecorationRenderer.ts` — where 19.4
+  attaches.
+- `src/editor/EditorState.ts` — `light` field lives next to
+  `deepBackground` as another scene parameter.
+- `src/debug/LiveDebugStream.ts` — perfFrame event for the budget
+  test in 19.5.

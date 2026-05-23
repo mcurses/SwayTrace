@@ -1,72 +1,152 @@
 # E20 — Parallax background as editable per-track layers
 
-User ask (2026-05-24, translated): "The old parallax background system
-needs to be integrated into the editor. I imagine it like an image-
-layer editor — I can insert whole layers, tiles, layer tiles, you
-know what I mean? I can say 'Layer -10 has content, either solid
-color (color picker) or pattern (file picker)', and then it tiles
-with parallax like the current legacy background."
+User ask (2026-05-24): "The old parallax background system needs to
+be integrated into the editor. I want an image-layer editor — insert
+whole layers, tiles, layer tiles. 'Layer −10 has content: either
+solid color (color picker) or pattern (file picker)', tiled with
+parallax like the current legacy background."
 
-## Current state
+## What exists today
 
-Backgrounds today are hard-coded named presets (`'starField'`,
-`'jungle'`) in `src/components/Playfield/BackgroundData.ts`. Each is a
-fixed stack of three layers — image, parallax-z, scale — with no way
-to author them from the editor. The legacy `deepBackground` field on
-EditorState supports exactly ONE per-track sprite at one layer, not a
-full stack.
+- `src/components/Playfield/BackgroundData.ts` hard-codes two named
+  presets: `starField` and `jungle`. Each is a stack of 3 layers.
+- A `ParallaxLayer` is `{ img, z (∈ [0, 1] parallax factor), offset,
+  cropSize, scale }`. `z = 0` = locked to camera, `z = 1` = full
+  world motion. Rendered as tiled `drawImage` calls inside
+  `Background.drawParallaxLayer` (`src/components/Playfield/
+  Background.ts:100-130`).
+- The active background is selected per track via `bundle.background`
+  (a string referencing a preset name). Track authors can't author
+  custom backgrounds — they pick one of the two presets.
+- A *separate* `deepBackground` field on EditorState
+  (`src/editor/EditorState.ts`) handles per-track single-sprite deep
+  parallax. Only one entry, only sprite-based, parallax via `depth`
+  field (`0` locked, `1` normal). Wired through to the runtime but
+  not unified with the `Background` system.
 
-## The concept
+Two systems for "background visuals", one editor-authored and weak,
+one preset-only and rich. E20 collapses them into one editable list.
 
-A track owns a list of background layers. Each entry has:
+## The concept (shape of the data)
 
-- `layer` (number, negative) — where in the depth stack it sits;
-  drives the parallax factor via the existing perspective formula in
-  `WorldRenderer` (matches how mountains / road layers work).
-- `kind: 'solid' | 'pattern'`
-- `color?: string` (when solid)
-- `sprite?: string` + `tileSize?: number` (when pattern, tiled)
-- Optional `parallaxScale: number` if we need a per-layer scale
-  multiplier on top of the perspective formula.
+```ts
+type BackgroundLayer = {
+    id: string;
+    layer: number;           // negative, drives perspective parallax
+    // Discriminated union by `kind`:
+    kind: 'solid' | 'pattern';
+    color?: string;          // when kind = 'solid', any valid CSS color
+    sprite?: string;         // when kind = 'pattern', sprite URL
+    tileScale?: number;      // when kind = 'pattern', tile size multiplier (default 1)
+    visible: boolean;        // toggle without removing
+};
+```
 
-Rendered by `WorldRenderer` in the same per-layer composite pass that
-already handles road / mountain layers — they just become more layer
-entries to walk.
+- `layer` (negative integer) feeds the existing perspective formula
+  `factor = H / (H − L)` from `WorldRenderer`. `layer = −10` →
+  factor ≈ `20/30 = 0.67` ⇒ background moves at 67 % of world speed,
+  matching how the road / mountains already do depth. One mental
+  model across the whole game instead of "parallax z" + "layer
+  factor" living separately.
+- `'solid'` paints a full-viewport colour rect at the layer's
+  factor (which means it just becomes a flat colour wash — no
+  motion since pure colour has no detail to parallax against;
+  intentional, used as gradient stops / sky backdrops).
+- `'pattern'` paints the sprite tiled across the visible area at
+  the layer's factor — direct port of today's `drawParallaxLayer`
+  but driven by editor data.
 
-## Draft stories (refine in `/epic-start`)
+## Story 20.1 — Data model + bundle round-trip
 
-- 20.1 — `BackgroundLayer` data model on EditorState + TrackBundle;
-  legacy `deepBackground` migrates into the new list (one entry with
-  the existing sprite + layer + depth).
-- 20.2 — Renderer integration: WorldRenderer reads
-  `bundle.backgroundLayers` and paints each entry on its declared
-  layer with the perspective parallax factor. Solid fills paint full-
-  viewport; patterns tile via `ctx.createPattern`.
-- 20.3 — Editor UI: new "Background layers" panel in the React
-  Inspector (Track Settings group, collapsible). List view of the
-  layers, with add / remove / reorder controls and an inline per-
-  entry editor (layer number, kind toggle, color picker for solid,
-  sprite/tile inputs for pattern).
-- 20.4 — Migration: existing tracks load cleanly. The legacy
-  `BACKGROUND_IMAGE_SOURCES` named presets stay as starter templates
-  the user can "load preset → starField" then edit.
-- 20.5 — Save/load round-trip preserves the layer list exactly.
+- [ ] `EditorState.backgroundLayers: BackgroundLayer[]` with
+  `addBackgroundLayer / removeBackgroundLayer / updateBackgroundLayer
+  / reorderBackgroundLayer` helpers.
+- [ ] `TrackBundle.backgroundLayers?: BackgroundLayer[]` (optional
+  for legacy compat). Round-trips through `toBundle` / `fromBundle`.
+- [ ] Migration: when loading a bundle with `bundle.background` set
+  but `bundle.backgroundLayers` absent, lazy-fill `backgroundLayers`
+  from the named preset (`'starField'` / `'jungle'`) so old tracks
+  still look right.
+- [ ] Migration: existing `deepBackground` becomes an entry in
+  `backgroundLayers` at load time; the field stays on bundle for
+  one release as deprecated, then gets removed in a follow-up.
+
+## Story 20.2 — Renderer integration
+
+- [ ] `WorldRenderer` reads `track.backgroundLayers` (forwarded via
+  Game) and, in the per-layer composite pass, treats each
+  `BackgroundLayer` as another layer to paint at its declared
+  `layer`. Negative-layer factors are < 1, so backgrounds
+  naturally sit "behind".
+- [ ] `'solid'` rendering: at the per-layer transform,
+  `fillRect(visible-world-rect, color)` — that's it.
+- [ ] `'pattern'` rendering: reuse the tiled `drawImage` loop from
+  the legacy `Background.drawParallaxLayer`, but at the per-layer
+  factor instead of the legacy `z`. Sprite resolution flows
+  through the existing sprite cache.
+- [ ] Hidden layers (`visible: false`) skip the paint.
+
+## Story 20.3 — Editor: Background Layers panel
+
+- [ ] New collapsible "Background layers" group inside the React
+  Inspector's Track Settings section.
+- [ ] List view: each entry shows layer number, a small swatch /
+  thumbnail, kind toggle (solid/pattern), visibility eye, and a
+  drag-handle for reorder. Mantine `DragDropContext` from
+  `mantine-datatable` already in deps.
+- [ ] Per-entry inline editor:
+  - Layer: `NumberInput` `[-100, 0]`.
+  - Kind: `SegmentedControl` `['solid', 'pattern']`.
+  - Solid: Mantine `ColorInput`.
+  - Pattern: sprite picker (text input + dropdown of cached
+    sprite URLs from the existing sprite palette).
+  - Tile scale: `Slider` `[0.25, 4]` step `0.25` (pattern only).
+- [ ] Add button at the bottom: defaults to `{ kind: 'solid',
+  color: '#000000', layer: −10, visible: true }`.
+- [ ] Delete button per row (with confirm when >0 entries become
+  empty — "Reset to plain black background?").
+
+## Story 20.4 — Presets become starter templates
+
+- [ ] "Load preset" dropdown in the Background Layers panel —
+  picking `starField` writes the preset's 3 layers as actual
+  `BackgroundLayer` entries the user can then edit.
+- [ ] The hard-coded paths in `BACKGROUND_IMAGE_SOURCES` survive as
+  a "starter sprite catalogue" the sprite picker reads from.
+- [ ] Eventually (post-E20) `BackgroundData.ts` can be deleted
+  outright. Leave that to a cleanup patch — not in scope here.
+
+## Story 20.5 — Round-trip + edge tests
+
+- [ ] Save a track with 5 layers (3 patterns + 2 solids), reload,
+  assert all fields preserved.
+- [ ] Load a legacy `'starField'` bundle (no `backgroundLayers`),
+  assert it renders identically to today and the editor panel
+  shows the 3 preset entries.
+- [ ] Load a track with `deepBackground` set, no
+  `backgroundLayers`: assert deep-bg migrates into the list and
+  renders the same.
 
 ## Out of scope
 
-- Animated backgrounds (parallax scroll is enough motion for now).
-- Procedural noise / generated backgrounds (file picker only).
-- Per-layer alpha / blend modes — solid + pattern covers the ask.
-- Replacing the `BackgroundData.starField()` / `jungle()` preset
-  helpers — they survive as presets you can load and then edit.
+- Animated backgrounds (scroll/tile is enough motion).
+- Procedural noise generation.
+- Per-layer blend modes beyond multiply (defer if needed).
+- Custom sprite UPLOAD (the sprite picker reads from existing
+  cached URLs; uploading new sprites is its own E10-ish epic).
+- Replacing `BackgroundData.ts` outright in E20 — deletion is a
+  follow-up patch once we're sure nothing reaches into the legacy
+  preset code path.
 
 ## Findings reference
 
-- `src/components/Playfield/BackgroundData.ts` — current hard-coded
-  presets.
-- `src/components/Playfield/Background.ts` — `ParallaxLayer` type +
-  the per-frame tile-render loop.
-- `src/editor/EditorState.ts` — `deepBackground` field is the closest
-  precedent for per-track background config.
-- `src/render/WorldRenderer.ts` — per-layer composite pass that needs
-  the new layer entries woven in.
+- `src/components/Playfield/BackgroundData.ts` — preset definitions
+  to port into 20.4.
+- `src/components/Playfield/Background.ts:100-130` —
+  `drawParallaxLayer` is the tile-render loop 20.2 reuses.
+- `src/editor/EditorState.ts` — `deepBackground` is the existing
+  per-track single-layer surface that 20.1 absorbs.
+- `src/render/WorldRenderer.ts` — `compositeTrack` per-layer
+  pipeline where 20.2 weaves entries in.
+- `src/editor/react/Inspector.tsx` `TrackSettingsPanel` — host of
+  the new Background Layers group.
