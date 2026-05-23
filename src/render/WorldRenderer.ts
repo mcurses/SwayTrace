@@ -186,22 +186,24 @@ export class WorldRenderer {
             const recentlyOn = (now - (this.layerLastOnAt.get(L) ?? -Infinity)) < POST_EXIT_SUPPRESS_MS;
             if (L > localPlayerLayer && px !== null && py !== null && !recentlyOn && lowerHasRoadHere) {
                 const d = track.distanceToLayerChunks(px, py, L);
-                if (d <= FADE_END) {
-                    targetAlpha = MIN_ALPHA;
-                } else if (d >= FADE_START) {
+                if (d >= FADE_START) {
                     targetAlpha = 1.0;
                 } else {
-                    // E12.3 — Approach zone (0 < d < FADE_START): only fade
-                    // if the player is heading UNDER the higher layer (not
-                    // ONTO it via a ramp). lookAheadLayer returns the max
-                    // layer the player will hit in the next ~10 samples
-                    // along the centerline in their velocity direction; if
-                    // it reaches L (or higher), they're going up onto the
-                    // bridge — keep the bridge opaque.
+                    // E12.3 — In both the approach zone (0 < d < FADE_START)
+                    // AND inside the polygon (d <= 0), gate the fade by
+                    // lookAheadLayer: if the player is heading UP onto this
+                    // layer (via a ramp), keep it opaque. Only fade when
+                    // they will stay on the lower layer (driving UNDER it).
+                    // Without the inside-polygon gate, the bridge fades the
+                    // moment the player crosses into the layer-1 polygon at
+                    // the ramp entry, even though they're about to drive
+                    // onto the bridge.
                     const ahead = track.lookAheadLayer(px, py, vx, vy, 10);
                     const headingOntoHigher = ahead !== null && ahead >= L;
                     if (headingOntoHigher) {
                         targetAlpha = 1.0;
+                    } else if (d <= FADE_END) {
+                        targetAlpha = MIN_ALPHA;
                     } else {
                         targetAlpha = MIN_ALPHA + (1.0 - MIN_ALPHA) * ((d - FADE_END) / (FADE_START - FADE_END));
                     }
