@@ -5,6 +5,7 @@ import { Integrations } from "../editor/Integrations";
 import TrackData from "../components/Playfield/TrackData";
 import { chunkByLayer } from "../editor/LayerChunker";
 import { EditorPath } from "../editor/EditorPath";
+import { TrailStamp } from "../components/Player/Player";
 
 /**
  * Programmatic editor / runtime facade for agents and devtools-driven flows.
@@ -157,6 +158,237 @@ export class AgentFacade {
     deleteCustomBundle(trackId: string): void {
         Serializer.deleteFromLocalStorage(trackId);
         TrackData.refreshCustomTracks();
+    }
+
+    // ---------- testability hooks (visual-probe harness) ----------
+
+    /**
+     * Freeze / unfreeze the game loop so probes can read state without
+     * frames racing against them. The internal physics + render passes
+     * stop firing; manual `renderOnce()` is still available.
+     */
+    setPaused(paused: boolean): void {
+        const loop = this.game['loop'];
+        if (!loop) return;
+        if (paused) loop.stop();
+        else loop.start();
+    }
+
+    /** Force one render pass (useful while paused). Bypasses the loop. */
+    renderOnce(): void {
+        // call the private renderer
+        this.game['renderFrame']?.();
+    }
+
+    /**
+     * Override the snapshot/interpolation reset behavior so we can place
+     * the local car at an arbitrary pose without it getting yanked back
+     * to the server snapshot. Returns the previous value so the caller
+     * can restore it.
+     */
+    suspendRemoteInterp(suspend: boolean): boolean {
+        const pm = this.game['playerManager'];
+        if (!pm) return false;
+        const prev = !!pm['__visualProbeSuspended'];
+        pm['__visualProbeSuspended'] = suspend;
+        if (suspend) {
+            // Save original interpolateRemotes; replace with no-op for local id.
+            if (!pm['__origInterpolateRemotes']) {
+                pm['__origInterpolateRemotes'] = pm.interpolateRemotes.bind(pm);
+            }
+            pm.interpolateRemotes = () => { /* no-op while suspended */ };
+        } else if (pm['__origInterpolateRemotes']) {
+            pm.interpolateRemotes = pm['__origInterpolateRemotes'];
+        }
+        return prev;
+    }
+
+    /** Teleport the local car. Pair with suspendRemoteInterp(true) for stability. */
+    setLocalCarPose(x: number, y: number, layer: number = 0, angle: number = 0, vx: number = 0, vy: number = 0): void {
+        const lp = this.game['playerManager']?.getLocalPlayer?.();
+        if (!lp) return;
+        lp.car.position.x = x;
+        lp.car.position.y = y;
+        lp.car.layer = layer;
+        if (typeof lp.car['angle'] !== 'undefined') lp.car['angle'] = angle;
+        lp.car.velocity.x = vx;
+        lp.car.velocity.y = vy;
+    }
+
+    /** Force-center the camera on a world XY (otherwise it tracks the car). */
+    setCameraTarget(x: number, y: number): void {
+        const cam = this.game['camera'];
+        if (!cam) return;
+        // camera.position is the world->screen translation: world (x,y) ends up at screen center when
+        // cam.position = -(x,y) + screen_center / scale. The runtime uses moveTowards each frame, so we
+        // set both the position and the internal target (best-effort, defensive against API drift).
+        const cs = this.game['canvasSize'];
+        const ws = this.game['worldScale'] ?? 1;
+        if (cs) {
+            cam.position.x = -x + (cs.width / ws) / 2;
+            cam.position.y = -y + (cs.height / ws) / 2;
+        }
+        if (cam['target']) { cam['target'].x = x; cam['target'].y = y; }
+    }
+
+    /**
+     * Inject one or more trail stamps at exact positions / layers, bypassing
+     * the emitter throttle / cohorting. Used by visual-probe to set up
+     * known trail content.
+     */
+    pushTrailStamps(stamps: Partial<TrailStamp>[]): void {
+        const lp = this.game['playerManager']?.getLocalPlayer?.();
+        if (!lp) return;
+        const now = performance.now();
+        const full: TrailStamp[] = stamps.map((s, i) => ({
+            x: s.x ?? 0, y: s.y ?? 0,
+            angle: s.angle ?? 0, weight: s.weight ?? 40,
+            h: s.h ?? 0, s: s.s ?? 1, b: s.b ?? 1,
+            overscore: s.overscore ?? false,
+            tMs: s.tMs ?? now + i,
+            a: s.a ?? 0.7,
+            layer: s.layer ?? 0,
+        }));
+        lp.addTrailStamps(full);
+    }
+
+    /**
+     * Drive the local car along a sequence of world points, emitting one
+     * stamp per step. Snapshot/interp is suspended for the duration so the
+     * car stays where we put it. `forceRender` triggers a render after
+     * each step so trails canvases get the stamps drained immediately.
+     */
+    simulateDrive(path: Array<{ x: number; y: number; layer?: number; stampColor?: { h: number; s: number; b: number; a?: number } }>, opts: { forceRender?: boolean } = {}): { stampsEmitted: number; renders: number } {
+        const prev = this.suspendRemoteInterp(true);
+        let stampsEmitted = 0, renders = 0;
+        const now = performance.now();
+        try {
+            for (let i = 0; i < path.length; i++) {
+                const p = path[i];
+                const next = path[(i + 1) % path.length] ?? p;
+                const layer = p.layer ?? 0;
+                this.setLocalCarPose(p.x, p.y, layer, Math.atan2(next.y - p.y, next.x - p.x), next.x - p.x, next.y - p.y);
+                const c = p.stampColor ?? { h: 60, s: 1, b: 1, a: 0.7 };
+                this.pushTrailStamps([{
+                    x: p.x, y: p.y, angle: 0, weight: 40,
+                    h: c.h, s: c.s, b: c.b, a: c.a ?? 0.7,
+                    overscore: true, tMs: now + i, layer,
+                }]);
+                stampsEmitted++;
+                if (opts.forceRender) {
+                    this.renderOnce();
+                    renders++;
+                }
+            }
+        } finally {
+            if (!prev) this.suspendRemoteInterp(false);
+        }
+        return { stampsEmitted, renders };
+    }
+
+    /** PNG data-URL of a per-layer surface canvas. Returns null if unknown layer. */
+    dumpLayerCanvas(layer: number): string | null {
+        const c = this.game['trackLayerCanvases']?.get(layer);
+        return c ? c.toDataURL('image/png') : null;
+    }
+
+    /**
+     * PNG data-URL of a per-layer trails canvas, composited from its tiles
+     * into a single image (TiledCanvas internal storage is per-tile).
+     */
+    dumpTrailsCanvas(layer: number): string | null {
+        const trails = this.game['trailsByLayer']?.get(layer);
+        if (!trails) return null;
+        const w = trails['width'] ?? this.game.mapSize.width;
+        const h = trails['height'] ?? this.game.mapSize.height;
+        const tileSize: number = trails['tileSize'] ?? 1024;
+        const tiles = trails['tiles'];
+        const out = document.createElement('canvas');
+        out.width = w;
+        out.height = h;
+        const cx = out.getContext('2d')!;
+        for (let ty = 0; ty < tiles.length; ty++) {
+            for (let tx = 0; tx < tiles[ty].length; tx++) {
+                const tile = tiles[ty][tx];
+                if (tile && tile.width > 0 && tile.height > 0) {
+                    cx.drawImage(tile, tx * tileSize, ty * tileSize);
+                }
+            }
+        }
+        return out.toDataURL('image/png');
+    }
+
+    /** PNG data-URL of the current main composited canvas. */
+    dumpComposite(): string {
+        return this.game['ctx'].canvas.toDataURL('image/png');
+    }
+
+    /** Current per-layer alpha as computed by WorldRenderer.compositeTrack. */
+    getLayerAlphas(): Record<number, number> {
+        const wr = this.game['worldRenderer'];
+        if (!wr || !wr['layerAlphaState']) return {};
+        const out: Record<number, number> = {};
+        for (const [L, a] of wr['layerAlphaState']) out[L] = +a.toFixed(4);
+        return out;
+    }
+
+    /** Map of which trails canvases currently exist (layer → has-content). */
+    listTrailLayers(): number[] {
+        const m = this.game['trailsByLayer'];
+        return m ? [...m.keys()] : [];
+    }
+
+    /** Probe Track.lookAheadLayer directly. */
+    probeLookAhead(x: number, y: number, vx: number, vy: number, lookahead: number = 10): number | null {
+        return this.game.track.lookAheadLayer(x, y, vx, vy, lookahead);
+    }
+
+    /** Probe Track.distanceToLayerChunks directly. */
+    probeDistanceToLayer(x: number, y: number, layer: number): number {
+        return this.game.track.distanceToLayerChunks(x, y, layer);
+    }
+
+    /** Read pixel from per-layer surface canvas at WORLD XY. */
+    samplePixelLayer(layer: number, wx: number, wy: number): { r: number; g: number; b: number; a: number } | null {
+        const c = this.game['trackLayerCanvases']?.get(layer);
+        if (!c) return null;
+        const d = c.getContext('2d')!.getImageData(Math.floor(wx), Math.floor(wy), 1, 1).data;
+        return { r: d[0], g: d[1], b: d[2], a: d[3] };
+    }
+
+    /** Read pixel from per-layer trails canvas at WORLD XY. */
+    samplePixelTrails(layer: number, wx: number, wy: number): { r: number; g: number; b: number; a: number } | null {
+        const trails = this.game['trailsByLayer']?.get(layer);
+        if (!trails) return null;
+        const tileSize: number = trails['tileSize'] ?? 1024;
+        const tx = Math.floor(wx / tileSize), ty = Math.floor(wy / tileSize);
+        const tile = trails['tiles']?.[ty]?.[tx];
+        if (!tile) return null;
+        const lx = Math.floor(wx - tx * tileSize), ly = Math.floor(wy - ty * tileSize);
+        const d = tile.getContext('2d').getImageData(lx, ly, 1, 1).data;
+        return { r: d[0], g: d[1], b: d[2], a: d[3] };
+    }
+
+    /** Read pixel from the main composite canvas at WORLD XY (camera-transformed). */
+    samplePixelComposite(wx: number, wy: number): { r: number; g: number; b: number; a: number } {
+        const ctx = this.game['ctx'];
+        const ws = this.game['worldScale'] ?? 1;
+        const cam = this.game['camera'].position;
+        const sx = Math.round((wx + cam.x) * ws);
+        const sy = Math.round((wy + cam.y) * ws);
+        const d = ctx.getImageData(sx, sy, 1, 1).data;
+        return { r: d[0], g: d[1], b: d[2], a: d[3] };
+    }
+
+    /** Centerline samples (world units) + their bridgeOver / layer annotations. */
+    getCenterline(): { x: number; y: number; layer: number; bridgeOver: boolean }[] {
+        const samples = this.game.track['centerlineSamples'] ?? [];
+        const ann = this.game.track['centerlineAnnotations'] ?? [];
+        return samples.map((s: any, i: number) => ({
+            x: s.x, y: s.y,
+            layer: ann[i]?.layer ?? 0,
+            bridgeOver: ann[i]?.bridgeOver ?? false,
+        }));
     }
 }
 

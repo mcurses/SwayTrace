@@ -219,19 +219,26 @@ export class WorldRenderer {
             this.layerAlphaState.set(L, next);
             ctx.globalAlpha = next;
             ctx.drawImage(surface, 0, 0);
-            // E13.4 — draw this layer's trails on top of its surface but
-            // BEFORE the next-higher layer, so a faded bridge reveals both
-            // the lower road and its trails consistently.
+        }
+
+        // E13.4 (fix) — Pass 2: trails on top of ALL surfaces. Drawing
+        // trails inside the per-layer loop allowed a higher layer's
+        // surface (e.g. layer-2 bridge at fade alpha 0.35) to paint
+        // over trails(1) before they were ever visible. By drawing all
+        // surfaces first then all trails, each layer's trails end up
+        // visible over the corresponding road regardless of the
+        // figure-8-style overlap between layers.
+        for (const L of layers) {
             const trails = this.trailsForLayer(L);
-            if (trails) {
-                trails.drawTo(
-                    ctx,
-                    -this.camera.position.x,
-                    -this.camera.position.y,
-                    this.canvasSizeRef.width / worldScale,
-                    this.canvasSizeRef.height / worldScale,
-                );
-            }
+            if (!trails) continue;
+            ctx.globalAlpha = this.layerAlphaState.get(L) ?? 1.0;
+            trails.drawTo(
+                ctx,
+                -this.camera.position.x,
+                -this.camera.position.y,
+                this.canvasSizeRef.width / worldScale,
+                this.canvasSizeRef.height / worldScale,
+            );
         }
         ctx.globalAlpha = 1.0;
     }

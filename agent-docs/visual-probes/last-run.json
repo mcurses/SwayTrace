@@ -1,0 +1,81 @@
+{
+  "at": "2026-05-23T08:18:23.722Z",
+  "results": [
+    {
+      "name": "01-bridge-fade-on-ramp-approach",
+      "pass": true,
+      "message": "alpha stayed ≥0.95 across 5 samples",
+      "observations": [
+        {
+          "i": 174,
+          "x": 2987,
+          "y": 2541,
+          "sampleLayer": 0,
+          "bridgeOver": false,
+          "dToL1": 50,
+          "ahead": 1,
+          "alpha1": 1
+        },
+        {
+          "i": 176,
+          "x": 3068,
+          "y": 2484,
+          "sampleLayer": 0,
+          "bridgeOver": true,
+          "dToL1": -49,
+          "ahead": 1,
+          "alpha1": 1
+        },
+        {
+          "i": 177,
+          "x": 3108,
+          "y": 2455,
+          "sampleLayer": 1,
+          "bridgeOver": true,
+          "dToL1": -99,
+          "ahead": 1,
+          "alpha1": 1
+        },
+        {
+          "i": 178,
+          "x": 3150,
+          "y": 2424,
+          "sampleLayer": 1,
+          "bridgeOver": false,
+          "dToL1": -150,
+          "ahead": 1,
+          "alpha1": 1
+        },
+        {
+          "i": 180,
+          "x": 3229,
+          "y": 2359,
+          "sampleLayer": 1,
+          "bridgeOver": false,
+          "dToL1": -253,
+          "ahead": 1,
+          "alpha1": 1
+        }
+      ],
+      "durationMs": 194
+    },
+    {
+      "name": "02-trails-visible-on-bridge",
+      "pass": true,
+      "message": "layer1 alpha=1.00, 10/10 stamp pixels carry trail color in composite. trails(1)-canvas samples: (202,38,148/153), (202,38,148/153), (202,38,148/153)",
+      "durationMs": 278
+    },
+    {
+      "name": "03-trails-survive-wash-on-bridge",
+      "pass": true,
+      "message": "10 wash cycles, 41/41 stamps distinguishable from bridge grey (100%). trails(1): (91,56,79/213), (91,56,79/213), (91,56,79/213). composite: (0,0,0), (86,57,76), (86,57,76)",
+      "durationMs": 459
+    },
+    {
+      "name": "04-trails-on-bridge-coverage-theory",
+      "pass": true,
+      "message": "trails(1) red stamp visible through composite on bridge. xy={\"x\":3341,\"y\":2256} trails(1)=(181,25,36/234) surface(0)=(0,0,0/0) surface(1)=(60,60,60/255) surface(2)=(60,60,60/255) composite=(143,36,44/255) alphas={\"0\":1,\"1\":1,\"2\":0.35} dToL2=-32",
+      "durationMs": 241
+    }
+  ]
+}
