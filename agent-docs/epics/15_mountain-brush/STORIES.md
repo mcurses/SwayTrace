@@ -40,6 +40,31 @@ the road's own walls. Bundle-saveable so saved tracks survive reload.
 - [x] `npm run probe` stays at 6/6 + the new mountain probe.
 - [x] Build + typecheck + jest match baseline.
 
+## Story 15.5 — Multi-mountain select + bulk edit (follow-up 2026-05-24)
+
+User ask: "selecting mountains still does not work. goal is to be able
+to bulk-edit their stats (or individually on single select)". Marquee
+currently only picks centerline nodes; mountains support single-select
+only and have no stats editor.
+
+- [x] `selectedTerrainFeatureIds: Set<string>` alongside the existing
+  primary id. Single-click replaces; Shift+click toggles.
+- [x] Marquee mouseup unions mountains whose center lies inside the rect
+  into the selection (additive on Shift, replace otherwise). Selection
+  may mix nodes + mountains; both kinds render highlighted.
+- [x] Plain drag on any selected mountain moves the entire mountain
+  selection by the same delta. Shift+drag scales each mountain around
+  its own center (radius follows cursor distance from the *anchor*
+  mountain center, then applied as a ratio to the rest).
+- [x] Backspace in V tool deletes every selected mountain (in one
+  history entry) — currently only deletes the single primary.
+- [x] EditorUI shows a "Selected mountain(s)" panel whenever
+  `selectedTerrainFeatureIds.size > 0`. Inputs: `Base layer`, `Peak
+  layer`, `Base radius`, `Seed`. With a single selection, inputs show
+  that mountain's values; with multi-select, an input shows the shared
+  value or is left blank when values differ. Editing an input writes to
+  every selected mountain and commits a single history entry.
+
 ## Out of scope (intentional MVP cuts)
 
 - Collision: cars can still drive "through" a mountain visually. The road's existing walls keep cars on track; mountains are placed off-road by the user.

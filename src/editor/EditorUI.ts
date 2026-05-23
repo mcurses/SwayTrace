@@ -30,6 +30,10 @@ export interface EditorUICallbacks {
     onRebuildFromCenterline: () => void;
     onShowHelp: () => void;
     onMountainSettingsChange: (settings: MountainSettings) => void;
+    // 15.5 — edits to a non-empty set of *selected* mountains (single or
+    // bulk). The EditorManager applies the change to every selected
+    // mountain and commits one history entry per edit.
+    onSelectedMountainsEdit: (field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed', value: number) => void;
 }
 
 export interface MountainSettings {
@@ -37,6 +41,14 @@ export interface MountainSettings {
     peakLayer: number;
     baseRadius: number;
     spacing: number;
+}
+
+export interface SelectedMountainStats {
+    count: number;
+    baseLayer: number | null;  // null = values differ across selection
+    peakLayer: number | null;
+    baseRadius: number | null;
+    seed: number | null;
 }
 
 export class EditorUI {
@@ -311,6 +323,50 @@ export class EditorUI {
         mountainSection.appendChild(mtnRadius);
         mountainSection.appendChild(mtnSpacing);
 
+        // 15.5 — selected-mountain stats panel. Visible whenever ≥1
+        // mountain is selected in the V tool (independent of which tool
+        // is currently active so the user can edit + switch). Inputs map
+        // 1:1 onto TerrainFeature fields. Empty value ⇒ mixed across
+        // selection; typing a number writes it to all selected mountains.
+        const mtnEditSection = document.createElement('div');
+        mtnEditSection.className = 'editor-toolbar-section';
+        mtnEditSection.id = 'editor-mountain-edit-section';
+        mtnEditSection.style.display = 'none';
+        const mtnEditHeader = document.createElement('div');
+        mtnEditHeader.style.cssText = 'font-size:11px;color:#ffcf66;font-weight:bold;';
+        mtnEditHeader.id = 'editor-mountain-edit-header';
+        mtnEditHeader.textContent = 'Selected mountain';
+        mtnEditSection.appendChild(mtnEditHeader);
+        const mkMtnNumber = (
+            id: string, label: string, min: number, max: number, step: number,
+            field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed',
+        ): HTMLElement => {
+            const wrap = document.createElement('div');
+            wrap.className = 'editor-control';
+            wrap.id = id;
+            const lab = document.createElement('label');
+            lab.textContent = label;
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.min = min.toString();
+            input.max = max.toString();
+            input.step = step.toString();
+            input.placeholder = '—';
+            input.addEventListener('change', () => {
+                if (input.value === '') return;
+                const v = Math.max(min, Math.min(max, parseFloat(input.value)));
+                input.value = v.toString();
+                this.callbacks.onSelectedMountainsEdit(field, v);
+            });
+            wrap.appendChild(lab);
+            wrap.appendChild(input);
+            return wrap;
+        };
+        mtnEditSection.appendChild(mkMtnNumber('mtn-edit-base-layer', 'Base layer', -100, 10, 1, 'baseLayer'));
+        mtnEditSection.appendChild(mkMtnNumber('mtn-edit-peak-layer', 'Peak layer', -100, 10, 1, 'peakLayer'));
+        mtnEditSection.appendChild(mkMtnNumber('mtn-edit-radius', 'Base radius', 20, 2000, 10, 'baseRadius'));
+        mtnEditSection.appendChild(mkMtnNumber('mtn-edit-seed', 'Seed', 0, 2147483647, 1, 'seed'));
+
         // Track settings — collapsible. Width/Resample/Auto-Shrink/Deep BG
         // are rarely touched after authoring starts, so they live in a
         // <details> that the user can close to declutter.
@@ -539,6 +595,7 @@ export class EditorUI {
         
         this.container.appendChild(toolsSection);
         this.container.appendChild(mountainSection);
+        this.container.appendChild(mtnEditSection);
         this.container.appendChild(controlsSection);
         this.container.appendChild(nodeSection);
         this.container.appendChild(trackSection);
@@ -720,6 +777,42 @@ export class EditorUI {
         const trackNameInput = this.container.querySelector('#track-name-input') as HTMLInputElement;
         if (trackNameInput) {
             trackNameInput.value = state.trackName;
+        }
+    }
+
+    // 15.5 — render the selected-mountain stats panel for the given
+    // aggregate. `null` ⇒ hide. A mixed value (different across the
+    // selection) is shown as a blank input with an em-dash placeholder.
+    public updateMountainSelection(stats: SelectedMountainStats | null): void {
+        const section = this.container.querySelector('#editor-mountain-edit-section') as HTMLElement | null;
+        if (!section) return;
+        if (!stats || stats.count === 0) {
+            section.style.display = 'none';
+            return;
+        }
+        section.style.display = 'flex';
+        const header = section.querySelector('#editor-mountain-edit-header') as HTMLElement | null;
+        if (header) {
+            header.textContent = stats.count === 1
+                ? 'Selected mountain'
+                : `${stats.count} mountains selected`;
+        }
+        const fields: Array<['#mtn-edit-base-layer', number | null]
+            | ['#mtn-edit-peak-layer', number | null]
+            | ['#mtn-edit-radius', number | null]
+            | ['#mtn-edit-seed', number | null]> = [
+            ['#mtn-edit-base-layer', stats.baseLayer],
+            ['#mtn-edit-peak-layer', stats.peakLayer],
+            ['#mtn-edit-radius', stats.baseRadius],
+            ['#mtn-edit-seed', stats.seed],
+        ];
+        for (const [sel, v] of fields) {
+            const input = section.querySelector(`${sel} input`) as HTMLInputElement | null;
+            if (!input) continue;
+            // Skip writes while the user is typing in this field — would
+            // overwrite their in-progress edit on every render tick.
+            if (document.activeElement === input) continue;
+            input.value = v === null ? '' : v.toString();
         }
     }
 

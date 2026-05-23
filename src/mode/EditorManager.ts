@@ -81,12 +81,22 @@ export class EditorManager {
     private spritePalette: SpritePalette | null = null;
     private pickedSprite: SpriteEntry | null = null;
     private selectedDecorationId: string | null = null;
+    // 15.5 — multi-mountain selection. `selectedTerrainFeatureId` is the
+    // *primary* (the one the user clicked / the drag anchor); the Set
+    // holds every selected mountain including the primary. Empty Set
+    // ⇒ nothing selected.
     private selectedTerrainFeatureId: string | null = null;
+    private selectedTerrainFeatureIds: Set<string> = new Set();
     // E15 — when a mountain drag is in progress, captures the click point's
-    // offset from the mountain center (so move doesn't snap-jump) AND the
-    // mountain's original (x, y, baseRadius) so scale can compute deltas
-    // without accumulating float drift.
-    private mountainDragAnchor: { offsetX: number; offsetY: number; originX: number; originY: number; originRadius: number } | null = null;
+    // offset from the *anchor* mountain center (so move doesn't snap-jump)
+    // AND every selected mountain's original (x, y, baseRadius) so move/
+    // scale can compute deltas without accumulating float drift across
+    // the whole selection.
+    private mountainDragAnchor: {
+        offsetX: number; offsetY: number;
+        originX: number; originY: number; originRadius: number;
+        partners: Map<string, { x: number; y: number; r: number }>;
+    } | null = null;
     private spriteImageCache: Map<string, HTMLImageElement> = new Map();
     // 10.3 — brush tool state.
     private brushSettings: BrushSettings = {
@@ -243,6 +253,57 @@ export class EditorManager {
             onRebuildFromCenterline: () => this.rebuildFromCenterline(),
             onShowHelp: () => this.openHotkeyHelp(),
             onMountainSettingsChange: (s) => { this.mountainSettings = { ...s }; },
+            onSelectedMountainsEdit: (field, value) => this.applySelectedMountainsEdit(field, value),
+        });
+    }
+
+    // 15.5 — write `field=value` to every selected mountain (single or
+    // bulk), then commit one history entry tagged with the field name.
+    // Re-renders track layers since base/peak/radius affect rendering.
+    private applySelectedMountainsEdit(
+        field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed',
+        value: number,
+    ): void {
+        if (!this.editorState || this.selectedTerrainFeatureIds.size === 0) return;
+        let changed = 0;
+        for (const id of this.selectedTerrainFeatureIds) {
+            const f = this.editorState.terrainFeatures.find(t => t.id === id);
+            if (!f) continue;
+            if (f[field] === value) continue;
+            f[field] = value;
+            changed++;
+        }
+        if (changed === 0) return;
+        this.editorState.markDirty();
+        this.commitHistory(`edit-mountain-${field}`);
+        this.rerenderRequested = true;
+        this.updateMountainEditUI();
+    }
+
+    // 15.5 — push the current mountain selection into the EditorUI panel.
+    // Walks the selected mountains and reports per-field aggregate value
+    // (or `null` when values differ across the selection).
+    private updateMountainEditUI(): void {
+        if (!this.editorUI) return;
+        if (!this.editorState || this.selectedTerrainFeatureIds.size === 0) {
+            this.editorUI.updateMountainSelection(null);
+            return;
+        }
+        const selected = this.editorState.terrainFeatures.filter(f => this.selectedTerrainFeatureIds.has(f.id));
+        if (selected.length === 0) {
+            this.editorUI.updateMountainSelection(null);
+            return;
+        }
+        const agree = <K extends 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed'>(key: K): number | null => {
+            const v = selected[0][key];
+            return selected.every(f => f[key] === v) ? v : null;
+        };
+        this.editorUI.updateMountainSelection({
+            count: selected.length,
+            baseLayer: agree('baseLayer'),
+            peakLayer: agree('peakLayer'),
+            baseRadius: agree('baseRadius'),
+            seed: agree('seed'),
         });
     }
 
@@ -269,13 +330,24 @@ export class EditorManager {
                 e.preventDefault();
                 return;
             }
-            // E15 — selected mountain: Delete removes it.
-            if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible() && this.selectedTerrainFeatureId && this.editorState) {
-                this.editorState.removeTerrainFeature(this.selectedTerrainFeatureId);
+            // E15/15.5 — selected mountains: Delete removes all of them.
+            if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible() && this.selectedTerrainFeatureIds.size > 0 && this.editorState) {
+                const ids = [...this.selectedTerrainFeatureIds];
+                if (ids.length > 5 && !window.confirm(`Delete ${ids.length} mountains?\n\nCan be undone with Cmd+Z.`)) {
+                    e.preventDefault();
+                    return;
+                }
+                for (const id of ids) this.editorState.removeTerrainFeature(id);
                 this.selectedTerrainFeatureId = null;
+                this.selectedTerrainFeatureIds = new Set();
                 this.editorState.markDirty();
                 this.commitHistory('delete-mountain');
-                showToast('Mountain deleted (Cmd+Z to undo)', 'info', 1500);
+                this.rerenderRequested = true;
+                this.updateMountainEditUI();
+                showToast(
+                    ids.length === 1 ? 'Mountain deleted (Cmd+Z to undo)' : `Deleted ${ids.length} mountains (Cmd+Z to undo)`,
+                    'info', 1500,
+                );
                 e.preventDefault();
                 return;
             }
@@ -345,11 +417,14 @@ export class EditorManager {
                 } else if (e.key === 'Escape') {
                     this.activateTool('select');
                     this.selectedNodeId = null;
+                    this.selectedNodeIds = new Set();
                     this.selectedHandle = null;
                     this.selectedDecorationId = null;
                     this.selectedTerrainFeatureId = null;
+                    this.selectedTerrainFeatureIds = new Set();
                     this.editorUI?.updateNodeSelection(null, this.editorState?.centerPath ?? []);
                     this.refreshSeamOverrideUI();
+                    this.updateMountainEditUI();
                     e.preventDefault();
                 } else if (e.key === '?') {
                     this.showScaleAnchor = !this.showScaleAnchor;
@@ -870,8 +945,10 @@ export class EditorManager {
                     else cursor = 'grab';
                 } else if (hoveredMtn) {
                     // Selected mountain hover shows the drag affordance;
-                    // unselected just shows a pointer.
-                    if (hoveredMtn === this.selectedTerrainFeatureId) {
+                    // unselected just shows a pointer. Any mountain in the
+                    // selection counts (not just the primary) — dragging
+                    // one moves/scales the whole group.
+                    if (this.selectedTerrainFeatureIds.has(hoveredMtn)) {
                         cursor = e.shiftKey ? 'ew-resize' : 'move';
                     } else {
                         cursor = 'pointer';
@@ -912,9 +989,28 @@ export class EditorManager {
             this.selectedNodeId = this.selectedNodeIds.size > 0
                 ? (inside[0] ?? this.selectedNodeIds.values().next().value ?? null)
                 : null;
+            // 15.5 — marquee also picks mountains whose center lies inside.
+            const minX = Math.min(fromWorld.x, toWorld.x);
+            const maxX = Math.max(fromWorld.x, toWorld.x);
+            const minY = Math.min(fromWorld.y, toWorld.y);
+            const maxY = Math.max(fromWorld.y, toWorld.y);
+            const mtnInside = this.editorState.terrainFeatures
+                .filter(f => f.x >= minX && f.x <= maxX && f.y >= minY && f.y <= maxY)
+                .map(f => f.id);
+            if (additive) {
+                for (const id of mtnInside) this.selectedTerrainFeatureIds.add(id);
+            } else {
+                this.selectedTerrainFeatureIds = new Set(mtnInside);
+            }
+            if (this.selectedTerrainFeatureIds.size === 0) {
+                this.selectedTerrainFeatureId = null;
+            } else if (!this.selectedTerrainFeatureId || !this.selectedTerrainFeatureIds.has(this.selectedTerrainFeatureId)) {
+                this.selectedTerrainFeatureId = mtnInside[0] ?? this.selectedTerrainFeatureIds.values().next().value ?? null;
+            }
             this.marqueeDrag = null;
             this.updateEditorUI();
             this.updateNodeWidthControl();
+            this.updateMountainEditUI();
         }
         // 10.3 — finalise brush stroke into actual decorations as one undo entry.
         if (this.currentTool === 'brush' && this.brushDragPath && this.editorState) {
@@ -940,22 +1036,30 @@ export class EditorManager {
             }
             this.mountainDragPath = null;
         }
-        // E15 — finalise a mountain move/scale into one history entry.
+        // E15 / 15.5 — finalise mountain move/scale into one history entry.
+        // Anchor's origin row decides whether anything changed (anchor is
+        // always in `partners`); same verb applies to the whole group.
         if (wasDragging && this.selectedTerrainFeatureId && this.mountainDragAnchor && this.editorState) {
             const f = this.editorState.terrainFeatures.find(t => t.id === this.selectedTerrainFeatureId);
             if (f) {
                 const moved = f.x !== this.mountainDragAnchor.originX || f.y !== this.mountainDragAnchor.originY;
                 const scaled = f.baseRadius !== this.mountainDragAnchor.originRadius;
+                const n = this.mountainDragAnchor.partners.size;
                 if (scaled) {
                     this.commitHistory('scale-mountain');
-                    showToast(`Mountain radius: ${Math.round(f.baseRadius)}`, 'info', 1200);
+                    showToast(
+                        n > 1 ? `Scaled ${n} mountains` : `Mountain radius: ${Math.round(f.baseRadius)}`,
+                        'info', 1200,
+                    );
                 } else if (moved) {
                     this.commitHistory('move-mountain');
+                    if (n > 1) showToast(`Moved ${n} mountains`, 'info', 1200);
                 }
             }
             this.mountainDragAnchor = null;
+            this.updateMountainEditUI();
         }
-        if (wasDragging && this.currentTool !== 'brush' && this.currentTool !== 'mountain' && !this.selectedTerrainFeatureId && this.editorState) {
+        if (wasDragging && this.currentTool !== 'brush' && this.currentTool !== 'mountain' && this.selectedTerrainFeatureIds.size === 0 && this.editorState) {
             // One history entry per drag interaction (drag-handle drag-node drag-group).
             this.commitHistory(hadHandleSelected ? 'drag-handle' : 'drag-node');
         }
@@ -1052,6 +1156,8 @@ export class EditorManager {
             if (decoId) {
                 this.selectedDecorationId = decoId;
                 this.selectedTerrainFeatureId = null;
+                this.selectedTerrainFeatureIds = new Set();
+                this.updateMountainEditUI();
                 this.selectedNodeId = null;
                 this.selectedNodeIds = new Set();
                 this.selectedHandle = null;
@@ -1059,25 +1165,50 @@ export class EditorManager {
                 this.groupDragLastWorld = { x, y };
                 return;
             }
-            // E15 — terrain feature (mountain) hit-test.
+            // E15 / 15.5 — terrain feature (mountain) hit-test. Shift toggles
+            // membership in the selection set; plain click replaces unless the
+            // mountain was already in the set (then keep set, just set primary
+            // so the user can drag the whole group).
             const mtnId = this.hitTestTerrainFeature(x, y);
             if (mtnId) {
-                this.selectedTerrainFeatureId = mtnId;
                 this.selectedDecorationId = null;
                 this.selectedNodeId = null;
                 this.selectedNodeIds = new Set();
                 this.selectedHandle = null;
-                const f = this.editorState.terrainFeatures.find(t => t.id === mtnId);
-                if (f) {
+                if (this.modifierKeys.shift) {
+                    if (this.selectedTerrainFeatureIds.has(mtnId)) {
+                        this.selectedTerrainFeatureIds.delete(mtnId);
+                        if (this.selectedTerrainFeatureId === mtnId) {
+                            this.selectedTerrainFeatureId = this.selectedTerrainFeatureIds.values().next().value ?? null;
+                        }
+                    } else {
+                        this.selectedTerrainFeatureIds.add(mtnId);
+                        this.selectedTerrainFeatureId = mtnId;
+                    }
+                } else if (this.selectedTerrainFeatureIds.has(mtnId)) {
+                    this.selectedTerrainFeatureId = mtnId;
+                } else {
+                    this.selectedTerrainFeatureIds = new Set([mtnId]);
+                    this.selectedTerrainFeatureId = mtnId;
+                }
+                const f = this.editorState.terrainFeatures.find(t => t.id === this.selectedTerrainFeatureId);
+                if (f && this.selectedTerrainFeatureIds.size > 0) {
+                    const partners = new Map<string, { x: number; y: number; r: number }>();
+                    for (const id of this.selectedTerrainFeatureIds) {
+                        const p = this.editorState.terrainFeatures.find(t => t.id === id);
+                        if (p) partners.set(id, { x: p.x, y: p.y, r: p.baseRadius });
+                    }
                     this.mountainDragAnchor = {
                         offsetX: x - f.x,
                         offsetY: y - f.y,
                         originX: f.x,
                         originY: f.y,
                         originRadius: f.baseRadius,
+                        partners,
                     };
                     this.isDragging = true;
                 }
+                this.updateMountainEditUI();
                 return;
             }
         }
@@ -1094,6 +1225,8 @@ export class EditorManager {
             // Clicking a node clears any decoration / terrain selection.
             this.selectedDecorationId = null;
             this.selectedTerrainFeatureId = null;
+            this.selectedTerrainFeatureIds = new Set();
+            this.updateMountainEditUI();
             this.selectedHandle = null;
             if (this.modifierKeys.shift) {
                 this.selectedNodeIds = toggleSelection(this.selectedNodeIds, nodeId);
@@ -1122,9 +1255,11 @@ export class EditorManager {
             this.selectedHandle = null;
             this.selectedDecorationId = null;
             this.selectedTerrainFeatureId = null;
+            this.selectedTerrainFeatureIds = new Set();
         }
         this.updateEditorUI();
         this.updateNodeWidthControl();
+        this.updateMountainEditUI();
     }
 
     private handleSelectToolDrag(worldX: number, worldY: number, dx: number, dy: number): void {
@@ -1136,26 +1271,37 @@ export class EditorManager {
             return;
         }
 
-        // E15 — selected mountain: plain drag = move (preserves click
-        // offset so the mountain doesn't snap-jump to the cursor center).
-        // Shift+drag = scale (baseRadius follows cursor distance from
-        // the mountain center).
+        // E15 / 15.5 — selected mountain(s): plain drag = move every
+        // selected mountain by the same world delta. Shift+drag = scale
+        // every selected mountain by the same ratio (anchor radius
+        // grows/shrinks to match cursor distance from anchor center;
+        // partners scale by the resulting ratio around their own
+        // origins).
         if (this.selectedTerrainFeatureId && this.mountainDragAnchor) {
-            const f = this.editorState.terrainFeatures.find(t => t.id === this.selectedTerrainFeatureId);
-            if (f) {
-                if (this.modifierKeys.shift) {
-                    // Scale: clamp to a sane minimum so the mountain stays
-                    // findable / hittable.
-                    const r = Math.hypot(worldX - this.mountainDragAnchor.originX, worldY - this.mountainDragAnchor.originY);
-                    f.baseRadius = Math.max(20, r);
-                } else {
-                    f.x = worldX - this.mountainDragAnchor.offsetX;
-                    f.y = worldY - this.mountainDragAnchor.offsetY;
+            const anchor = this.mountainDragAnchor;
+            const features = this.editorState.terrainFeatures;
+            if (this.modifierKeys.shift) {
+                // Scale: clamp anchor to a sane minimum so it stays findable.
+                const r = Math.max(20, Math.hypot(worldX - anchor.originX, worldY - anchor.originY));
+                const ratio = r / Math.max(1, anchor.originRadius);
+                for (const [id, p] of anchor.partners) {
+                    const f = features.find(t => t.id === id);
+                    if (f) f.baseRadius = Math.max(20, p.r * ratio);
                 }
-                this.editorState.markDirty();
-                this.rerenderRequested = true;
-                return;
+            } else {
+                // Move: derive delta from anchor's original pose + click offset.
+                const ax = worldX - anchor.offsetX;
+                const ay = worldY - anchor.offsetY;
+                const dxw = ax - anchor.originX;
+                const dyw = ay - anchor.originY;
+                for (const [id, p] of anchor.partners) {
+                    const f = features.find(t => t.id === id);
+                    if (f) { f.x = p.x + dxw; f.y = p.y + dyw; }
+                }
             }
+            this.editorState.markDirty();
+            this.rerenderRequested = true;
+            return;
         }
 
         // 10.2 — selected decoration: drag moves it; R+drag rotates around
@@ -1345,12 +1491,15 @@ export class EditorManager {
                 ctx.strokeStyle = r.strokeCss;
                 ctx.stroke();
             }
-            // Selection halo on the base ring.
-            if (f.id === this.selectedTerrainFeatureId) {
+            // Selection halo on the base ring. Primary draws solid; other
+            // selected mountains get a thinner dashed ring so the user can
+            // tell which one is the drag anchor.
+            if (this.selectedTerrainFeatureIds.has(f.id)) {
+                const isPrimary = f.id === this.selectedTerrainFeatureId;
                 ctx.beginPath();
                 ctx.ellipse(f.x, f.y, f.baseRadius * 1.05, f.baseRadius * 0.7 * 1.05, 0, 0, Math.PI * 2);
-                ctx.lineWidth = 3;
-                ctx.strokeStyle = 'rgba(120, 200, 255, 0.95)';
+                ctx.lineWidth = isPrimary ? 3 : 2;
+                ctx.strokeStyle = isPrimary ? 'rgba(120, 200, 255, 0.95)' : 'rgba(120, 200, 255, 0.7)';
                 ctx.setLineDash([8, 4]);
                 ctx.stroke();
                 ctx.setLineDash([]);
