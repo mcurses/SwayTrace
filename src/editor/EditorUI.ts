@@ -54,7 +54,7 @@ export interface SelectedMountainStats {
 export class EditorUI {
     private container: HTMLElement;
     private callbacks: EditorUICallbacks;
-    private currentTool: EditorTool = 'pen';
+    private currentTool: EditorTool = 'select';
 
     constructor(callbacks: EditorUICallbacks) {
         this.callbacks = callbacks;

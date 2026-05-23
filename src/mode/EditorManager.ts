@@ -55,7 +55,7 @@ export class EditorManager {
     private editorUI: EditorUI | null = null;
     
     // Input state
-    private currentTool: EditorTool = 'pen';
+    private currentTool: EditorTool = 'select';
     private selectedNodeId: string | null = null;
     // 8.3 — multi-selection. `selectedNodeId` is kept as the "primary"
     // (first / most-recently-clicked) for back-compat with single-select
@@ -383,8 +383,9 @@ export class EditorManager {
                 return;
             }
 
-            // 10.2 — selected decoration: Delete removes it.
-            if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible() && this.selectedDecorationId && this.editorState) {
+            // 10.2 — selected decoration: Delete removes it. (Skip while a
+            // text input is focused so Backspace edits the input instead.)
+            if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible() && !this.isTextInputFocused() && this.selectedDecorationId && this.editorState) {
                 this.editorState.removeDecoration(this.selectedDecorationId);
                 this.selectedDecorationId = null;
                 this.editorState.markDirty();
@@ -393,7 +394,7 @@ export class EditorManager {
                 return;
             }
             // E15/15.5 — selected mountains: Delete removes all of them.
-            if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible() && this.selectedTerrainFeatureIds.size > 0 && this.editorState) {
+            if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible() && !this.isTextInputFocused() && this.selectedTerrainFeatureIds.size > 0 && this.editorState) {
                 const ids = [...this.selectedTerrainFeatureIds];
                 if (ids.length > 5 && !window.confirm(`Delete ${ids.length} mountains?\n\nCan be undone with Cmd+Z.`)) {
                     e.preventDefault();
@@ -413,8 +414,9 @@ export class EditorManager {
                 e.preventDefault();
                 return;
             }
-            // Handle node deletion (single OR multi).
-            if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible()) {
+            // Handle node deletion (single OR multi). Skip while a text
+            // input is focused so Backspace edits the input.
+            if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible() && !this.isTextInputFocused()) {
                 if (this.editorPath && this.editorState && this.editorUI) {
                     const targets = this.selectedNodeIds.size > 0
                         ? [...this.selectedNodeIds]
@@ -445,38 +447,39 @@ export class EditorManager {
 
             // 8.1 — F to fit-all, 1 to reset to 1:1 centered.
             // 8.2 — V/P/L/D tool hotkeys, Esc returns to select + clears selection.
-            // 15.5 — skip when cmd/ctrl is held so OS shortcuts (Cmd+S/Z/R/V/...)
-            // and the editor's own Cmd+C/V/Z paths don't fall through to bare
-            // tool hotkeys like V→select or R→brush.
-            if (this.isVisible() && !this.isTextInputFocused() && !(e.metaKey || e.ctrlKey)) {
-                if (e.key === 'f' || e.key === 'F') {
+            // (Cmd+A / Cmd+Z lives in this block too, so we can't blanket-skip
+            // on cmd here — bare-letter hotkeys check `!e.metaKey && !e.ctrlKey`
+            // individually so Cmd+V doesn't fall through to V→select etc.)
+            if (this.isVisible() && !this.isTextInputFocused()) {
+                const noCmd = !(e.metaKey || e.ctrlKey);
+                if ((e.key === 'f' || e.key === 'F') && noCmd) {
                     this.fitViewToContent();
                     e.preventDefault();
-                } else if (e.key === '1') {
+                } else if (e.key === '1' && noCmd) {
                     if (this.editorViewport && this.editorState) {
                         this.editorViewport.reset(this.editorState.mapSize);
                     }
                     e.preventDefault();
-                } else if (e.key === 'v' || e.key === 'V') {
+                } else if ((e.key === 'v' || e.key === 'V') && noCmd) {
                     this.activateTool('select');
                     e.preventDefault();
-                } else if (e.key === 'p' || e.key === 'P') {
+                } else if ((e.key === 'p' || e.key === 'P') && noCmd) {
                     this.activateTool('pen');
                     e.preventDefault();
-                } else if (e.key === 'l' || e.key === 'L') {
+                } else if ((e.key === 'l' || e.key === 'L') && noCmd) {
                     this.activateTool('finish');
                     e.preventDefault();
-                } else if (e.key === 'd' || e.key === 'D') {
+                } else if ((e.key === 'd' || e.key === 'D') && noCmd) {
                     this.activateTool('decor');
                     if (!this.pickedSprite) {
                         this.spritePalette?.setVisibility(true);
                         showToast('Decor tool — pick a sprite from the palette, then click to place', 'info');
                     }
                     e.preventDefault();
-                } else if (e.key === 'r' || e.key === 'R') {
+                } else if ((e.key === 'r' || e.key === 'R') && noCmd) {
                     this.activateTool('brush');
                     e.preventDefault();
-                } else if (e.key === 'm' || e.key === 'M') {
+                } else if ((e.key === 'm' || e.key === 'M') && noCmd) {
                     this.activateTool('mountain');
                     e.preventDefault();
                 } else if (e.key === 'Escape') {
@@ -491,19 +494,19 @@ export class EditorManager {
                     this.refreshSeamOverrideUI();
                     this.updateMountainEditUI();
                     e.preventDefault();
-                } else if (e.key === '?') {
+                } else if (e.key === '?' && noCmd) {
                     this.showScaleAnchor = !this.showScaleAnchor;
                     try { localStorage.setItem('swaytrace.editor.scaleAnchor', this.showScaleAnchor ? '1' : '0'); } catch {}
                     e.preventDefault();
-                } else if (e.key === 'h' || e.key === 'H') {
+                } else if ((e.key === 'h' || e.key === 'H') && noCmd) {
                     this.showDepthHUD = !this.showDepthHUD;
                     try { localStorage.setItem('swaytrace.editor.depthHUD', this.showDepthHUD ? '1' : '0'); } catch {}
                     e.preventDefault();
-                } else if (e.key === 'x' || e.key === 'X') {
+                } else if ((e.key === 'x' || e.key === 'X') && noCmd) {
                     this.showCrossSection = !this.showCrossSection;
                     try { localStorage.setItem('swaytrace.editor.crossSection', this.showCrossSection ? '1' : '0'); } catch {}
                     e.preventDefault();
-                } else if (e.key === 'b' || e.key === 'B') {
+                } else if ((e.key === 'b' || e.key === 'B') && noCmd) {
                     this.openBridgeWizard();
                     e.preventDefault();
                 } else if (e.key === 'Tab') {
