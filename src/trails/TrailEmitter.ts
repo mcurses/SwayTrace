@@ -67,7 +67,7 @@ export class TrailEmitter {
                     overscore: player.score.driftScore > 30000,
                     tMs: nowMs,
                     a: color.a ?? 0.5,
-                    layer: (player.car as any).layer ?? 0,
+                    layer: player.car.layer ?? 0,
                 });
             }
         }
