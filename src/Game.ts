@@ -951,6 +951,8 @@ class Game {
                 // questions (Track.isUnderRealBridgeCrossing, etc.).
                 const worldSamples = samples.map(sm => ({ x: sm.x * s, y: sm.y * s }));
                 this.track.setCenterlineAnnotations(worldSamples, sampleAnnotations);
+                // E17 — width metadata for road grain rendering.
+                this.track.setCenterlineWidths((bundle.defaultWidth / 2) * s, widthSeries);
                 // Replace the DTW-based checkpoint generator (which expects
                 // outer+inner of a single track) with centerline-derived
                 // checkpoints — robust for any closed centerline including

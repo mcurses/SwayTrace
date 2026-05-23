@@ -7,6 +7,17 @@ import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
 import { TerrainFeature } from "../../editor/EditorState";
 import { expandMountainRings, mountainLayers, MountainRing } from "../../editor/mountainTerrain";
 
+// E17 — road grain tuning. Tweak here for global look adjustments.
+const GRAIN_STRIDE = 4;                  // every Nth centerline sample
+const GRAIN_DASH: [number, number] = [12, 7];
+const GRAIN_LINE_WIDTH = 1.5;
+const GRAIN_CENTER_ALPHA = 0.22;         // peak alpha at the road's centerline
+const GRAIN_EDGE_ALPHA = 0.0;            // fades to fully transparent at the road edges
+// Slightly lighter than the road fill rgb(60,60,60) so ticks read as
+// "highlight" rather than "shadow" against the road. Keep this close
+// to the road colour — too bright and it looks like a debug overlay.
+const GRAIN_RGB = '110,110,110';
+
 
 interface WallHit {
     distance: number;
@@ -85,6 +96,11 @@ class Track {
     // re-running the chunker per frame.
     private centerlineSamples: { x: number; y: number }[] = [];
     private centerlineAnnotations: SampleAnnotation[] = [];
+    // E17 — width metadata for road grain. halfWidth in world units;
+    // widthSeries is per-sample multipliers from EditorState's
+    // widthProfile (so per-node widthScale survives into the grain).
+    private centerlineHalfWidth: number = 0;
+    private centerlineWidthSeries: number[] = [];
     
     // Smooth rendering cache
     private smoothPath: Path2D | null = null;
@@ -327,6 +343,16 @@ class Track {
     }
 
     /**
+     * E17 — install per-sample width metadata so drawLayer can render
+     * road grain (perpendicular ticks) at the correct width. Called
+     * alongside setCenterlineAnnotations from Game.applyExtraRegions.
+     */
+    public setCenterlineWidths(halfWidthWorld: number, widthSeries: number[]): void {
+        this.centerlineHalfWidth = halfWidthWorld;
+        this.centerlineWidthSeries = widthSeries;
+    }
+
+    /**
      * E12.2 — Walk the centerline ahead of (x, y) in the (vx, vy) direction
      * and return the MAX layer seen across the next `lookahead` samples.
      * Returns null when no centerline has been installed.
@@ -472,6 +498,11 @@ class Track {
             ctx.fill(path, 'evenodd');
         }
 
+        // E17 — road grain. Painted on the road fill but BELOW walls
+        // so wall strokes stay crisp. Clipped to this layer's road
+        // shape so ticks don't bleed outside the asphalt.
+        this.drawRoadGrain(ctx, targetLayer);
+
         // Pass 2 — walls, clipped to the area NOT covered by any HIGHER
         // layer's chunk. Without this, a layer-0 wall passing under a
         // layer-1 bridge would visibly cross the bridge's own wall at the
@@ -512,6 +543,87 @@ class Track {
         // E15 — mountain rings are NOT painted here; WorldRenderer
         // paints them directly per layer in the composite pass to avoid
         // allocating per-layer canvases for terrain-only layers.
+    }
+
+    /**
+     * E17 — paint dense perpendicular dashed ticks on the road, one per
+     * `GRAIN_STRIDE`-th centerline sample. Each tick spans the full road
+     * width with a symmetric centre-bright gradient + dashed pattern so
+     * it reads as a subtle directional anchor rather than a debug line.
+     *
+     * Clipped to this layer's road shape so ticks don't poke past the
+     * walls. Silent no-op when centerline metadata isn't installed yet
+     * (e.g. first frame of a fresh track before applyExtraRegions runs).
+     */
+    private drawRoadGrain(ctx: CanvasRenderingContext2D, targetLayer: number): void {
+        if (this.centerlineSamples.length < 3) return;
+        if (this.centerlineHalfWidth <= 0) return;
+
+        // Build the clip path: union of every road path that belongs to
+        // this layer. Without it the ticks would bleed onto transparent
+        // pixels outside the road shape, which then composite onto the
+        // background as faint stray lines.
+        const clipPath = new Path2D();
+        let hasClip = false;
+        if (targetLayer === 0 && !this.suppressPrimary) {
+            if (this.useSmoothRendering && this.smoothPath) {
+                clipPath.addPath(this.smoothPath);
+                hasClip = true;
+            }
+        }
+        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
+            if ((this.extraLayerForRender[i] ?? 0) !== targetLayer) continue;
+            clipPath.addPath(drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension));
+            hasClip = true;
+        }
+        if (!hasClip) return;
+
+        ctx.save();
+        ctx.clip(clipPath, 'evenodd');
+        ctx.setLineDash(GRAIN_DASH);
+        ctx.lineWidth = GRAIN_LINE_WIDTH;
+        ctx.lineCap = 'butt';
+
+        const samples = this.centerlineSamples;
+        const annotations = this.centerlineAnnotations;
+        const halfWidth = this.centerlineHalfWidth;
+        const widths = this.centerlineWidthSeries;
+        const N = samples.length;
+
+        for (let i = 0; i < N; i += GRAIN_STRIDE) {
+            if ((annotations[i]?.layer ?? 0) !== targetLayer) continue;
+
+            // Tangent at sample i — use neighbours so curves don't get
+            // a perpendicular relative to a degenerate single edge.
+            const prev = samples[(i - 1 + N) % N];
+            const next = samples[(i + 1) % N];
+            let tx = next.x - prev.x;
+            let ty = next.y - prev.y;
+            const tLen = Math.hypot(tx, ty);
+            if (tLen === 0) continue;
+            tx /= tLen; ty /= tLen;
+
+            const w = halfWidth * (widths[i] ?? 1);
+            const nx = -ty, ny = tx;
+            const p = samples[i];
+            const ax = p.x + nx * w, ay = p.y + ny * w;
+            const bx = p.x - nx * w, by = p.y - ny * w;
+
+            // Center-bright symmetric gradient: 0 → CENTER_ALPHA → 0.
+            const grad = ctx.createLinearGradient(ax, ay, bx, by);
+            grad.addColorStop(0,   `rgba(${GRAIN_RGB},${GRAIN_EDGE_ALPHA})`);
+            grad.addColorStop(0.5, `rgba(${GRAIN_RGB},${GRAIN_CENTER_ALPHA})`);
+            grad.addColorStop(1,   `rgba(${GRAIN_RGB},${GRAIN_EDGE_ALPHA})`);
+            ctx.strokeStyle = grad;
+
+            ctx.beginPath();
+            ctx.moveTo(ax, ay);
+            ctx.lineTo(bx, by);
+            ctx.stroke();
+        }
+
+        ctx.setLineDash([]);
+        ctx.restore();
     }
 
     /**
