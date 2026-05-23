@@ -550,19 +550,22 @@ class Game {
 
         this.checkIdlePlayers();
 
-        // Handle trails overdraw counter — E13.3 per-layer wash.
-        // Each layer's trails canvas washes with that layer's own surface
-        // (from trackLayerCanvases). The wash within each layer is the
-        // same mechanism as before; per-layer scoping is what keeps the
-        // bridge alpha fade from being defeated by an accumulating opaque
-        // bridge-image in the trails layer.
+        // Handle trails overdraw counter — E13.5 uniform alpha-fade wash.
+        // The old overlayImage(surface, 0.1) wash worked ONLY where the
+        // surface had opaque content (it just blended trails toward the
+        // surface colour). Where the surface was transparent (off-track,
+        // or where this layer's chunks don't reach), trails never faded —
+        // they stayed vivid forever. That produced the user-reported
+        // "hard cut at bridge boundary": trails on the bridge fade to
+        // grey-on-grey (invisible), trails off the road stay vivid
+        // (visible). destination-out fade applies uniformly to every
+        // pixel regardless of what's drawn underneath, so trails fade
+        // at the same rate everywhere. Slow rate (0.04) keeps the cool
+        // fade-over-time look without making trails invisible in seconds.
         if (this.trailsOverdrawCounter > 200) {
             this.trailsOverdrawCounter = 0;
-            for (const [layer, trailsCanvas] of this.trailsByLayer) {
-                const surface = this.trackLayerCanvases?.get(layer);
-                if (surface) {
-                    trailsCanvas.overlayImage(surface, 0.1);
-                }
+            for (const [, trailsCanvas] of this.trailsByLayer) {
+                trailsCanvas.fadeOut(0.04);
             }
         } else {
             this.trailsOverdrawCounter += 1;

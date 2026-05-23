@@ -37,19 +37,11 @@ export async function run({ page, outDir }) {
         }));
         a.simulateDrive(path, { forceRender: true });
 
-        // Force N wash cycles by calling the trails overlayImage directly.
-        // Each overlayImage paints surface(L) onto trails(L) at 10% alpha.
-        // The bug: each wash dilutes existing trail paint toward road grey;
-        // after many cycles the trail pixel approaches road grey (60,60,60)
-        // and disappears against the bridge surface.
+        // Force N wash cycles using the runtime's mechanism (fadeOut).
         const trailsByLayer = g['trailsByLayer'];
-        const trackLayerCanvases = g['trackLayerCanvases'];
         const WASH_CYCLES = 10;
         for (let n = 0; n < WASH_CYCLES; n++) {
-            for (const [layer, tc] of trailsByLayer) {
-                const surf = trackLayerCanvases.get(layer);
-                if (surf) tc.overlayImage(surf, 0.1);
-            }
+            for (const [, tc] of trailsByLayer) tc.fadeOut(0.04);
         }
 
         // Now settle on the bridge and render so the composite reflects the

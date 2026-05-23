@@ -112,6 +112,31 @@ export default class TiledCanvas {
         return this.tileSize; 
     }
 
+    /**
+     * E13.5 — Per-tile alpha fade via destination-out. Each call reduces
+     * every pixel's alpha by `amount` (0..1), independent of colour.
+     * Used as the trails wash so trail PAINT keeps its original colour
+     * as it fades toward transparent — the wash baking grey caused
+     * trails on the bridge surface (also grey) to vanish entirely,
+     * producing the "hard cut at bridge boundary" the user reported.
+     * Off-bridge visual is preserved: trails blend through to the road
+     * grey beneath them, looking essentially the same as before.
+     */
+    fadeOut(amount: number): void {
+        for (let tileY = 0; tileY < this.tilesY; tileY++) {
+            for (let tileX = 0; tileX < this.tilesX; tileX++) {
+                const tile = this.tiles[tileY][tileX];
+                if (tile.width === 0 || tile.height === 0) continue;
+                const ctx = tile.getContext('2d');
+                ctx.save();
+                ctx.globalCompositeOperation = 'destination-out';
+                ctx.fillStyle = `rgba(0,0,0,${amount})`;
+                ctx.fillRect(0, 0, tile.width, tile.height);
+                ctx.restore();
+            }
+        }
+    }
+
     overlayImage(imageCanvas: HTMLCanvasElement, globalAlpha: number = 1): void {
         for (let tileY = 0; tileY < this.tilesY; tileY++) {
             for (let tileX = 0; tileX < this.tilesX; tileX++) {

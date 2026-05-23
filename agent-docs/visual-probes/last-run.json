@@ -1,5 +1,5 @@
 {
-  "at": "2026-05-23T08:18:23.722Z",
+  "at": "2026-05-23T08:40:36.382Z",
   "results": [
     {
       "name": "01-bridge-fade-on-ramp-approach",
@@ -57,25 +57,31 @@
           "alpha1": 1
         }
       ],
-      "durationMs": 194
+      "durationMs": 183
     },
     {
       "name": "02-trails-visible-on-bridge",
       "pass": true,
-      "message": "layer1 alpha=1.00, 10/10 stamp pixels carry trail color in composite. trails(1)-canvas samples: (202,38,148/153), (202,38,148/153), (202,38,148/153)",
-      "durationMs": 278
+      "message": "layer1 alpha=1.00, 10/10 stamp pixels carry trail color in composite. trails(1)-canvas samples: (249,31,178/123), (249,31,178/123), (249,31,178/123)",
+      "durationMs": 268
     },
     {
       "name": "03-trails-survive-wash-on-bridge",
       "pass": true,
-      "message": "10 wash cycles, 41/41 stamps distinguishable from bridge grey (100%). trails(1): (91,56,79/213), (91,56,79/213), (91,56,79/213). composite: (0,0,0), (86,57,76), (86,57,76)",
-      "durationMs": 459
+      "message": "10 wash cycles, 41/41 stamps distinguishable from bridge grey (100%). trails(1): (251,45,180/68), (251,45,180/68), (251,45,180/68). composite: (0,0,0), (111,56,92), (111,56,92)",
+      "durationMs": 376
     },
     {
       "name": "04-trails-on-bridge-coverage-theory",
       "pass": true,
-      "message": "trails(1) red stamp visible through composite on bridge. xy={\"x\":3341,\"y\":2256} trails(1)=(181,25,36/234) surface(0)=(0,0,0/0) surface(1)=(60,60,60/255) surface(2)=(60,60,60/255) composite=(143,36,44/255) alphas={\"0\":1,\"1\":1,\"2\":0.35} dToL2=-32",
-      "durationMs": 241
+      "message": "trails(1) red stamp visible through composite on bridge. xy={\"x\":3341,\"y\":2256} trails(1)=(253,9,38/162) surface(0)=(0,0,0/0) surface(1)=(60,60,60/255) surface(2)=(60,60,60/255) composite=(183,28,46/255) alphas={\"0\":1,\"1\":1,\"2\":0.35} dToL2=-32",
+      "durationMs": 240
+    },
+    {
+      "name": "05-trails-hard-cut-at-bridge-boundary",
+      "pass": true,
+      "message": "after 20 wash cycles: on-bridge trail visibility 100% (avg dist 38.6), off-bridge 100% (avg dist 37.4)",
+      "durationMs": 423
     }
   ]
 }
