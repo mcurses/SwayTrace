@@ -1,10 +1,28 @@
 /**
- * Root view of the editor chrome. Story 16.1 ships an empty placeholder
- * — real panels land in S2 (tool palette + action bar) and S3 (context
- * inspector).
+ * Root view of the editor chrome (React/Mantine). E16/S2 ships the
+ * tool palette and the top action bar. Inspector panels (Track, Node,
+ * Mountain, Mountain brush) land in S3. Hotkey modal in S4.
  */
-import React from 'react';
-import { EditorUICallbacks } from '../editorChromeTypes';
+import React, { useRef } from 'react';
+import { ActionIcon, Button, Group, Indicator, Paper, Stack, Tooltip } from '@mantine/core';
+import {
+    IconArrowBackUp,
+    IconArrowForwardUp,
+    IconBrush,
+    IconCircleDot,
+    IconDownload,
+    IconFlag,
+    IconHammer,
+    IconHelp,
+    IconMountain,
+    IconPencil,
+    IconPhoto,
+    IconPlayerPlay,
+    IconPointer,
+    IconUpload,
+    IconDeviceFloppy,
+} from '@tabler/icons-react';
+import { EditorTool, EditorUICallbacks, TOOL_HOTKEYS } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
 
 interface EditorChromeProps {
@@ -12,7 +30,177 @@ interface EditorChromeProps {
     callbacks: EditorUICallbacks;
 }
 
-export function EditorChrome(_props: EditorChromeProps): React.ReactElement | null {
-    // Placeholder. S2 fills this in.
-    return null;
+// Icon glyph per tool. Falling back to a generic IconCircleDot would be
+// silent — instead, list every tool here so the compiler complains if a
+// new EditorTool is added without an icon.
+const TOOL_ICONS: Record<EditorTool, React.ReactNode> = {
+    pen: <IconPencil size={20} stroke={1.6} />,
+    select: <IconPointer size={20} stroke={1.6} />,
+    finish: <IconFlag size={20} stroke={1.6} />,
+    decor: <IconPhoto size={20} stroke={1.6} />,
+    brush: <IconBrush size={20} stroke={1.6} />,
+    mountain: <IconMountain size={20} stroke={1.6} />,
+};
+
+const TOOL_LABELS: Record<EditorTool, string> = {
+    pen: 'Pen',
+    select: 'Select',
+    finish: 'Finish',
+    decor: 'Decor',
+    brush: 'Brush',
+    mountain: 'Mountain',
+};
+
+const TOOL_ORDER: EditorTool[] = ['select', 'pen', 'finish', 'decor', 'brush', 'mountain'];
+
+export function EditorChrome(props: EditorChromeProps): React.ReactElement | null {
+    if (!props.state.visible) return null;
+    return (
+        <>
+            <ToolPalette {...props} />
+            <ActionBar {...props} />
+        </>
+    );
+}
+
+function ToolPalette({ state, callbacks }: EditorChromeProps): React.ReactElement {
+    return (
+        <Paper
+            shadow="md"
+            radius="md"
+            p={6}
+            withBorder
+            style={{
+                position: 'fixed',
+                left: 12,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                pointerEvents: 'auto',
+                backgroundColor: 'rgba(20, 22, 28, 0.92)',
+            }}
+        >
+            <Stack gap={4}>
+                {TOOL_ORDER.map((tool) => {
+                    const active = state.currentTool === tool;
+                    const label = `${TOOL_LABELS[tool]} (${TOOL_HOTKEYS[tool]})`;
+                    return (
+                        <Tooltip key={tool} label={label} position="right" withArrow>
+                            <ActionIcon
+                                variant={active ? 'filled' : 'subtle'}
+                                color={active ? 'blue' : 'gray'}
+                                size="lg"
+                                aria-label={label}
+                                onClick={() => callbacks.onToolChange(tool)}
+                            >
+                                {TOOL_ICONS[tool] ?? <IconCircleDot size={20} />}
+                            </ActionIcon>
+                        </Tooltip>
+                    );
+                })}
+            </Stack>
+        </Paper>
+    );
+}
+
+function ActionBar({ state, callbacks }: EditorChromeProps): React.ReactElement {
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
+    return (
+        <Paper
+            shadow="md"
+            radius="md"
+            p={8}
+            withBorder
+            style={{
+                position: 'fixed',
+                top: 12,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                pointerEvents: 'auto',
+                backgroundColor: 'rgba(20, 22, 28, 0.92)',
+            }}
+        >
+            <Group gap={6}>
+                <Button
+                    size="xs"
+                    color="green"
+                    leftSection={<IconPlayerPlay size={14} />}
+                    onClick={callbacks.onPlay}
+                >
+                    Play
+                </Button>
+                <Indicator color="orange" disabled={!state.saveDirty} processing={state.saveDirty} size={8}>
+                    <Button
+                        size="xs"
+                        variant={state.saveDirty ? 'filled' : 'default'}
+                        color={state.saveDirty ? 'orange' : 'gray'}
+                        leftSection={<IconDeviceFloppy size={14} />}
+                        onClick={callbacks.onSave}
+                        title={state.saveDirty ? 'Unsaved changes — click to save' : 'No unsaved changes'}
+                    >
+                        Save
+                    </Button>
+                </Indicator>
+                <Tooltip label="Undo (Cmd+Z)">
+                    <ActionIcon
+                        variant="default"
+                        size="lg"
+                        disabled={!state.canUndo}
+                        onClick={callbacks.onUndo}
+                        aria-label="Undo"
+                    >
+                        <IconArrowBackUp size={16} />
+                    </ActionIcon>
+                </Tooltip>
+                <Tooltip label="Redo (Cmd+Shift+Z)">
+                    <ActionIcon
+                        variant="default"
+                        size="lg"
+                        disabled={!state.canRedo}
+                        onClick={callbacks.onRedo}
+                        aria-label="Redo"
+                    >
+                        <IconArrowForwardUp size={16} />
+                    </ActionIcon>
+                </Tooltip>
+                <Button size="xs" variant="default" leftSection={<IconDownload size={14} />} onClick={callbacks.onExport}>
+                    Export
+                </Button>
+                <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<IconUpload size={14} />}
+                    onClick={() => fileInputRef.current?.click()}
+                >
+                    Import
+                </Button>
+                <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) callbacks.onImport(f);
+                        // Reset so importing the same file twice still fires onChange.
+                        e.target.value = '';
+                    }}
+                />
+                <Button
+                    size="xs"
+                    color="red"
+                    variant="outline"
+                    leftSection={<IconHammer size={14} />}
+                    onClick={callbacks.onRebuildFromCenterline}
+                    title="Discard manual bounds & rebuild from centerline (Cmd+Z to undo)"
+                >
+                    Rebuild
+                </Button>
+                <Tooltip label="Keyboard shortcuts">
+                    <ActionIcon variant="default" size="lg" onClick={callbacks.onShowHelp} aria-label="Help">
+                        <IconHelp size={16} />
+                    </ActionIcon>
+                </Tooltip>
+            </Group>
+        </Paper>
+    );
 }

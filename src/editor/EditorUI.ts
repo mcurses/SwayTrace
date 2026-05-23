@@ -5,11 +5,12 @@ import {
     EditorUICallbacks,
     MountainSettings,
     SelectedMountainStats,
+    IEditorChrome,
 } from './editorChromeTypes';
 export type { EditorTool, EditorUICallbacks, MountainSettings, SelectedMountainStats };
 export { TOOL_HOTKEYS };
 
-export class EditorUI {
+export class EditorUI implements IEditorChrome {
     private container: HTMLElement;
     private callbacks: EditorUICallbacks;
     private currentTool: EditorTool = 'select';

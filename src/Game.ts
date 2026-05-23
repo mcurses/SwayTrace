@@ -28,7 +28,7 @@ import { EditorState } from "./editor/EditorState";
 import { EditorViewport } from "./editor/EditorViewport";
 import { EditorPath } from "./editor/EditorPath";
 import { BoundsGenerator } from "./editor/BoundsGenerator";
-import { EditorUI } from "./editor/EditorUI";
+import { EditorChromeAdapter as EditorUI } from "./editor/react/EditorChromeAdapter";
 import { Serializer } from "./editor/Serializer";
 import { Integrations } from "./editor/Integrations";
 import { fetchSharedTrack, isSharedTrackId, localIdForShared } from "./net/TrackSharingClient";

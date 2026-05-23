@@ -28,6 +28,41 @@ export interface SelectedMountainStats {
     seed: number | null;
 }
 
+// 16.1 — public surface the EditorManager calls into. Both the legacy
+// imperative `EditorUI` and the React `EditorChromeAdapter` implement
+// it, so the DI slot can accept either while the migration is in
+// flight. Once S5 deletes the legacy class, this interface stays as
+// the contract.
+export interface IEditorChrome {
+    setActiveTool(tool: EditorTool): void;
+    // EditorManager passes its `EditorState` instance; the chrome only
+    // needs the few primitive fields it reads. Using `unknown` here
+    // would push casts onto callers, so accept the structural subset.
+    updateValues(state: {
+        defaultWidth: number;
+        resampleN: number;
+        applyAutoShrink: boolean;
+        trackName: string;
+    }): void;
+    updateMountainSelection(stats: SelectedMountainStats | null): void;
+    updateNodeSelection(
+        selectedNodeId: string | null,
+        nodes: { id: string; type?: string; widthScale?: number; layer?: number; handleIn?: unknown; handleOut?: unknown }[],
+    ): void;
+    setSaveDirty(dirty: boolean): void;
+    setUndoState(canUndo: boolean, canRedo: boolean): void;
+    setNodeWidthControlEnabled(enabled: boolean): void;
+    setNodeWidthControlValue(value: number): void;
+    setNodeLayerControlEnabled(enabled: boolean): void;
+    setNodeLayerControlValue(value: number): void;
+    setSeamOverrideUI(visible: boolean, kind?: 'ramp' | 'portal', launchZVelocity?: number): void;
+    show(): void;
+    hide(): void;
+    destroy(): void;
+}
+
+export type IEditorChromeCtor = new (callbacks: EditorUICallbacks) => IEditorChrome;
+
 export interface EditorUICallbacks {
     onToolChange: (tool: EditorTool) => void;
     onWidthChange: (width: number) => void;

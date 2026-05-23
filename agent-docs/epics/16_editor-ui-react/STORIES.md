@@ -72,14 +72,16 @@ EditorManager at all.
 
 ## Story 16.2 — Tool palette + action bar in Mantine
 
-- [ ] Left rail tool palette with the six tools as icon buttons
-  (`@tabler/icons-react` if already in deps; else simple text glyphs).
-  Active tool gets a Mantine `data-active` style.
-- [ ] Top action bar with Play / Save / Undo / Redo / Export / Import /
+- [x] Left rail tool palette with the six tools as icon buttons
+  (`@tabler/icons-react`). Active tool gets a Mantine filled variant.
+- [x] Top action bar with Play / Save / Undo / Redo / Export / Import /
   Rebuild / Hotkeys, in that visual order. Save shows a Mantine
   `Indicator` dot for dirty. Undo / Redo disable when stack empty.
-- [ ] Tool hotkeys still work — bindings stay in `EditorManager`
+- [x] Tool hotkeys still work — bindings stay in `EditorManager`
   (handleKeyDown), the UI just calls back the same `onToolChange`.
+- [x] `IEditorChrome` interface added to `editorChromeTypes.ts`; both
+  legacy `EditorUI` and the new `EditorChromeAdapter` implement it so
+  EditorManager's dep slot accepts either. Game.ts wires the adapter.
 
 ## Story 16.3 — Context-sensitive inspector
 

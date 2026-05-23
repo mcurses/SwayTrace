@@ -12,7 +12,7 @@ import { TrackRegion } from '../editor/EditorState';
 import { applyBridgeWizard, BridgeWizardOptions } from '../editor/bridgeWizard';
 import { SpritePalette, SpriteEntry } from '../editor/SpritePalette';
 import { computeBrushStamps, stampsToDecorations, BrushSettings } from '../editor/brushTool';
-import { EditorUI, EditorTool, MountainSettings } from '../editor/EditorUI';
+import { EditorTool, MountainSettings, IEditorChrome, IEditorChromeCtor } from '../editor/editorChromeTypes';
 import { showToast } from '../editor/toast';
 import { TerrainFeature } from '../editor/EditorState';
 import { expandMountainRings } from '../editor/mountainTerrain';
@@ -26,7 +26,7 @@ export interface EditorManagerDeps {
     EditorViewport: typeof EditorViewport;
     EditorPath: typeof EditorPath;
     BoundsGenerator: typeof BoundsGenerator;
-    EditorUI: typeof EditorUI;
+    EditorUI: IEditorChromeCtor;
     Serializer: typeof Serializer;
     Integrations: typeof Integrations;
 }
@@ -52,7 +52,7 @@ export class EditorManager {
     private editorViewport: EditorViewport | null = null;
     private editorPath: EditorPath | null = null;
     private boundsGenerator: BoundsGenerator | null = null;
-    private editorUI: EditorUI | null = null;
+    private editorUI: IEditorChrome | null = null;
     
     // Input state
     private currentTool: EditorTool = 'select';

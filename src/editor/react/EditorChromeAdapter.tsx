@@ -16,10 +16,10 @@ import React from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
 import '@mantine/core/styles.css';
-import { EditorState } from '../EditorState';
 import {
     EditorTool,
     EditorUICallbacks,
+    IEditorChrome,
     SelectedMountainStats,
 } from '../editorChromeTypes';
 import { EditorChrome } from './EditorChrome';
@@ -80,7 +80,7 @@ const INITIAL_STATE: EditorChromeState = {
     mountainSelection: null,
 };
 
-export class EditorChromeAdapter {
+export class EditorChromeAdapter implements IEditorChrome {
     private container: HTMLDivElement;
     private root: Root;
     private callbacks: EditorUICallbacks;
@@ -121,7 +121,7 @@ export class EditorChromeAdapter {
         this.patch({ currentTool: tool });
     }
 
-    public updateValues(state: EditorState): void {
+    public updateValues(state: { defaultWidth: number; resampleN: number; applyAutoShrink: boolean; trackName: string }): void {
         this.patch({
             track: {
                 defaultWidth: state.defaultWidth,
