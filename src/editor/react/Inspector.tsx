@@ -1,0 +1,378 @@
+/**
+ * Right-side inspector: context-sensitive panels.
+ *
+ * Mountain-brush settings show only while the Mountain tool is active.
+ * Mountain stats / Node panel / Track settings render based on the
+ * selection summary EditorManager pushes via the adapter.
+ */
+import React, { useEffect, useState } from 'react';
+import {
+    ActionIcon,
+    Checkbox,
+    Collapse,
+    Divider,
+    Group,
+    NumberInput,
+    Paper,
+    Select,
+    Slider,
+    Stack,
+    Text,
+    TextInput,
+    Title,
+    Tooltip,
+} from '@mantine/core';
+import { IconChevronDown, IconChevronUp } from '@tabler/icons-react';
+import { EditorUICallbacks } from '../editorChromeTypes';
+import { EditorChromeState } from './EditorChromeAdapter';
+
+interface InspectorProps {
+    state: EditorChromeState;
+    callbacks: EditorUICallbacks;
+}
+
+export function Inspector({ state, callbacks }: InspectorProps): React.ReactElement {
+    const showMountainBrush = state.currentTool === 'mountain';
+    const showMountainStats = (state.mountainSelection?.count ?? 0) > 0;
+    const showNodePanel = !!state.nodeSelection.selectedNodeId;
+
+    // Lifted here so brush settings and Deep BG config survive tool /
+    // selection changes (the legacy imperative UI never re-mounted its
+    // panels — state lived in the DOM nodes).
+    const [mountainBrushSettings, setMountainBrushSettings] = useState<MountainBrushSettingsLocal>(MOUNTAIN_BRUSH_DEFAULTS);
+    const [deepBg, setDeepBg] = useState<DeepBgLocal>(DEEP_BG_DEFAULTS);
+
+    return (
+        <Paper
+            shadow="md"
+            radius="md"
+            p={10}
+            withBorder
+            style={{
+                position: 'fixed',
+                right: 12,
+                top: 70, // clear the action bar
+                width: 280,
+                maxHeight: 'calc(100vh - 90px)',
+                overflowY: 'auto',
+                pointerEvents: 'auto',
+                backgroundColor: 'rgba(20, 22, 28, 0.92)',
+                color: '#e0e0e0',
+            }}
+        >
+            <Stack gap="md">
+                {showMountainBrush && (
+                    <MountainBrushPanel
+                        settings={mountainBrushSettings}
+                        setSettings={setMountainBrushSettings}
+                        callbacks={callbacks}
+                    />
+                )}
+                {showMountainStats && (
+                    <MountainStatsPanel state={state} callbacks={callbacks} />
+                )}
+                {showNodePanel && (
+                    <NodePanel state={state} callbacks={callbacks} />
+                )}
+                <TrackSettingsPanel
+                    state={state}
+                    callbacks={callbacks}
+                    deepBg={deepBg}
+                    setDeepBg={setDeepBg}
+                />
+            </Stack>
+        </Paper>
+    );
+}
+
+// ---- Mountain brush placement settings (active when tool=mountain) ----
+
+interface MountainBrushSettingsLocal {
+    baseLayer: number;
+    peakLayer: number;
+    baseRadius: number;
+    spacing: number;
+}
+
+const MOUNTAIN_BRUSH_DEFAULTS: MountainBrushSettingsLocal = {
+    baseLayer: 0,
+    peakLayer: 10,
+    baseRadius: 240,
+    spacing: 280,
+};
+
+interface MountainBrushPanelProps {
+    settings: MountainBrushSettingsLocal;
+    setSettings: React.Dispatch<React.SetStateAction<MountainBrushSettingsLocal>>;
+    callbacks: EditorUICallbacks;
+}
+
+function MountainBrushPanel({ settings, setSettings, callbacks }: MountainBrushPanelProps): React.ReactElement {
+    // Fire defaults on first mount so EditorManager picks them up. Lives
+    // here (not in Inspector) so it fires only once the panel first shows,
+    // matching the legacy "fire on tool switch" behaviour.
+    useEffect(() => {
+        callbacks.onMountainSettingsChange({ ...settings });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    const update = <K extends keyof MountainBrushSettingsLocal>(key: K, value: number) => {
+        const next = { ...settings, [key]: value };
+        setSettings(next);
+        callbacks.onMountainSettingsChange({ ...next });
+    };
+    return (
+        <Stack gap={6}>
+            <Title order={6} c="yellow.4">Mountain brush</Title>
+            <NumberInput label="Base layer" value={settings.baseLayer} min={-100} max={10}
+                onChange={(v) => update('baseLayer', toNum(v, settings.baseLayer))} size="xs" />
+            <NumberInput label="Peak layer" value={settings.peakLayer} min={-100} max={10}
+                onChange={(v) => update('peakLayer', toNum(v, settings.peakLayer))} size="xs" />
+            <LabeledSlider label="Base radius" value={settings.baseRadius} min={40} max={800} step={10}
+                onChange={(v) => update('baseRadius', v)} />
+            <LabeledSlider label="Spacing" value={settings.spacing} min={60} max={800} step={10}
+                onChange={(v) => update('spacing', v)} />
+        </Stack>
+    );
+}
+
+// ---- Mountain stats (one OR many selected) ----
+
+type MountainField = 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed';
+
+function MountainStatsPanel({ state, callbacks }: InspectorProps): React.ReactElement | null {
+    const stats = state.mountainSelection;
+    if (!stats || stats.count === 0) return null;
+    const header = stats.count === 1 ? 'Selected mountain' : `${stats.count} mountains selected`;
+    const numField = (label: string, field: MountainField, min: number, max: number, step: number) => {
+        const v = stats[field];
+        return (
+            <NumberInput
+                key={field}
+                label={label}
+                value={v ?? ''}
+                min={min}
+                max={max}
+                step={step}
+                placeholder="—"
+                onChange={(val) => {
+                    if (val === '' || val === null || val === undefined) return;
+                    callbacks.onSelectedMountainsEdit(field, toNum(val, 0));
+                }}
+                size="xs"
+            />
+        );
+    };
+    return (
+        <Stack gap={6}>
+            <Title order={6} c="yellow.4">{header}</Title>
+            {numField('Base layer', 'baseLayer', -100, 10, 1)}
+            {numField('Peak layer', 'peakLayer', -100, 10, 1)}
+            {numField('Base radius', 'baseRadius', 20, 2000, 10)}
+            {numField('Seed', 'seed', 0, 2147483647, 1)}
+        </Stack>
+    );
+}
+
+// ---- Node panel ----
+
+function NodePanel({ state, callbacks }: InspectorProps): React.ReactElement | null {
+    const { selectedNodeId, nodes } = state.nodeSelection;
+    if (!selectedNodeId) return null;
+    const node = nodes.find((n) => n.id === selectedNodeId);
+    const typeText = node?.type === 'smooth' ? 'Smooth' : 'Corner';
+    const hasHandles = !!(node?.handleIn || node?.handleOut);
+    return (
+        <Stack gap={6}>
+            <Title order={6} c="dimmed">Node: {typeText}{hasHandles ? ' (has handles)' : ''}</Title>
+            <LabeledSlider
+                label="Node Width"
+                value={state.nodeControls.widthValue}
+                min={0.2}
+                max={3.0}
+                step={0.05}
+                disabled={!state.nodeControls.widthEnabled}
+                onChange={callbacks.onNodeWidthChange}
+                format={(v) => v.toFixed(2)}
+            />
+            <NumberInput
+                label="Node Layer"
+                value={state.nodeControls.layerValue}
+                min={-100}
+                max={10}
+                step={1}
+                disabled={!state.nodeControls.layerEnabled}
+                onChange={(v) => callbacks.onNodeLayerChange(toNum(v, state.nodeControls.layerValue))}
+                size="xs"
+            />
+            {state.seamOverride.visible && <SeamOverrideRow state={state} callbacks={callbacks} />}
+        </Stack>
+    );
+}
+
+function SeamOverrideRow({ state, callbacks }: InspectorProps): React.ReactElement {
+    const { kind, launchZVelocity } = state.seamOverride;
+    return (
+        <Stack gap={4} pt={4} style={{ borderTop: '1px solid #444' }}>
+            <Text size="xs" c="yellow.4" fw={600}>Seam (layer-change) overrides:</Text>
+            <Select
+                label="Kind"
+                size="xs"
+                value={kind ?? 'portal'}
+                data={['portal', 'ramp']}
+                onChange={(v) => v && callbacks.onSeamKindChange(v as 'ramp' | 'portal')}
+            />
+            <LabeledSlider
+                label="Launch ZVel"
+                value={launchZVelocity ?? 0}
+                min={0}
+                max={2000}
+                step={10}
+                onChange={callbacks.onSeamLaunchVelocityChange}
+            />
+        </Stack>
+    );
+}
+
+// ---- Track settings (collapsible) ----
+
+interface DeepBgLocal {
+    enabled: boolean;
+    layer: number;
+    sprite: string;
+    depth: number;
+}
+const DEEP_BG_DEFAULTS: DeepBgLocal = {
+    enabled: false,
+    layer: 1,
+    sprite: 'assets/decor/parallax/chasm.svg',
+    depth: 0.3,
+};
+
+interface TrackSettingsPanelProps {
+    state: EditorChromeState;
+    callbacks: EditorUICallbacks;
+    deepBg: DeepBgLocal;
+    setDeepBg: React.Dispatch<React.SetStateAction<DeepBgLocal>>;
+}
+
+function TrackSettingsPanel({ state, callbacks, deepBg, setDeepBg }: TrackSettingsPanelProps): React.ReactElement {
+    const [open, setOpen] = useState(false);
+    const fireDeep = (next: DeepBgLocal) => {
+        setDeepBg(next);
+        callbacks.onDeepBackgroundChange(
+            next.enabled ? { layer: next.layer, sprite: next.sprite, depth: next.depth } : undefined,
+        );
+    };
+    return (
+        <Stack gap={6}>
+            <Group justify="space-between" wrap="nowrap" style={{ cursor: 'pointer' }} onClick={() => setOpen((o) => !o)}>
+                <Title order={6}>Track settings</Title>
+                <Tooltip label={open ? 'Collapse' : 'Expand'}>
+                    <ActionIcon size="sm" variant="subtle">
+                        {open ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
+                    </ActionIcon>
+                </Tooltip>
+            </Group>
+            <Collapse in={open}>
+                <Stack gap={6}>
+                    <TextInput
+                        label="Track Name"
+                        size="xs"
+                        value={state.track.trackName}
+                        onChange={(e) => callbacks.onTrackNameChange(e.currentTarget.value)}
+                    />
+                    <LabeledSlider
+                        label="Width"
+                        value={state.track.defaultWidth}
+                        min={50}
+                        max={600}
+                        step={1}
+                        onChange={callbacks.onWidthChange}
+                    />
+                    <NumberInput
+                        label="Resample N"
+                        value={state.track.resampleN}
+                        min={64}
+                        max={2048}
+                        step={1}
+                        size="xs"
+                        onChange={(v) => callbacks.onResampleChange(toNum(v, state.track.resampleN))}
+                    />
+                    <Checkbox
+                        label="Auto-Shrink"
+                        checked={state.track.applyAutoShrink}
+                        onChange={(e) => callbacks.onAutoShrinkToggle(e.currentTarget.checked)}
+                        size="xs"
+                    />
+                    <Divider />
+                    <Text size="xs" c="dimmed" fw={600}>Deep BG (rare)</Text>
+                    <Checkbox
+                        label="Enabled"
+                        checked={deepBg.enabled}
+                        onChange={(e) => fireDeep({ ...deepBg, enabled: e.currentTarget.checked })}
+                        size="xs"
+                    />
+                    <NumberInput
+                        label="Layer"
+                        value={deepBg.layer}
+                        min={0}
+                        max={5}
+                        step={1}
+                        size="xs"
+                        disabled={!deepBg.enabled}
+                        onChange={(v) => fireDeep({ ...deepBg, layer: toNum(v, deepBg.layer) })}
+                    />
+                    <TextInput
+                        label="Sprite"
+                        value={deepBg.sprite}
+                        size="xs"
+                        disabled={!deepBg.enabled}
+                        onChange={(e) => fireDeep({ ...deepBg, sprite: e.currentTarget.value })}
+                    />
+                    <NumberInput
+                        label="Depth (0=locked, 1=normal)"
+                        value={deepBg.depth}
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        size="xs"
+                        disabled={!deepBg.enabled}
+                        onChange={(v) => fireDeep({ ...deepBg, depth: toNum(v, deepBg.depth) })}
+                    />
+                </Stack>
+            </Collapse>
+        </Stack>
+    );
+}
+
+// ---- Shared bits ----
+
+function LabeledSlider(props: {
+    label: string;
+    value: number;
+    min: number;
+    max: number;
+    step?: number;
+    disabled?: boolean;
+    onChange: (value: number) => void;
+    format?: (value: number) => string;
+}): React.ReactElement {
+    const { label, value, min, max, step, disabled, onChange, format } = props;
+    return (
+        <Stack gap={2}>
+            <Group justify="space-between" wrap="nowrap">
+                <Text size="xs" c="dimmed">{label}</Text>
+                <Text size="xs">{format ? format(value) : value.toString()}</Text>
+            </Group>
+            <Slider value={value} min={min} max={max} step={step} disabled={disabled}
+                onChange={onChange} size="xs" />
+        </Stack>
+    );
+}
+
+// Mantine number inputs return string | number; coerce safely.
+function toNum(v: string | number, fallback: number): number {
+    if (typeof v === 'number') return v;
+    const parsed = parseFloat(v);
+    return Number.isFinite(parsed) ? parsed : fallback;
+}

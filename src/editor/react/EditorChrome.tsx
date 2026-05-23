@@ -24,6 +24,7 @@ import {
 } from '@tabler/icons-react';
 import { EditorTool, EditorUICallbacks, TOOL_HOTKEYS } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
+import { Inspector } from './Inspector';
 
 interface EditorChromeProps {
     state: EditorChromeState;
@@ -59,6 +60,7 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
         <>
             <ToolPalette {...props} />
             <ActionBar {...props} />
+            <Inspector {...props} />
         </>
     );
 }

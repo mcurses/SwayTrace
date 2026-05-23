@@ -85,15 +85,24 @@ EditorManager at all.
 
 ## Story 16.3 — Context-sensitive inspector
 
-- [ ] Single right-side `Inspector` component renders one of:
-  `<TrackSettings>`, `<NodePanel>`, `<DecorationPanel>`,
-  `<MountainStatsPanel>`, depending on a `selection` prop the
-  EditorManager pushes in.
-- [ ] Mountain brush settings render above the inspector when the
-  Mountain tool is active (independent of selection).
-- [ ] No more `querySelector` from EditorManager — push state via
-  React props, EditorManager calls `chrome.update({ ... })` once
-  per change and React handles the rest.
+- [x] Single right-side `Inspector` component renders one of:
+  `<MountainBrushPanel>`, `<MountainStatsPanel>`, `<NodePanel>`,
+  `<TrackSettingsPanel>`, depending on tool + selection summary the
+  EditorChromeAdapter pushes in.
+- [x] Mountain brush settings render at the top of the inspector when
+  the Mountain tool is active. State persists across tool switches
+  (lifted to Inspector, matching legacy behaviour).
+- [x] No more `querySelector` from EditorManager — push state via
+  React props, EditorManager calls the same adapter methods it did
+  before and React handles the rest.
+- [x] Seam override row shows inside Node panel when EditorManager
+  pushes `setSeamOverrideUI(true, …)`.
+- [x] Track Settings panel is collapsible; Track Name input, Width
+  slider, Resample N, Auto-Shrink, Deep BG block (enable + layer +
+  sprite + depth) all wired to the same callbacks the legacy UI used.
+- [x] Decoration selection: kept out of scope — old EditorUI didn't
+  render a dedicated decoration panel either (just hit-test + drag).
+  If a decoration panel is wanted later, file it as a follow-up.
 
 ## Story 16.4 — Hotkey help modal in Mantine
 
