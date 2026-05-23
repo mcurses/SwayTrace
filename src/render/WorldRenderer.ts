@@ -67,17 +67,14 @@ export class WorldRenderer {
     private background: Background | null;
     private trackCtx: CanvasRenderingContext2D;
     // E11.1: optional per-layer canvases. When present, the per-frame
-    // composite iterates them and applies dynamic alpha to higher-than-
-    // player layers so bridges fade as the player approaches from below.
+    // composite iterates them and applies a step-function alpha to
+    // higher-than-player layers so bridges fade only when the player is
+    // geometrically under a real bridge crossing.
     private layerCanvases: Map<number, HTMLCanvasElement> | null = null;
-    // E11.1: per-layer alpha smoothed across frames. Lerping prevents the
-    // bridge from snapping between fade-alpha and 1.0 when the car
-    // crosses the bridge polygon boundary (entry/exit blink).
-    private layerAlphaState: Map<number, number> = new Map();
-    // E11.1: per-layer "was on this layer at this performance.now()" timestamp.
-    // Used to suppress the approach-fade for a short window after exit,
-    // so the bridge doesn't briefly dim as the player drives off it.
-    private layerLastOnAt: Map<number, number> = new Map();
+    // E14.3 — last per-frame computed alpha per layer. Diagnostic
+    // surface for AgentFacade.getLayerAlphas; the actual gate is
+    // stateless (computed fresh each frame).
+    private lastFrameAlpha: Map<number, number> = new Map();
     // E13.2 — per-layer trails accessors (provided by Game).
     private trailsForLayer: (layer: number) => TiledCanvas;
     private trailsLayers: () => Iterable<number>;
@@ -111,13 +108,11 @@ export class WorldRenderer {
     }
 
     /**
-     * E13.6 — Clear per-layer alpha state and post-exit suppression history.
-     * Used by visual-probe harness for test isolation; production wouldn't
-     * normally call this.
+     * E14.3 — Clear per-frame alpha diagnostics. Used by visual-probe
+     * harness for test isolation; production wouldn't normally call this.
      */
     resetLayerStates(): void {
-        this.layerAlphaState.clear();
-        this.layerLastOnAt.clear();
+        this.lastFrameAlpha.clear();
     }
 
     setMiniMap(mm: MiniMap): void {
@@ -142,21 +137,23 @@ export class WorldRenderer {
     }
 
     /**
-     * E11.1 — Composite the track. With per-layer canvases we draw layers
-     * in ascending order, lerping alpha of higher-than-player layers from
-     * 1.0 → MIN_ALPHA as the local player gets within FADE_START world
-     * units of any chunk on that layer. Falls back to the legacy single
-     * full canvas when no per-layer canvases are set (older paths /
-     * tests / spectator).
+     * E14.3 — Composite the track with a single-rule fade. Higher layer L
+     * is faded to MIN_ALPHA iff:
+     *   - L > playerLayer
+     *   - the car's XY is geometrically inside playerLayer's polygons
+     *     AND inside L's polygons
+     *   - Track.isUnderRealBridgeCrossing(px, py, playerLayer, L) is true
+     *     (centerline tangents perpendicular = real bridge crossing,
+     *      parallel = ramp/transition, no fade).
+     * Otherwise alpha = 1.0. Step function, recomputed fresh per frame —
+     * no temporal smoothing, no lookahead velocity prediction, no
+     * post-exit suppression, no distance gradient.
+     *
+     * Falls back to the legacy single full canvas when no per-layer
+     * canvases are set (older paths / spectator).
      */
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1): void {
-        const FADE_START = 200; // ~10 car lengths (car length ≈ 20)
-        const FADE_END = 0;
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, _frameStepMs: number, worldScale: number = 1): void {
         const MIN_ALPHA = 0.35;
-        // Smoothing rate: alpha is allowed to change up to this many units
-        // per ms. With ALPHA_PER_MS = 0.004, a 0.65 swing takes ~160 ms —
-        // enough to hide the entry/exit snap without being sluggish.
-        const ALPHA_PER_MS = 0.004;
 
         if (!this.layerCanvases || this.layerCanvases.size === 0) {
             ctx.drawImage(this.trackCtx.canvas, 0, 0);
@@ -166,80 +163,31 @@ export class WorldRenderer {
         const layers = track.getUsedRenderLayers();
         const px = localPlayer?.car?.position?.x ?? null;
         const py = localPlayer?.car?.position?.y ?? null;
-        const maxStep = ALPHA_PER_MS * Math.max(0, frameStepMs);
-        const now = performance.now();
-        // Window in which we stay opaque after leaving a layer — long
-        // enough that by the time the suppression lifts, the car has
-        // moved past FADE_START so the bridge wouldn't dim anyway.
-        const POST_EXIT_SUPPRESS_MS = 2000;
-
-        // Stamp the layer the car is currently on so we can suppress
-        // the approach-fade on that layer for a short window post-exit.
-        this.layerLastOnAt.set(localPlayerLayer, now);
-
-        // Pre-check: does the player's current layer have a chunk at the
-        // car's XY? Only then is there a "lower road" worth revealing
-        // beneath a higher chunk — otherwise the higher chunk is a ramp
-        // or standalone surface, not a bridge-over-road, and fading it
-        // would just make the ramp the player is driving onto disappear.
-        const lowerHasRoadHere = px !== null && py !== null
-            ? track.distanceToLayerChunks(px, py, localPlayerLayer) <= FADE_END
+        const playerInOwnLayer = px !== null && py !== null
+            ? track.distanceToLayerChunks(px, py, localPlayerLayer) <= 0
             : false;
-
-        const vx = localPlayer?.car?.velocity?.x ?? 0;
-        const vy = localPlayer?.car?.velocity?.y ?? 0;
 
         for (const L of layers) {
             const surface = this.layerCanvases.get(L);
             if (!surface) continue;
-            let targetAlpha = 1.0;
-            const recentlyOn = (now - (this.layerLastOnAt.get(L) ?? -Infinity)) < POST_EXIT_SUPPRESS_MS;
-            if (L > localPlayerLayer && px !== null && py !== null && !recentlyOn && lowerHasRoadHere) {
-                const d = track.distanceToLayerChunks(px, py, L);
-                if (d >= FADE_START) {
-                    targetAlpha = 1.0;
-                } else if (d <= FADE_END) {
-                    // E13.6 — Inside the higher polygon. Distinguish a
-                    // REAL bridge crossing (centerlines perpendicular —
-                    // layer-1 ribbon passes OVER layer-0 ribbon at this
-                    // XY) from a RAMP/transition (centerlines parallel —
-                    // layer-0 ribbon flows INTO layer-1 ribbon). Pure
-                    // geometry; no velocity → no flicker when stationary
-                    // or turning under the bridge.
-                    const isRealCrossing = track.isUnderRealBridgeCrossing(px, py, localPlayerLayer, L);
-                    targetAlpha = isRealCrossing ? MIN_ALPHA : 1.0;
-                } else {
-                    // E12.3 — Approach zone (0 < d < FADE_START): use
-                    // velocity-based lookahead to predict whether the
-                    // player is heading onto this layer (ramp) or under
-                    // it (underpass).
-                    const ahead = track.lookAheadLayer(px, py, vx, vy, 10);
-                    const headingOntoHigher = ahead !== null && ahead >= L;
-                    if (headingOntoHigher) {
-                        targetAlpha = 1.0;
-                    } else {
-                        targetAlpha = MIN_ALPHA + (1.0 - MIN_ALPHA) * ((d - FADE_END) / (FADE_START - FADE_END));
-                    }
-                }
+            let alpha = 1.0;
+            if (
+                L > localPlayerLayer
+                && playerInOwnLayer
+                && px !== null && py !== null
+                && track.distanceToLayerChunks(px, py, L) <= 0
+                && track.isUnderRealBridgeCrossing(px, py, localPlayerLayer, L)
+            ) {
+                alpha = MIN_ALPHA;
             }
-            const current = this.layerAlphaState.get(L) ?? targetAlpha;
-            let next = targetAlpha;
-            if (maxStep > 0) {
-                const delta = targetAlpha - current;
-                const clamped = Math.max(-maxStep, Math.min(maxStep, delta));
-                next = current + clamped;
-            }
-            this.layerAlphaState.set(L, next);
-            ctx.globalAlpha = next;
+            this.lastFrameAlpha.set(L, alpha);
+            ctx.globalAlpha = alpha;
             ctx.drawImage(surface, 0, 0);
-            // E13.7 — Draw this layer's trails immediately after its
-            // surface, so the NEXT layer's surface (when opaque) covers
-            // them — making "trails under a bridge are hidden by the
-            // opaque bridge" fall out naturally. When the higher layer
-            // is faded for the under-bridge case, surface(L+1) only
-            // partially covers trails(L) at its fade alpha, so the
-            // under-bridge trails show through the translucent bridge
-            // (which is the desired 2.5D semantics).
+            // E13.7 — Trails for this layer render immediately after its
+            // surface so the NEXT layer's surface (when opaque) covers
+            // them. When the higher layer is faded for the under-bridge
+            // case, its translucent surface only partially covers the
+            // lower layer's trails — desired 2.5D semantics.
             const trails = this.trailsForLayer(L);
             if (trails) {
                 trails.drawTo(

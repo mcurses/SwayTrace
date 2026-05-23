@@ -64,6 +64,10 @@ class Track {
     // Used by `draw()` to paint a drop shadow under higher-layer ribbons so
     // bridges visibly sit above the lobes at crossings.
     private extraLayerForRender: number[] = [];
+    // E14.3 — per-chunk bridgeOver flag, parallel to the arrays above.
+    // True iff the chunk's polygon contains at least one centerline sample
+    // of a DIFFERENT layer. Used by isUnderRealBridgeCrossing.
+    private extraBridgeOverForRender: boolean[] = [];
     // E12.2 — centerline samples (world units) + their bridgeOver / layer
     // annotations, captured at chunker run-time and forwarded by Game so
     // the runtime can ask "what layer am I heading into?" without
@@ -186,11 +190,12 @@ class Track {
      * Multiple regions on the same layer are MERGED — collision walks all
      * rings; render draws all rings.
      */
-    setExtraRegions(regions: { layer: number; boundaries: number[][][]; strokes?: number[][][] }[]): void {
+    setExtraRegions(regions: { layer: number; boundaries: number[][][]; strokes?: number[][][]; bridgeOver?: boolean }[]): void {
         this.extraLayers.clear();
         this.extraBoundariesForRender = [];
         this.extraStrokesForRender = [];
         this.extraLayerForRender = [];
+        this.extraBridgeOverForRender = [];
         // Render bottom-up so higher layers (bridges) paint over lower
         // ones (lobe surfaces) — covers the chunk caps that would
         // otherwise show as black strokes inside the track.
@@ -226,6 +231,7 @@ class Track {
             this.extraBoundariesForRender.push(region.boundaries);
             this.extraStrokesForRender.push(region.strokes);
             this.extraLayerForRender.push(region.layer);
+            this.extraBridgeOverForRender.push(region.bridgeOver ?? false);
         }
     }
 
@@ -332,94 +338,30 @@ class Track {
      * the velocity-based lookahead caused under stationary cars.
      * Returns null when either layer has no samples.
      */
-    public isUnderRealBridgeCrossing(x: number, y: number, lowerLayer: number, higherLayer: number): boolean | null {
-        const n = this.centerlineSamples.length;
-        if (n === 0) return null;
-        let bestLowerDist = Infinity, bestLowerIdx = -1;
-        let bestHigherDist = Infinity, bestHigherIdx = -1;
-        for (let i = 0; i < n; i++) {
-            const ann = this.centerlineAnnotations[i];
-            if (!ann) continue;
-            const s = this.centerlineSamples[i];
-            const dx = s.x - x, dy = s.y - y;
-            const d = dx * dx + dy * dy;
-            if (ann.layer === lowerLayer && d < bestLowerDist) {
-                bestLowerDist = d; bestLowerIdx = i;
-            } else if (ann.layer === higherLayer && d < bestHigherDist) {
-                bestHigherDist = d; bestHigherIdx = i;
+    /**
+     * E14.3 — Stable per-XY "is (x, y) inside a bridge-over chunk on
+     * `higherLayer`?" predicate. Walks the per-chunk `bridgeOver` flag
+     * computed by the chunker at track-load. Returns true iff at least
+     * one `higherLayer` chunk whose polygon contains (x, y) is annotated
+     * as a real bridge crossing (i.e. its polygon overlaps a different
+     * layer's centerline). Returns false for ramps, transitions, and
+     * standalone chunks — and false when (x, y) is outside all
+     * `higherLayer` chunks.
+     *
+     * `_lowerLayer` is unused — the per-chunk annotation encodes the
+     * answer without needing to recheck the lower layer's geometry. The
+     * caller already filters by playerLayer in the fade gate.
+     */
+    public isUnderRealBridgeCrossing(x: number, y: number, _lowerLayer: number, higherLayer: number): boolean {
+        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
+            if (this.extraLayerForRender[i] !== higherLayer) continue;
+            if (!this.extraBridgeOverForRender[i]) continue;
+            const rings = this.extraBoundariesForRender[i];
+            for (const ring of rings) {
+                if (Track.pointInPolygon(x, y, ring)) return true;
             }
         }
-        if (bestLowerIdx < 0 || bestHigherIdx < 0) return null;
-        const lTan = this.tangentAtSample(bestLowerIdx);
-        const hTan = this.tangentAtSample(bestHigherIdx);
-        const lLen = Math.hypot(lTan.x, lTan.y);
-        const hLen = Math.hypot(hTan.x, hTan.y);
-        if (lLen === 0 || hLen === 0) return null;
-        const dotAbs = Math.abs((lTan.x * hTan.x + lTan.y * hTan.y) / (lLen * hLen));
-        // dotAbs ~1 → tangents parallel → ramp/transition. dotAbs ~0 → perpendicular → crossing.
-        return dotAbs < 0.7;
-    }
-
-    private tangentAtSample(i: number): { x: number; y: number } {
-        const n = this.centerlineSamples.length;
-        const a = this.centerlineSamples[i];
-        const b = this.centerlineSamples[(i + 1) % n];
-        return { x: b.x - a.x, y: b.y - a.y };
-    }
-
-    public lookAheadLayer(x: number, y: number, vx: number, vy: number, lookahead: number = 10): number | null {
-        const n = this.centerlineSamples.length;
-        if (n === 0) return null;
-        const speed = Math.hypot(vx, vy);
-        const hasDirection = speed > 1e-6;
-        const dirX = hasDirection ? vx / speed : 0;
-        const dirY = hasDirection ? vy / speed : 0;
-
-        // Scan all samples for the closest. If we have a direction, prefer
-        // the sample whose centerline tangent best aligns with velocity
-        // when distances are within a small tolerance.
-        let bestIdx = 0;
-        let bestDist = Infinity;
-        let bestAlign = -2;
-        for (let i = 0; i < n; i++) {
-            const s = this.centerlineSamples[i];
-            const dx = s.x - x, dy = s.y - y;
-            const dist = dx * dx + dy * dy;
-            let align = 0;
-            if (hasDirection) {
-                const nxt = this.centerlineSamples[(i + 1) % n];
-                const tx = nxt.x - s.x, ty = nxt.y - s.y;
-                const tLen = Math.hypot(tx, ty);
-                if (tLen > 0) align = (tx * dirX + ty * dirY) / tLen;
-            }
-            if (dist < bestDist * 0.9) {
-                bestDist = dist;
-                bestIdx = i;
-                bestAlign = align;
-            } else if (hasDirection && dist < bestDist * 1.1 && align > bestAlign) {
-                bestDist = dist;
-                bestIdx = i;
-                bestAlign = align;
-            }
-        }
-
-        // Direction of walk along sample indices: forward if velocity is
-        // aligned with the centerline tangent at bestIdx, else backward.
-        let step = 1;
-        if (hasDirection) {
-            const s = this.centerlineSamples[bestIdx];
-            const nxt = this.centerlineSamples[(bestIdx + 1) % n];
-            const tx = nxt.x - s.x, ty = nxt.y - s.y;
-            step = (tx * dirX + ty * dirY) >= 0 ? 1 : -1;
-        }
-
-        let maxLayer = this.centerlineAnnotations[bestIdx]?.layer ?? 0;
-        for (let k = 1; k <= lookahead; k++) {
-            const idx = ((bestIdx + k * step) % n + n) % n;
-            const ann = this.centerlineAnnotations[idx];
-            if (ann && ann.layer > maxLayer) maxLayer = ann.layer;
-        }
-        return maxLayer;
+        return false;
     }
 
     /**

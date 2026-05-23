@@ -57,10 +57,11 @@ explicit rule:
 No distance-based gradient. No lookahead. No post-exit suppression. No
 temporal smoothing.
 
-- [ ] `FADE_START`, `ALPHA_PER_MS`, `POST_EXIT_SUPPRESS_MS`, `layerAlphaState`, `layerLastOnAt`, the `lowerHasRoadHere` precheck, and the `lookAheadLayer` approach-gate are removed from `WorldRenderer.compositeTrack`.
-- [ ] Fade is a step function on the four-input predicate above. Alpha is computed fresh every frame from current car position only.
-- [ ] `Track.lookAheadLayer` is removed if no other caller exists (grep first; remove only if dead).
-- [ ] Replay the flicker trace: alpha on the bridge layer during the stationary-under-bridge window stays at `MIN_ALPHA` for every frame (no return to 1.0 between frames).
+- [x] `FADE_START`, `ALPHA_PER_MS`, `POST_EXIT_SUPPRESS_MS`, `layerAlphaState`, `layerLastOnAt`, the `lowerHasRoadHere` precheck, and the `lookAheadLayer` approach-gate are removed from `WorldRenderer.compositeTrack`. Replaced by a single `lastFrameAlpha` diagnostic map populated per frame.
+- [x] Fade is a step function on the four-input predicate above. Alpha is computed fresh every frame from current car position only.
+- [x] `Track.lookAheadLayer` and `Track.tangentAtSample` are removed (no callers left). `AgentFacade.probeLookAhead` removed. The now-obsolete `Track.lookAheadLayer.test.ts` + `01-bridge-fade-on-ramp-approach.mjs` + `06-bridge-no-flicker-under.mjs` probes are deleted.
+- [x] `Track.isUnderRealBridgeCrossing` replaced: instead of per-XY tangent comparison (unstable at polygon boundaries), uses a per-chunk `bridgeOver` flag computed by the chunker at track-load. Stable polygon-containment test.
+- [x] Replay the flicker trace: alpha[1] at all 2008 stationary-under-bridge frames is within ±0.05 of MIN_ALPHA (was 61 failures pre-strip, 43 after a half-strip with the unstable tangent predicate, **0 with per-chunk bridgeOver**).
 
 ## Story 14.4 — Verify all three traces replay clean
 

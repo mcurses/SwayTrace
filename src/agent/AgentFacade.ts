@@ -326,9 +326,9 @@ export class AgentFacade {
     /** Current per-layer alpha as computed by WorldRenderer.compositeTrack. */
     getLayerAlphas(): Record<number, number> {
         const wr = this.game['worldRenderer'];
-        if (!wr || !wr['layerAlphaState']) return {};
+        if (!wr || !wr['lastFrameAlpha']) return {};
         const out: Record<number, number> = {};
-        for (const [L, a] of wr['layerAlphaState']) out[L] = +a.toFixed(4);
+        for (const [L, a] of wr['lastFrameAlpha']) out[L] = +a.toFixed(4);
         return out;
     }
 
@@ -336,11 +336,6 @@ export class AgentFacade {
     listTrailLayers(): number[] {
         const m = this.game['trailsByLayer'];
         return m ? [...m.keys()] : [];
-    }
-
-    /** Probe Track.lookAheadLayer directly. */
-    probeLookAhead(x: number, y: number, vx: number, vy: number, lookahead: number = 10): number | null {
-        return this.game.track.lookAheadLayer(x, y, vx, vy, lookahead);
     }
 
     /** Probe Track.isUnderRealBridgeCrossing directly. */

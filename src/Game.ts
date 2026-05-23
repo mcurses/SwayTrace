@@ -916,8 +916,9 @@ class Game {
             if (chunked) {
                 collected.push(...extraRegions);
                 suppressPrimary = true; // primary bounds is wrong for layered/self-crossing
-                // E12.2 — forward centerline samples + per-sample annotations
-                // (in world units) so the runtime can call track.lookAheadLayer.
+                // Forward centerline samples + per-sample annotations
+                // (in world units) so the runtime can ask geometric
+                // questions (Track.isUnderRealBridgeCrossing, etc.).
                 const worldSamples = samples.map(sm => ({ x: sm.x * s, y: sm.y * s }));
                 this.track.setCenterlineAnnotations(worldSamples, sampleAnnotations);
                 // Replace the DTW-based checkpoint generator (which expects
@@ -966,6 +967,7 @@ class Game {
             layer: region.layer,
             boundaries: region.boundaries.map(ring => ring.map(pt => [pt[0] * s, pt[1] * s])),
             strokes: region.strokes?.map(line => line.map(pt => [pt[0] * s, pt[1] * s])),
+            bridgeOver: region.bridgeOver ?? false,
         }));
         this.track.setExtraRegions(scaled);
         this.track.setSuppressPrimary(suppressPrimary);

@@ -339,6 +339,24 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         });
     });
 
+    // E14.3 — per-chunk bridgeOver: true iff the chunk's polygon contains
+    // at least one centerline sample of a DIFFERENT layer. Stable per-XY
+    // predicate for the runtime fade gate (replaces per-XY tangent compare).
+    for (const region of extraRegions) {
+        let bridgeOver = false;
+        for (let i = 0; i < samples.length && !bridgeOver; i++) {
+            if (perSampleLayer[i] === region.layer) continue;
+            const s = samples[i];
+            for (const ring of region.boundaries) {
+                if (pointInPolygonChunker(s.x, s.y, ring)) {
+                    bridgeOver = true;
+                    break;
+                }
+            }
+        }
+        region.bridgeOver = bridgeOver;
+    }
+
     // Seam transitions at every layer change (still walks the linear sample
     // array; wrap seams between samples[N-1] → samples[0] are intentionally
     // ignored — the chunker merges those runs above).

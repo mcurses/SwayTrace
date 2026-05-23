@@ -53,6 +53,15 @@ export interface TrackRegion {
     surface?: 'asphalt' | 'grass' | 'sand';  // recorded for forward-compat; not yet consumed
     /** E07.4: extra background layers that render BEHIND the standard parallax when the camera is over this region's centre. */
     deepBackground?: { layers: { src: string; depth: number }[] };
+    /**
+     * E14.3 — true iff this chunk's polygon contains at least one
+     * centerline sample of a DIFFERENT layer. Set by the chunker at
+     * track-load. Lets the runtime decide "real bridge crossing vs ramp"
+     * with one stable polygon-containment test instead of a per-XY
+     * tangent comparison. Bundles authored before E14.3 omit this; the
+     * runtime treats `undefined` as `false` (= ramp/standalone chunk).
+     */
+    bridgeOver?: boolean;
 }
 
 /**
