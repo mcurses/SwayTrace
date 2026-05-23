@@ -22,4 +22,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 13 | [per-layer-trails](epics/13_per-layer-trails/STORIES.md) | Medium | ✅ Complete (2026-05-23) | 11 |
 | 14 | [2.5d-radical-simplification](epics/14_2.5d-radical-simplification/STORIES.md) | High | ✅ Complete (2026-05-23) | 11, 12, 13 |
 | 15 | [mountain-brush](epics/15_mountain-brush/STORIES.md) | Medium | ✅ Complete (2026-05-23) | 10, 14 |
-| 16 | [editor-ui-react](epics/16_editor-ui-react/STORIES.md) | Medium | Not Started | 15 |
+| 16 | [editor-ui-react](epics/16_editor-ui-react/STORIES.md) | Medium | ✅ Complete (2026-05-24) | 15 |

@@ -20,4 +20,4 @@ Last synced: 2026-05-24
 | 13 | per-layer-trails | done | Complete (2026-05-23) |
 | 14 | 2.5d-radical-simplification | 4/4 | Complete (2026-05-23 — fade gate stripped to one rule, per-chunk bridgeOver, replay-trace regression suite. One AC pending user manual run.) |
 | 15 | mountain-brush | 5/5 | Complete (2026-05-24 — mountain brush, parallax, multi-select + bulk edit, Cmd+C/V) |
-| 16 | editor-ui-react | 0/5 | 🔵 In Progress (2026-05-24) |
+| 16 | editor-ui-react | 5/5 | Complete (2026-05-24 — full chrome migration to React/Mantine; ~975 LOC of imperative DOM deleted) |
