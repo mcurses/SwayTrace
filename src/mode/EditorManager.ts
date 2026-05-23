@@ -87,6 +87,10 @@ export class EditorManager {
     // ⇒ nothing selected.
     private selectedTerrainFeatureId: string | null = null;
     private selectedTerrainFeatureIds: Set<string> = new Set();
+    // 15.5 — copy/paste clipboard. Stores deep clones of TerrainFeatures
+    // (no live references) so Cmd+V can re-stamp them with fresh ids
+    // anchored at the cursor world position.
+    private mountainClipboard: TerrainFeature[] = [];
     // E15 — when a mountain drag is in progress, captures the click point's
     // offset from the *anchor* mountain center (so move doesn't snap-jump)
     // AND every selected mountain's original (x, y, baseRadius) so move/
@@ -320,7 +324,65 @@ export class EditorManager {
             this.modifierKeys.alt = e.altKey;
             this.modifierKeys.shift = e.shiftKey;
             this.modifierKeys.cmd = e.metaKey || e.ctrlKey;
-            
+
+            // 15.5 — copy/paste mountains. Runs BEFORE the V-tool hotkey
+            // so Cmd+V never accidentally switches to Select. Disabled
+            // while a text input is focused so native clipboard works in
+            // form fields (e.g. the mountain stats panel inputs).
+            if ((e.metaKey || e.ctrlKey) && (e.key === 'c' || e.key === 'C')
+                && this.isVisible() && !this.isTextInputFocused()
+                && this.selectedTerrainFeatureIds.size > 0 && this.editorState
+            ) {
+                this.mountainClipboard = this.editorState.terrainFeatures
+                    .filter(f => this.selectedTerrainFeatureIds.has(f.id))
+                    .map(f => ({ ...f }));
+                showToast(
+                    this.mountainClipboard.length === 1
+                        ? 'Copied 1 mountain'
+                        : `Copied ${this.mountainClipboard.length} mountains`,
+                    'info', 1000,
+                );
+                e.preventDefault();
+                return;
+            }
+            if ((e.metaKey || e.ctrlKey) && (e.key === 'v' || e.key === 'V')
+                && this.isVisible() && !this.isTextInputFocused()
+                && this.mountainClipboard.length > 0 && this.editorState
+            ) {
+                // Anchor paste at cursor world if available; otherwise
+                // offset by a small fixed amount so the pasted set
+                // doesn't sit on top of the original.
+                let dx = 60, dy = 60;
+                const cx = this.mountainClipboard.reduce((s, f) => s + f.x, 0) / this.mountainClipboard.length;
+                const cy = this.mountainClipboard.reduce((s, f) => s + f.y, 0) / this.mountainClipboard.length;
+                if (this.cursorWorld) {
+                    dx = this.cursorWorld.x - cx;
+                    dy = this.cursorWorld.y - cy;
+                }
+                const now = Date.now();
+                const pasted: TerrainFeature[] = this.mountainClipboard.map((f, i) => ({
+                    ...f,
+                    id: `mtn_${now}_${i}_${Math.random().toString(36).slice(2, 7)}`,
+                    x: f.x + dx,
+                    y: f.y + dy,
+                }));
+                for (const f of pasted) this.editorState.addTerrainFeature(f);
+                this.selectedTerrainFeatureIds = new Set(pasted.map(f => f.id));
+                this.selectedTerrainFeatureId = pasted[0].id;
+                this.editorState.markDirty();
+                this.commitHistory('paste-mountain');
+                this.rerenderRequested = true;
+                this.updateMountainEditUI();
+                showToast(
+                    pasted.length === 1
+                        ? 'Pasted 1 mountain (Cmd+Z to undo)'
+                        : `Pasted ${pasted.length} mountains (Cmd+Z to undo)`,
+                    'success', 1500,
+                );
+                e.preventDefault();
+                return;
+            }
+
             // 10.2 — selected decoration: Delete removes it.
             if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible() && this.selectedDecorationId && this.editorState) {
                 this.editorState.removeDecoration(this.selectedDecorationId);
@@ -383,7 +445,10 @@ export class EditorManager {
 
             // 8.1 — F to fit-all, 1 to reset to 1:1 centered.
             // 8.2 — V/P/L/D tool hotkeys, Esc returns to select + clears selection.
-            if (this.isVisible() && !this.isTextInputFocused()) {
+            // 15.5 — skip when cmd/ctrl is held so OS shortcuts (Cmd+S/Z/R/V/...)
+            // and the editor's own Cmd+C/V/Z paths don't fall through to bare
+            // tool hotkeys like V→select or R→brush.
+            if (this.isVisible() && !this.isTextInputFocused() && !(e.metaKey || e.ctrlKey)) {
                 if (e.key === 'f' || e.key === 'F') {
                     this.fitViewToContent();
                     e.preventDefault();
