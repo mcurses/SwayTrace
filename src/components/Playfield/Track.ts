@@ -5,7 +5,7 @@ import { SampleAnnotation } from "../../editor/LayerChunker";
 import {createShader, createProgram, createTexture} from "../../utils/WebGLUtils";
 import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
 import { TerrainFeature } from "../../editor/EditorState";
-import { expandMountainRings, mountainLayers } from "../../editor/mountainTerrain";
+import { expandMountainRings, mountainLayers, MountainRing } from "../../editor/mountainTerrain";
 
 
 interface WallHit {
@@ -70,9 +70,15 @@ class Track {
     // True iff the chunk's polygon contains at least one centerline sample
     // of a DIFFERENT layer. Used by isUnderRealBridgeCrossing.
     private extraBridgeOverForRender: boolean[] = [];
-    // E15 — procedural terrain (mountains). Painted per-layer in drawLayer
-    // on top of the road chunks, so the 2.5D composite stacks them.
+    // E15 — procedural terrain (mountains). Painted PER FRAME by
+    // WorldRenderer.compositeTrack inside the per-layer parallax
+    // transform — NOT baked into per-layer canvases (which would
+    // allocate huge map-sized canvases for every layer a feature
+    // touches; with 20 mountains spanning 16 layers that was Gigabytes).
     private terrainFeatures: TerrainFeature[] = [];
+    // Rings precomputed at setTerrainFeatures, grouped by layer for
+    // O(rings-at-this-layer) lookup per frame.
+    private terrainRingsByLayer: Map<number, MountainRing[]> = new Map();
     // E12.2 — centerline samples (world units) + their bridgeOver / layer
     // annotations, captured at chunker run-time and forwarded by Game so
     // the runtime can ask "what layer am I heading into?" without
@@ -375,12 +381,27 @@ class Track {
      * present in the chunked extra regions. Used by per-layer compositing
      * so higher layers can be drawn with dynamic alpha.
      */
+    /**
+     * Layers that need their own offscreen surface canvas (road geometry
+     * only). Terrain features are painted directly in the composite pass
+     * — they do NOT need a canvas, so listing them here would just waste
+     * memory.
+     */
+    public getRoadLayers(): number[] {
+        const set = new Set<number>();
+        if (!this.suppressPrimary) set.add(0);
+        for (const l of this.extraLayerForRender) set.add(l);
+        return [...set].sort((a, b) => a - b);
+    }
+
     public getUsedRenderLayers(): number[] {
         const set = new Set<number>();
         if (!this.suppressPrimary) set.add(0);
         for (const l of this.extraLayerForRender) set.add(l);
         // E15 — terrain features can introduce layers that aren't backed
         // by any road chunk (e.g. a mountain at layer 3 on a flat track).
+        // These are iterated by the composite pass so their rings get
+        // painted, but DO NOT get their own canvas (see getRoadLayers).
         for (const t of this.terrainFeatures) {
             for (const L of mountainLayers(t)) set.add(L);
         }
@@ -389,11 +410,28 @@ class Track {
 
     /**
      * E15 — Install procedural terrain features (mountains, etc.). Visual
-     * only; collision still comes from chunk walls. Call before
-     * rerenderTrack so per-layer canvases pick the features up.
+     * only; collision still comes from chunk walls. Rings are
+     * precomputed and grouped by layer for cheap per-frame lookup.
      */
     public setTerrainFeatures(features: TerrainFeature[]): void {
         this.terrainFeatures = features.map(t => ({ ...t }));
+        this.terrainRingsByLayer.clear();
+        for (const f of this.terrainFeatures) {
+            const rings = expandMountainRings(f);
+            for (const r of rings) {
+                let arr = this.terrainRingsByLayer.get(r.layer);
+                if (!arr) {
+                    arr = [];
+                    this.terrainRingsByLayer.set(r.layer, arr);
+                }
+                arr.push(r);
+            }
+        }
+    }
+
+    /** Precomputed mountain rings whose layer matches; empty if none. */
+    public getTerrainRingsForLayer(layer: number): MountainRing[] {
+        return this.terrainRingsByLayer.get(layer) ?? [];
     }
 
     /**
@@ -471,26 +509,9 @@ class Track {
         }
 
         if (higherPaths.length > 0) ctx.restore();
-
-        // E15 — paint mountain rings whose ring-layer matches the target.
-        // Painted after road geometry so the rings sit ON TOP of the
-        // layer's surface; the 2.5D composite then stacks layers so the
-        // smaller peak rings stack visually above the base.
-        if (this.terrainFeatures.length > 0) {
-            for (const f of this.terrainFeatures) {
-                const rings = expandMountainRings(f);
-                for (const r of rings) {
-                    if (r.layer !== targetLayer) continue;
-                    ctx.beginPath();
-                    ctx.ellipse(r.x, r.y, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
-                    ctx.fillStyle = r.fillCss;
-                    ctx.fill();
-                    ctx.lineWidth = 4;
-                    ctx.strokeStyle = r.strokeCss;
-                    ctx.stroke();
-                }
-            }
-        }
+        // E15 — mountain rings are NOT painted here; WorldRenderer
+        // paints them directly per layer in the composite pass to avoid
+        // allocating per-layer canvases for terrain-only layers.
     }
 
     /**

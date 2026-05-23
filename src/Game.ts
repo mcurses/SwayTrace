@@ -875,7 +875,11 @@ class Game {
     }
 
     private renderLayerCanvases(): void {
-        const layers = this.track.getUsedRenderLayers();
+        // Allocate ONE canvas per ROAD layer (chunks only). Terrain layers
+        // are painted directly in the composite pass — they don't need a
+        // map-sized canvas. With 20 mountains spanning 16 layers this
+        // saves Gigabytes of canvas memory.
+        const layers = this.track.getRoadLayers();
         const map = new Map<number, HTMLCanvasElement>();
         for (const layer of layers) {
             const c = document.createElement('canvas');

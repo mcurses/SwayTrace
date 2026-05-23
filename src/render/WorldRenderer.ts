@@ -232,7 +232,9 @@ export class WorldRenderer {
 
         for (const L of layers) {
             const surface = this.layerCanvases.get(L);
-            if (!surface) continue;
+            // surface may be null for TERRAIN-ONLY layers (no road chunks).
+            // We still iterate them so mountain rings + trails paint at
+            // this layer's parallax factor.
             let alpha = 1.0;
             // Compute geometric inputs once so the debug emit can see them.
             const dL = (px !== null && py !== null) ? track.distanceToLayerChunks(px, py, L) : Infinity;
@@ -305,7 +307,21 @@ export class WorldRenderer {
                 Math.floor(canvasCenterY - pivotY * k),
             );
             ctx.globalAlpha = alpha;
-            ctx.drawImage(surface, 0, 0);
+            if (surface) ctx.drawImage(surface, 0, 0);
+            // E15 — paint mountain rings whose ring-layer matches L
+            // directly in the composite. NOT baked into a per-layer
+            // canvas; that would allocate huge canvases for every
+            // terrain-touched layer (Gigabytes with 20+ mountains).
+            const rings = track.getTerrainRingsForLayer(L);
+            for (const r of rings) {
+                ctx.beginPath();
+                ctx.ellipse(r.x, r.y, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
+                ctx.fillStyle = r.fillCss;
+                ctx.fill();
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = r.strokeCss;
+                ctx.stroke();
+            }
             // E13.7 — Trails for this layer render immediately after its
             // surface so the NEXT layer's surface (when opaque) covers
             // them. When the higher layer is faded for the under-bridge
