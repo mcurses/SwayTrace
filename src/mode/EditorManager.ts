@@ -216,7 +216,8 @@ export class EditorManager {
             onSave: () => this.saveCurrent(),
             onExport: () => this.exportCurrent(),
             onImport: (file) => this.importFile(file),
-            onRebuildFromCenterline: () => this.rebuildFromCenterline()
+            onRebuildFromCenterline: () => this.rebuildFromCenterline(),
+            onShowHelp: () => this.openHotkeyHelp(),
         });
     }
 
@@ -250,6 +251,10 @@ export class EditorManager {
                         ? [...this.selectedNodeIds]
                         : (this.selectedNodeId ? [this.selectedNodeId] : []);
                     if (targets.length > 0) {
+                        if (targets.length > 5 && !window.confirm(`Delete ${targets.length} nodes?\n\nCan be undone with Cmd+Z.`)) {
+                            e.preventDefault();
+                            return;
+                        }
                         for (const id of targets) {
                             this.editorPath.removeNode(id);
                             this.editorState.removeNode(id);
@@ -261,6 +266,9 @@ export class EditorManager {
                         this.editorUI.updateNodeSelection(null, this.editorState.centerPath);
                         this.refreshSeamOverrideUI();
                         this.commitHistory('delete');
+                        if (targets.length > 1) {
+                            showToast(`Deleted ${targets.length} nodes (Cmd+Z to undo)`, 'info');
+                        }
                         e.preventDefault();
                     }
                 }
@@ -288,6 +296,10 @@ export class EditorManager {
                     e.preventDefault();
                 } else if (e.key === 'd' || e.key === 'D') {
                     this.activateTool('decor');
+                    if (!this.pickedSprite) {
+                        this.spritePalette?.setVisibility(true);
+                        showToast('Decor tool — pick a sprite from the palette, then click to place', 'info');
+                    }
                     e.preventDefault();
                 } else if (e.key === 'r' || e.key === 'R') {
                     this.activateTool('brush');
@@ -325,6 +337,7 @@ export class EditorManager {
                             d.aboveLayer = Math.max(0, (d.aboveLayer ?? 1) + (e.key === ']' ? 1 : -1));
                             this.editorState.markDirty();
                             this.commitHistory('decor-layer');
+                            showToast(`Decoration aboveLayer: ${d.aboveLayer}`, 'info', 1200);
                         }
                         e.preventDefault();
                         return;
@@ -333,16 +346,20 @@ export class EditorManager {
                         ? [...this.selectedNodeIds]
                         : (this.selectedNodeId ? [this.selectedNodeId] : []);
                     if (targets.length > 0) {
+                        const layersAfter = new Set<number>();
                         for (const id of targets) {
                             const node = this.editorState.centerPath.find(n => n.id === id);
                             if (!node) continue;
                             const cur = node.layer ?? 0;
                             const next = Math.max(0, cur + (e.key === ']' ? 1 : -1));
                             this.editorState.setNodeLayer(id, next);
+                            layersAfter.add(next);
                         }
                         this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath);
                         this.refreshSeamOverrideUI();
                         this.commitHistory('relayer');
+                        const layerLabel = layersAfter.size === 1 ? `${[...layersAfter][0]}` : `${Math.min(...layersAfter)}–${Math.max(...layersAfter)}`;
+                        showToast(`Layer: ${layerLabel} (${targets.length} node${targets.length === 1 ? '' : 's'})`, 'info', 1200);
                     }
                     e.preventDefault();
                 } else if (this.modifierKeys.cmd && (e.key === 'a' || e.key === 'A') && this.editorState) {
@@ -350,6 +367,7 @@ export class EditorManager {
                     this.selectedNodeId = this.editorState.centerPath[0]?.id ?? null;
                     this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath);
                     this.updateNodeWidthControl();
+                    showToast(`Selected ${this.selectedNodeIds.size} node${this.selectedNodeIds.size === 1 ? '' : 's'}`, 'info', 1500);
                     e.preventDefault();
                 } else if (this.modifierKeys.cmd && (e.key === 'z' || e.key === 'Z')) {
                     if (e.shiftKey) {
@@ -509,6 +527,81 @@ export class EditorManager {
         document.addEventListener('keydown', onKey, true);
         // Focus the first input so Enter / Escape route to the modal.
         window.setTimeout(() => (document.getElementById('bw-layer') as HTMLInputElement | null)?.focus(), 0);
+    }
+
+    private openHotkeyHelp(): void {
+        if (document.getElementById('editor-hotkey-help')) return;
+        const overlay = document.createElement('div');
+        overlay.id = 'editor-hotkey-help';
+        overlay.style.cssText = [
+            'position: fixed', 'top: 0', 'left: 0', 'right: 0', 'bottom: 0',
+            'background: rgba(0,0,0,0.55)',
+            'display: flex', 'align-items: center', 'justify-content: center',
+            'z-index: 2000',
+        ].join(';');
+        const modal = document.createElement('div');
+        modal.style.cssText = [
+            'background: rgba(28,28,28,0.98)',
+            'border: 1px solid rgba(255,255,255,0.2)',
+            'border-radius: 8px', 'padding: 20px 28px',
+            'min-width: 480px', 'max-height: 80vh', 'overflow-y: auto',
+            'color: #e0e0e0', 'font-family: monospace', 'font-size: 12px',
+            'box-shadow: 0 8px 32px rgba(0,0,0,0.6)',
+        ].join(';');
+        const sections: Array<{ title: string; rows: Array<[string, string]> }> = [
+            { title: 'Tools', rows: [
+                ['V', 'Select tool'],
+                ['P', 'Pen tool (add nodes)'],
+                ['L', 'Finish-line tool'],
+                ['D', 'Decoration tool (auto-opens sprite palette)'],
+                ['R', 'Brush tool (paint along path)'],
+                ['Esc', 'Back to Select + clear selection'],
+            ]},
+            { title: 'View', rows: [
+                ['F', 'Fit centerline to viewport'],
+                ['1', 'Reset zoom to 1:1, center'],
+                ['Tab', 'Toggle 2.5D preview'],
+                ['?', 'Toggle scale anchor (car silhouette)'],
+                ['H', 'Toggle depth HUD'],
+                ['X', 'Toggle cross-section diagram'],
+                ['Mouse wheel', 'Zoom toward cursor'],
+                ['Pinch (trackpad)', 'Zoom toward cursor'],
+                ['Trackpad scroll / middle-drag / Cmd+drag', 'Pan'],
+            ]},
+            { title: 'Selection & edit', rows: [
+                ['Click + drag in empty space', 'Marquee select'],
+                ['Shift+click', 'Add to selection'],
+                ['Cmd+A', 'Select all nodes'],
+                ['Delete / Backspace', 'Delete selection (>5 asks confirm)'],
+                ['[ / ]', 'Layer down / up (selected nodes or decoration)'],
+                ['B', 'Open Bridge Wizard (needs 2+ nodes)'],
+                ['Cmd+Z / Cmd+Shift+Z', 'Undo / Redo'],
+                ['Alt+drag decoration', 'Rotate'],
+                ['Shift+drag decoration', 'Scale'],
+            ]},
+        ];
+        let html = '<h3 style="margin:0 0 14px 0;color:#ffcf66;">Editor hotkeys</h3>';
+        for (const sec of sections) {
+            html += `<div style="margin-bottom:14px;"><div style="color:#9fd6ff;margin-bottom:6px;font-weight:bold;">${sec.title}</div><table style="border-collapse:collapse;width:100%;">`;
+            for (const [k, v] of sec.rows) {
+                html += `<tr><td style="padding:3px 12px 3px 0;color:#ffd078;white-space:nowrap;vertical-align:top;">${k}</td><td style="padding:3px 0;">${v}</td></tr>`;
+            }
+            html += '</table></div>';
+        }
+        html += '<div style="text-align:right;margin-top:8px;"><button id="hh-close" style="padding:4px 14px;">Close</button> <span style="color:#888;margin-left:8px;">Esc or click outside</span></div>';
+        modal.innerHTML = html;
+        overlay.appendChild(modal);
+        document.body.appendChild(overlay);
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') { e.preventDefault(); close(); }
+        };
+        const close = () => {
+            overlay.remove();
+            document.removeEventListener('keydown', onKey, true);
+        };
+        document.getElementById('hh-close')!.addEventListener('click', close);
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+        document.addEventListener('keydown', onKey, true);
     }
 
     private ensureHistory(): void {

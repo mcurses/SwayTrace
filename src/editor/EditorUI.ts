@@ -27,6 +27,7 @@ export interface EditorUICallbacks {
     onExport: () => void;
     onImport: (file: File) => void;
     onRebuildFromCenterline: () => void;
+    onShowHelp: () => void;
 }
 
 export class EditorUI {
@@ -443,11 +444,14 @@ export class EditorUI {
         fileRow.appendChild(importBtn);
         
         const rebuildBtn = this.createActionButton('Rebuild', () => this.callbacks.onRebuildFromCenterline(), 'danger');
-        
+        const helpBtn = this.createActionButton('? Hotkeys', () => this.callbacks.onShowHelp());
+        helpBtn.title = 'Show keyboard shortcuts';
+
         actionsSection.appendChild(playBtn);
         actionsSection.appendChild(saveBtn);
         actionsSection.appendChild(fileRow);
         actionsSection.appendChild(rebuildBtn);
+        actionsSection.appendChild(helpBtn);
         
         // File input for import
         const fileInput = document.createElement('input');
