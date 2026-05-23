@@ -778,12 +778,15 @@ export class EditorManager {
         // Iterate in reverse so the most recently placed mountain wins.
         for (let i = this.editorState.terrainFeatures.length - 1; i >= 0; i--) {
             const f = this.editorState.terrainFeatures[i];
-            // Base ring is the largest (and lowest ring layer). Hit-test
-            // against the base radius with the same y-squash used in the
-            // preview ellipse (factor 0.7) so clicks match the visible shape.
+            // SMALL hit target around the peak — clicking anywhere within
+            // ~30% of the base radius selects the mountain. The rest of
+            // the visible footprint stays available for marquee selection
+            // (otherwise 20 large mountains would block every empty-space
+            // click). Y is squashed by 0.7 to match the preview ellipse.
+            const hitR = Math.min(f.baseRadius * 0.3, 80);
             const dx = worldX - f.x;
             const dy = (worldY - f.y) / 0.7;
-            if (dx * dx + dy * dy <= f.baseRadius * f.baseRadius) return f.id;
+            if (dx * dx + dy * dy <= hitR * hitR) return f.id;
         }
         return null;
     }
