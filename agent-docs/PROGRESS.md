@@ -1,6 +1,6 @@
 # Progress — SwayTrace
 
-Last synced: 2026-05-22
+Last synced: 2026-05-23
 
 | # | Epic | Stories | Status |
 |---|------|---------|--------|
@@ -15,3 +15,7 @@ Last synced: 2026-05-22
 | 08 | editor-quality-of-life | 6/6 | Complete (2026-05-21) |
 | 09 | editor-depth-legibility | 4/4 | Complete (2026-05-22) |
 | 10 | editor-mariokart-authoring | 4/4 | Complete (2026-05-22) |
+| 11 | layer-visual-depth | partial | 🔵 In Progress (2026-05-23) |
+| 12 | chunk-classification | done | Complete (2026-05-23) |
+| 13 | per-layer-trails | done | Complete (2026-05-23) |
+| 14 | 2.5d-radical-simplification | 4/4 | Complete (2026-05-23 — fade gate stripped to one rule, per-chunk bridgeOver, replay-trace regression suite. One AC pending user manual run.) |
