@@ -13,6 +13,7 @@ import { applyBridgeWizard, BridgeWizardOptions } from '../editor/bridgeWizard';
 import { SpritePalette, SpriteEntry } from '../editor/SpritePalette';
 import { computeBrushStamps, stampsToDecorations, BrushSettings } from '../editor/brushTool';
 import { EditorUI, EditorTool } from '../editor/EditorUI';
+import { showToast } from '../editor/toast';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
 import { Dimensions } from '../utils/Utils';
@@ -426,7 +427,7 @@ export class EditorManager {
             ? this.selectedNodeIds
             : (this.selectedNodeId ? new Set([this.selectedNodeId]) : new Set<string>());
         if (selected.size < 2) {
-            console.warn('Bridge wizard: select at least 2 nodes first.');
+            showToast('Bridge wizard: select 2+ nodes first (drag a marquee, or Cmd+A).', 'warn');
             return;
         }
         // Modal already open? Guard.
@@ -477,9 +478,18 @@ export class EditorManager {
         overlay.appendChild(modal);
         document.body.appendChild(overlay);
 
-        const close = () => overlay.remove();
-        document.getElementById('bw-cancel')!.addEventListener('click', close);
-        document.getElementById('bw-ok')!.addEventListener('click', () => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') { e.preventDefault(); close(); }
+            else if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName !== 'BUTTON') {
+                e.preventDefault();
+                confirm();
+            }
+        };
+        const close = () => {
+            overlay.remove();
+            document.removeEventListener('keydown', onKey, true);
+        };
+        const confirm = () => {
             const targetLayer = parseInt((document.getElementById('bw-layer') as HTMLInputElement).value, 10);
             const kind = (document.getElementById('bw-kind') as HTMLSelectElement).value as 'portal' | 'ramp';
             const launchZVelocity = parseFloat((document.getElementById('bw-launch') as HTMLInputElement).value);
@@ -490,7 +500,15 @@ export class EditorManager {
             this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState!.centerPath);
             this.refreshSeamOverrideUI();
             close();
-        });
+            showToast(`Bridge built (${selected.size} nodes → layer ${targetLayer}${addRails ? ', rails' : ''})`, 'success');
+        };
+        document.getElementById('bw-cancel')!.addEventListener('click', close);
+        document.getElementById('bw-ok')!.addEventListener('click', confirm);
+        // Click outside the modal closes; Escape closes; Enter confirms.
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+        document.addEventListener('keydown', onKey, true);
+        // Focus the first input so Enter / Escape route to the modal.
+        window.setTimeout(() => (document.getElementById('bw-layer') as HTMLInputElement | null)?.focus(), 0);
     }
 
     private ensureHistory(): void {
@@ -1561,22 +1579,33 @@ export class EditorManager {
 
     public rebuildFromCenterline(): void {
         if (!this.editorState) return;
-        
+        const hasManualBounds = (this.editorState.manualBounds?.length ?? 0) > 0;
+        if (hasManualBounds && !window.confirm('Discard manual bounds and rebuild from centerline?\n\nThis can be undone with Cmd+Z.')) {
+            return;
+        }
+        // Snapshot BEFORE clearing so Cmd+Z restores the manual bounds.
+        this.commitHistory('rebuild-pre');
         this.editorState.clearManualBounds();
         this.ensureDerivedUpToDate();
-        console.log('Manual bounds cleared, rebuilt from centerline');
+        this.commitHistory('rebuild');
+        showToast('Rebuilt from centerline (Cmd+Z to undo)', 'success');
     }
 
     public saveCurrent(): void {
-        if (!this.editorState || !this.boundsGenerator) return;
-        
-        this.editorState.normalizeToMap(200);
-        this.ensureDerivedUpToDate();
-        
-        const bundle = this.editorState.toBundle();
-        this.config.deps.Serializer.saveToLocalStorage(bundle);
-        
-        console.log('Track saved:', bundle.name);
+        if (!this.editorState || !this.boundsGenerator) {
+            showToast('Save failed: editor not ready', 'error');
+            return;
+        }
+        try {
+            this.editorState.normalizeToMap(200);
+            this.ensureDerivedUpToDate();
+            const bundle = this.editorState.toBundle();
+            this.config.deps.Serializer.saveToLocalStorage(bundle);
+            showToast(`Saved: ${bundle.name}`, 'success');
+        } catch (error) {
+            console.error('Save failed:', error);
+            showToast(`Save failed: ${error instanceof Error ? error.message : 'unknown error'}`, 'error', 4000);
+        }
     }
 
     public exportCurrent(): void {
@@ -1590,20 +1619,26 @@ export class EditorManager {
     }
 
     public async importFile(file: File): Promise<void> {
+        if (this.editorState && (this.editorState.centerPath.length > 0 || (this.editorState.decorations?.length ?? 0) > 0)) {
+            if (!window.confirm(`Import "${file.name}"?\n\nThis replaces the current track in the editor. You can undo with Cmd+Z.`)) {
+                return;
+            }
+        }
         try {
             const bundle = await this.config.deps.Serializer.importFromFile(file);
-            
             if (this.editorState && this.editorPath && this.editorUI) {
+                // Snapshot BEFORE replacing so Cmd+Z restores the prior track.
+                this.commitHistory('import-pre');
                 this.editorState.fromBundle(bundle);
                 this.editorPath.setNodes(this.editorState.centerPath);
                 this.editorUI.updateValues(this.editorState);
+                this.commitHistory('import');
             }
-            
             this.config.deps.Serializer.saveToLocalStorage(bundle);
-            
-            console.log('Track imported:', bundle.name);
+            showToast(`Imported: ${bundle.name}`, 'success');
         } catch (error) {
             console.error('Failed to import track:', error);
+            showToast(`Import failed: ${error instanceof Error ? error.message : 'unknown error'}`, 'error', 4000);
         }
     }
 
