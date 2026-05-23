@@ -65,6 +65,24 @@ export interface TrackRegion {
 }
 
 /**
+ * E15 — Procedural terrain feature painted onto the per-layer canvases.
+ * Visual only (no collision). A mountain is rendered as concentric rings
+ * from `baseLayer` (largest, darkest) up to `peakLayer` (smallest,
+ * lightest). The 2.5D composite stacks them so the silhouette feels
+ * like elevation.
+ */
+export interface TerrainFeature {
+    id: string;
+    kind: 'mountain';
+    x: number;             // world x of peak/center
+    y: number;             // world y of peak/center
+    baseLayer: number;     // bottom ring layer (e.g. 1)
+    peakLayer: number;     // top ring layer (e.g. 3) — must be >= baseLayer
+    baseRadius: number;    // bottom ring radius in world units
+    seed: number;          // determines ring wobble; same seed = same shape
+}
+
+/**
  * A polygon zone that swaps the car's layer when its centre enters.
  * - `ramp`: typically paired with a jump (story 7.4 uses launchZVelocity)
  * - `portal`: instant layer swap (tunnel mouths, etc.)
@@ -110,6 +128,7 @@ export interface TrackBundle {
     transitions?: LayerTransition[];   // E07.3 — zones that swap car.layer
     seamOverrides?: SeamOverride[];    // E07.6 — per-seam kind/launchZVelocity overrides
     deepBackground?: { layer: number; sprite: string; depth: number };  // E07.7 — slow-scroll bg when player is on this layer
+    terrainFeatures?: TerrainFeature[]; // E15 — procedural mountains / hills
     derived: {
         bounds?: number[][][];
         checkpoints?: Checkpoint[];
@@ -142,6 +161,7 @@ export class EditorState {
     public transitions: LayerTransition[] = [];
     public seamOverrides: SeamOverride[] = [];
     public deepBackground: { layer: number; sprite: string; depth: number } | undefined;
+    public terrainFeatures: TerrainFeature[] = [];
     public createdAt: number = Date.now();
     public updatedAt: number = Date.now();
 
@@ -178,6 +198,9 @@ export class EditorState {
                 ? this.seamOverrides.map(o => ({ ...o }))
                 : undefined,
             deepBackground: this.deepBackground ? { ...this.deepBackground } : undefined,
+            terrainFeatures: this.terrainFeatures.length > 0
+                ? this.terrainFeatures.map(t => ({ ...t }))
+                : undefined,
             derived: {
                 bounds: this.derived.bounds ? JSON.parse(JSON.stringify(this.derived.bounds)) : undefined,
                 checkpoints: this.derived.checkpoints ? [...this.derived.checkpoints] : undefined,
@@ -220,6 +243,7 @@ export class EditorState {
             ? bundle.seamOverrides.map(o => ({ ...o }))
             : [];
         this.deepBackground = bundle.deepBackground ? { ...bundle.deepBackground } : undefined;
+        this.terrainFeatures = bundle.terrainFeatures ? bundle.terrainFeatures.map(t => ({ ...t })) : [];
         this.derived = {
             bounds: bundle.derived.bounds ? JSON.parse(JSON.stringify(bundle.derived.bounds)) : undefined,
             checkpoints: bundle.derived.checkpoints ? [...bundle.derived.checkpoints] : undefined,
@@ -263,6 +287,23 @@ export class EditorState {
     public clearDecorations(): void {
         if (this.decorations.length === 0) return;
         this.decorations = [];
+        this.markDirty();
+    }
+
+    public addTerrainFeature(feature: TerrainFeature): void {
+        this.terrainFeatures.push({ ...feature });
+        this.markDirty();
+    }
+
+    public removeTerrainFeature(id: string): void {
+        const before = this.terrainFeatures.length;
+        this.terrainFeatures = this.terrainFeatures.filter(t => t.id !== id);
+        if (this.terrainFeatures.length !== before) this.markDirty();
+    }
+
+    public clearTerrainFeatures(): void {
+        if (this.terrainFeatures.length === 0) return;
+        this.terrainFeatures = [];
         this.markDirty();
     }
 

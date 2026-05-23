@@ -1,6 +1,6 @@
 import { EditorState } from './EditorState';
 
-export type EditorTool = 'pen' | 'select' | 'finish' | 'decor' | 'brush';
+export type EditorTool = 'pen' | 'select' | 'finish' | 'decor' | 'brush' | 'mountain';
 
 // Hotkeys (lowercase) — F is reserved for fit-all (story 8.1).
 export const TOOL_HOTKEYS: Record<EditorTool, string> = {
@@ -9,6 +9,7 @@ export const TOOL_HOTKEYS: Record<EditorTool, string> = {
     finish: 'L',
     decor: 'D',
     brush: 'R',
+    mountain: 'M',
 };
 
 export interface EditorUICallbacks {
@@ -28,6 +29,14 @@ export interface EditorUICallbacks {
     onImport: (file: File) => void;
     onRebuildFromCenterline: () => void;
     onShowHelp: () => void;
+    onMountainSettingsChange: (settings: MountainSettings) => void;
+}
+
+export interface MountainSettings {
+    baseLayer: number;
+    peakLayer: number;
+    baseRadius: number;
+    spacing: number;
 }
 
 export class EditorUI {
@@ -259,8 +268,46 @@ export class EditorUI {
         toolsRow.appendChild(this.createToolButton('finish', 'Finish'));
         toolsRow.appendChild(this.createToolButton('decor', 'Decor'));
         toolsRow.appendChild(this.createToolButton('brush', 'Brush'));
+        toolsRow.appendChild(this.createToolButton('mountain', 'Mtn'));
         toolsSection.appendChild(toolsRow);
         
+        // E15 — Mountain brush settings. Hidden unless the Mountain tool is
+        // active. Shown above Track settings since it's per-tool, not global.
+        const mountainSection = document.createElement('div');
+        mountainSection.className = 'editor-toolbar-section';
+        mountainSection.id = 'editor-mountain-section';
+        mountainSection.style.display = 'none';
+        const mountainHeader = document.createElement('div');
+        mountainHeader.style.cssText = 'font-size:11px;color:#ffcf66;font-weight:bold;';
+        mountainHeader.textContent = 'Mountain brush';
+        mountainSection.appendChild(mountainHeader);
+
+        const mountainSettings: MountainSettings = { baseLayer: 1, peakLayer: 3, baseRadius: 240, spacing: 280 };
+        const fireMountain = () => this.callbacks.onMountainSettingsChange({ ...mountainSettings });
+
+        const mtnBaseLayer = this.createNumberControl('Base layer', 0, 5, mountainSettings.baseLayer, (v) => {
+            mountainSettings.baseLayer = v;
+            if (mountainSettings.peakLayer < v) mountainSettings.peakLayer = v;
+            fireMountain();
+        });
+        const mtnPeakLayer = this.createNumberControl('Peak layer', 0, 5, mountainSettings.peakLayer, (v) => {
+            mountainSettings.peakLayer = v;
+            if (mountainSettings.baseLayer > v) mountainSettings.baseLayer = v;
+            fireMountain();
+        });
+        const mtnRadius = this.createSliderControl('Base radius', 40, 800, mountainSettings.baseRadius, (v) => {
+            mountainSettings.baseRadius = v;
+            fireMountain();
+        }, 10);
+        const mtnSpacing = this.createSliderControl('Spacing', 60, 800, mountainSettings.spacing, (v) => {
+            mountainSettings.spacing = v;
+            fireMountain();
+        }, 10);
+        mountainSection.appendChild(mtnBaseLayer);
+        mountainSection.appendChild(mtnPeakLayer);
+        mountainSection.appendChild(mtnRadius);
+        mountainSection.appendChild(mtnSpacing);
+
         // Track settings — collapsible. Width/Resample/Auto-Shrink/Deep BG
         // are rarely touched after authoring starts, so they live in a
         // <details> that the user can close to declutter.
@@ -488,6 +535,7 @@ export class EditorUI {
         });
         
         this.container.appendChild(toolsSection);
+        this.container.appendChild(mountainSection);
         this.container.appendChild(controlsSection);
         this.container.appendChild(nodeSection);
         this.container.appendChild(trackSection);
@@ -642,6 +690,9 @@ export class EditorUI {
                 btn.classList.remove('active');
             }
         });
+        // Show the mountain settings panel only while the Mountain tool is active.
+        const mtnSection = this.container.querySelector('#editor-mountain-section') as HTMLElement | null;
+        if (mtnSection) mtnSection.style.display = tool === 'mountain' ? 'flex' : 'none';
     }
 
     public updateValues(state: EditorState): void {

@@ -4,6 +4,8 @@ import {drawPolylineShape, drawCRSplinePath, drawCRSplineOpen} from "./Playfield
 import { SampleAnnotation } from "../../editor/LayerChunker";
 import {createShader, createProgram, createTexture} from "../../utils/WebGLUtils";
 import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
+import { TerrainFeature } from "../../editor/EditorState";
+import { expandMountainRings, mountainLayers } from "../../editor/mountainTerrain";
 
 
 interface WallHit {
@@ -68,6 +70,9 @@ class Track {
     // True iff the chunk's polygon contains at least one centerline sample
     // of a DIFFERENT layer. Used by isUnderRealBridgeCrossing.
     private extraBridgeOverForRender: boolean[] = [];
+    // E15 — procedural terrain (mountains). Painted per-layer in drawLayer
+    // on top of the road chunks, so the 2.5D composite stacks them.
+    private terrainFeatures: TerrainFeature[] = [];
     // E12.2 — centerline samples (world units) + their bridgeOver / layer
     // annotations, captured at chunker run-time and forwarded by Game so
     // the runtime can ask "what layer am I heading into?" without
@@ -374,7 +379,21 @@ class Track {
         const set = new Set<number>();
         if (!this.suppressPrimary) set.add(0);
         for (const l of this.extraLayerForRender) set.add(l);
+        // E15 — terrain features can introduce layers that aren't backed
+        // by any road chunk (e.g. a mountain at layer 3 on a flat track).
+        for (const t of this.terrainFeatures) {
+            for (const L of mountainLayers(t)) set.add(L);
+        }
         return [...set].sort((a, b) => a - b);
+    }
+
+    /**
+     * E15 — Install procedural terrain features (mountains, etc.). Visual
+     * only; collision still comes from chunk walls. Call before
+     * rerenderTrack so per-layer canvases pick the features up.
+     */
+    public setTerrainFeatures(features: TerrainFeature[]): void {
+        this.terrainFeatures = features.map(t => ({ ...t }));
     }
 
     /**
@@ -452,6 +471,26 @@ class Track {
         }
 
         if (higherPaths.length > 0) ctx.restore();
+
+        // E15 — paint mountain rings whose ring-layer matches the target.
+        // Painted after road geometry so the rings sit ON TOP of the
+        // layer's surface; the 2.5D composite then stacks layers so the
+        // smaller peak rings stack visually above the base.
+        if (this.terrainFeatures.length > 0) {
+            for (const f of this.terrainFeatures) {
+                const rings = expandMountainRings(f);
+                for (const r of rings) {
+                    if (r.layer !== targetLayer) continue;
+                    ctx.beginPath();
+                    ctx.ellipse(r.x, r.y, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
+                    ctx.fillStyle = r.fillCss;
+                    ctx.fill();
+                    ctx.lineWidth = 4;
+                    ctx.strokeStyle = r.strokeCss;
+                    ctx.stroke();
+                }
+            }
+        }
     }
 
     /**

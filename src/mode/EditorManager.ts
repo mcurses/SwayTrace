@@ -12,8 +12,10 @@ import { TrackRegion } from '../editor/EditorState';
 import { applyBridgeWizard, BridgeWizardOptions } from '../editor/bridgeWizard';
 import { SpritePalette, SpriteEntry } from '../editor/SpritePalette';
 import { computeBrushStamps, stampsToDecorations, BrushSettings } from '../editor/brushTool';
-import { EditorUI, EditorTool } from '../editor/EditorUI';
+import { EditorUI, EditorTool, MountainSettings } from '../editor/EditorUI';
 import { showToast } from '../editor/toast';
+import { TerrainFeature } from '../editor/EditorState';
+import { expandMountainRings } from '../editor/mountainTerrain';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
 import { Dimensions } from '../utils/Utils';
@@ -85,6 +87,15 @@ export class EditorManager {
         spacing: 40, scaleJitter: 0.2, rotationJitter: 0.25, aboveLayer: 1, baseScale: 0.5,
     };
     private brushDragPath: { x: number; y: number }[] | null = null;
+    // E15 — mountain brush state. Settings come from EditorUI; drag path
+    // is captured here so mouse-up can place stamps as one undo entry.
+    private mountainSettings: MountainSettings = {
+        baseLayer: 1, peakLayer: 3, baseRadius: 240, spacing: 280,
+    };
+    private mountainDragPath: { x: number; y: number }[] | null = null;
+    // Set by stroke handlers when the underlying game render needs to
+    // refresh (terrain features only show up after a track rerender).
+    private rerenderRequested: boolean = false;
     // 10.4 — 2.5D preview mode.
     private previewMode: boolean = false;
     private static readonly LAYER_LIFT_PX = 40;
@@ -221,6 +232,7 @@ export class EditorManager {
             onImport: (file) => this.importFile(file),
             onRebuildFromCenterline: () => this.rebuildFromCenterline(),
             onShowHelp: () => this.openHotkeyHelp(),
+            onMountainSettingsChange: (s) => { this.mountainSettings = { ...s }; },
         });
     }
 
@@ -306,6 +318,9 @@ export class EditorManager {
                     e.preventDefault();
                 } else if (e.key === 'r' || e.key === 'R') {
                     this.activateTool('brush');
+                    e.preventDefault();
+                } else if (e.key === 'm' || e.key === 'M') {
+                    this.activateTool('mountain');
                     e.preventDefault();
                 } else if (e.key === 'Escape') {
                     this.activateTool('select');
@@ -426,6 +441,10 @@ export class EditorManager {
                 this.brushDragPath = [{ x: world.x, y: world.y }];
                 this.isDragging = true;
                 break;
+            case 'mountain':
+                this.mountainDragPath = [{ x: world.x, y: world.y }];
+                this.isDragging = true;
+                break;
         }
     }
 
@@ -532,6 +551,54 @@ export class EditorManager {
         window.setTimeout(() => (document.getElementById('bw-layer') as HTMLInputElement | null)?.focus(), 0);
     }
 
+    /** True if a drawn stroke needs the host (Game) to rerender chunks/layer canvases. */
+    public consumeRerenderRequest(): boolean {
+        const r = this.rerenderRequested;
+        this.rerenderRequested = false;
+        return r;
+    }
+
+    private mountainsFromPath(path: { x: number; y: number }[]): TerrainFeature[] {
+        if (path.length === 0) return [];
+        const s = this.mountainSettings;
+        if (s.baseRadius <= 0 || s.spacing <= 0) return [];
+        const peak = Math.max(s.baseLayer, s.peakLayer);
+        const base = Math.min(s.baseLayer, s.peakLayer);
+        // Walk arc length, emit one mountain per `spacing` world units.
+        const points: { x: number; y: number }[] = [path[0]];
+        let acc = 0;
+        for (let i = 1; i < path.length; i++) {
+            const dx = path[i].x - path[i - 1].x;
+            const dy = path[i].y - path[i - 1].y;
+            const seg = Math.hypot(dx, dy);
+            if (seg === 0) continue;
+            let remaining = seg;
+            const ux = dx / seg, uy = dy / seg;
+            let from = path[i - 1];
+            while (acc + remaining >= s.spacing) {
+                const need = s.spacing - acc;
+                const px = from.x + ux * need;
+                const py = from.y + uy * need;
+                points.push({ x: px, y: py });
+                from = { x: px, y: py };
+                remaining -= need;
+                acc = 0;
+            }
+            acc += remaining;
+        }
+        const now = Date.now();
+        return points.map((p, i) => ({
+            id: `mtn_${now}_${i}_${Math.random().toString(36).slice(2, 7)}`,
+            kind: 'mountain',
+            x: p.x,
+            y: p.y,
+            baseLayer: base,
+            peakLayer: peak,
+            baseRadius: s.baseRadius,
+            seed: now + i,
+        }));
+    }
+
     private openHotkeyHelp(): void {
         if (document.getElementById('editor-hotkey-help')) return;
         const overlay = document.createElement('div');
@@ -558,6 +625,7 @@ export class EditorManager {
                 ['L', 'Finish-line tool'],
                 ['D', 'Decoration tool (auto-opens sprite palette)'],
                 ['R', 'Brush tool (paint along path)'],
+                ['M', 'Mountain brush (click or drag to place terrain)'],
                 ['Esc', 'Back to Select + clear selection'],
             ]},
             { title: 'View', rows: [
@@ -735,6 +803,8 @@ export class EditorManager {
                 this.handleSelectToolDrag(world.x, world.y, dx, dy);
             } else if (this.currentTool === 'brush' && this.brushDragPath) {
                 this.brushDragPath.push({ x: world.x, y: world.y });
+            } else if (this.currentTool === 'mountain' && this.mountainDragPath) {
+                this.mountainDragPath.push({ x: world.x, y: world.y });
             }
         }
 
@@ -767,6 +837,8 @@ export class EditorManager {
             cursor = this.pickedSprite ? 'crosshair' : 'help';
         } else if (this.currentTool === 'finish') {
             cursor = 'crosshair';
+        } else if (this.currentTool === 'mountain') {
+            cursor = 'cell';
         }
         if (this.editorCanvas.style.cursor !== cursor) {
             this.editorCanvas.style.cursor = cursor;
@@ -805,7 +877,19 @@ export class EditorManager {
             }
             this.brushDragPath = null;
         }
-        if (wasDragging && this.currentTool !== 'brush' && this.editorState) {
+        // E15 — finalise mountain stroke into TerrainFeatures.
+        if (this.currentTool === 'mountain' && this.mountainDragPath && this.editorState) {
+            const features = this.mountainsFromPath(this.mountainDragPath);
+            for (const f of features) this.editorState.addTerrainFeature(f);
+            if (features.length > 0) {
+                this.editorState.markDirty();
+                this.commitHistory('mountain-stroke');
+                this.rerenderRequested = true;
+                showToast(`Placed ${features.length} mountain${features.length === 1 ? '' : 's'} (Cmd+Z to undo)`, 'success');
+            }
+            this.mountainDragPath = null;
+        }
+        if (wasDragging && this.currentTool !== 'brush' && this.currentTool !== 'mountain' && this.editorState) {
             // One history entry per drag interaction (drag-handle drag-node drag-group).
             this.commitHistory(hadHandleSelected ? 'drag-handle' : 'drag-node');
         }
@@ -1093,6 +1177,11 @@ export class EditorManager {
         // Draw decoration markers (E07.1)
         this.drawDecorations();
 
+        // E15 — draw terrain (mountains) so the user sees what they've
+        // painted with the Mountain brush. Drawn before the scale anchor
+        // / marquee so those stay on top.
+        this.drawTerrainPreview();
+
         // 8.4 — scale anchor: a 1:1 car silhouette at the cursor.
         if (this.showScaleAnchor && this.cursorWorld) {
             this.drawScaleAnchorCar(this.cursorWorld.x, this.cursorWorld.y);
@@ -1108,6 +1197,11 @@ export class EditorManager {
             this.drawBrushGhost();
         }
 
+        // E15 — mountain ghost preview while dragging.
+        if (this.mountainDragPath && this.mountainDragPath.length > 0) {
+            this.drawMountainGhost();
+        }
+
         // Reset transform for UI
         this.editorViewport.resetTransform(this.editorCtx);
 
@@ -1119,6 +1213,43 @@ export class EditorManager {
         if (this.showCrossSection) this.drawCrossSectionDiagram();
         // 10.4 — preview-mode hint bar centered at the bottom.
         if (this.previewMode) this.drawPreviewHint();
+    }
+
+    private drawTerrainPreview(): void {
+        if (!this.editorCtx || !this.editorState) return;
+        if (this.editorState.terrainFeatures.length === 0) return;
+        const ctx = this.editorCtx;
+        for (const f of this.editorState.terrainFeatures) {
+            const rings = expandMountainRings(f);
+            for (const r of rings) {
+                ctx.beginPath();
+                ctx.ellipse(r.x, r.y, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
+                ctx.fillStyle = r.fillCss;
+                ctx.fill();
+                ctx.lineWidth = 1.5;
+                ctx.strokeStyle = r.strokeCss;
+                ctx.stroke();
+            }
+        }
+    }
+
+    private drawMountainGhost(): void {
+        if (!this.editorCtx || !this.mountainDragPath) return;
+        const ctx = this.editorCtx;
+        const s = this.mountainSettings;
+        const stamps = this.mountainsFromPath(this.mountainDragPath);
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        for (const f of stamps) {
+            ctx.beginPath();
+            ctx.ellipse(f.x, f.y, s.baseRadius, s.baseRadius * 0.7, 0, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(140, 100, 70, 0.4)';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+            ctx.stroke();
+        }
+        ctx.restore();
     }
 
     private drawPreviewHint(): void {

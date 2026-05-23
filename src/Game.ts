@@ -986,6 +986,14 @@ class Game {
         }));
         this.track.setExtraRegions(scaled);
         this.track.setSuppressPrimary(suppressPrimary);
+        // E15 — scale terrain features (authored in editor units) to world units.
+        const terrain = (bundle.terrainFeatures ?? []).map(t => ({
+            ...t,
+            x: t.x * s,
+            y: t.y * s,
+            baseRadius: t.baseRadius * s,
+        }));
+        this.track.setTerrainFeatures(terrain);
         this.rerenderTrack();
     }
 
