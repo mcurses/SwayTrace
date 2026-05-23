@@ -30,7 +30,14 @@ export interface WorldRendererDeps {
     camera: Camera;
     background: Background | null;
     trackCtx: CanvasRenderingContext2D;
-    trails: TiledCanvas;
+    /**
+     * E13.2 — lazy accessor for the per-layer trails canvases. WorldRenderer
+     * uses it to route drawStamp calls by stamp.layer and to render each
+     * layer's trails between that layer's surface and the next layer up.
+     */
+    trailsForLayer: (layer: number) => TiledCanvas;
+    /** All trails canvases currently in existence (for the per-frame render iteration). */
+    trailsLayers: () => Iterable<number>;
     particleSystem: ParticleSystem;
     miniMap: MiniMap;
     ui: {
@@ -71,7 +78,9 @@ export class WorldRenderer {
     // Used to suppress the approach-fade for a short window after exit,
     // so the bridge doesn't briefly dim as the player drives off it.
     private layerLastOnAt: Map<number, number> = new Map();
-    private trails: TiledCanvas;
+    // E13.2 — per-layer trails accessors (provided by Game).
+    private trailsForLayer: (layer: number) => TiledCanvas;
+    private trailsLayers: () => Iterable<number>;
     private particleSystem: ParticleSystem;
     private miniMap: MiniMap;
     private ui: WorldRendererDeps['ui'];
@@ -85,7 +94,8 @@ export class WorldRenderer {
         this.camera = deps.camera;
         this.background = deps.background;
         this.trackCtx = deps.trackCtx;
-        this.trails = deps.trails;
+        this.trailsForLayer = deps.trailsForLayer;
+        this.trailsLayers = deps.trailsLayers;
         this.particleSystem = deps.particleSystem;
         this.miniMap = deps.miniMap;
         this.ui = deps.ui;
@@ -129,7 +139,7 @@ export class WorldRenderer {
      * full canvas when no per-layer canvases are set (older paths /
      * tests / spectator).
      */
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number): void {
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1): void {
         const FADE_START = 200; // ~10 car lengths (car length ≈ 20)
         const FADE_END = 0;
         const MIN_ALPHA = 0.35;
@@ -207,6 +217,19 @@ export class WorldRenderer {
             this.layerAlphaState.set(L, next);
             ctx.globalAlpha = next;
             ctx.drawImage(surface, 0, 0);
+            // E13.4 — draw this layer's trails on top of its surface but
+            // BEFORE the next-higher layer, so a faded bridge reveals both
+            // the lower road and its trails consistently.
+            const trails = this.trailsForLayer(L);
+            if (trails) {
+                trails.drawTo(
+                    ctx,
+                    -this.camera.position.x,
+                    -this.camera.position.y,
+                    this.canvasSizeRef.width / worldScale,
+                    this.canvasSizeRef.height / worldScale,
+                );
+            }
         }
         ctx.globalAlpha = 1.0;
     }
@@ -290,12 +313,9 @@ export class WorldRenderer {
             });
         }
 
-        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs);
-
-        if (decorations.length > 0) {
-            this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);
-        }
-
+        // Drain pending trail stamps onto the per-layer trails canvases.
+        // E13.2 — each stamp goes to trailsForLayer(stamp.layer) so trails
+        // on the bridge live separately from trails on the underpass.
         for (let id in players) {
             const player = players[id];
             const isLocalPlayer = player === localPlayer;
@@ -315,11 +335,19 @@ export class WorldRenderer {
                 }
 
                 const stamp = player.pendingTrailStamps.shift()!;
-                player.car.trail.drawStamp(this.trails, stamp);
+                const targetTrails = this.trailsForLayer(stamp.layer ?? 0);
+                player.car.trail.drawStamp(targetTrails, stamp);
             }
         }
-        
-        this.trails.drawTo(ctx, -this.camera.position.x, -this.camera.position.y, this.canvasSizeRef.width / worldScale, this.canvasSizeRef.height / worldScale);
+
+        // E13.4 — composite renders surface and trails interleaved per
+        // layer, so trails get covered by higher layers but revealed
+        // alongside the surface when those layers fade.
+        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale);
+
+        if (decorations.length > 0) {
+            this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);
+        }
 
         // Skip particles in fast mode
         if (this.performanceMode === 'normal' && this.particleSystem) {

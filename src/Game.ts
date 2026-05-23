@@ -79,7 +79,10 @@ class Game {
     private trackLayerCanvases: Map<number, HTMLCanvasElement> | null = null;
     private miniMapCanvas: HTMLCanvasElement;
     private miniMapCtx: CanvasRenderingContext2D;
-    private trails: TiledCanvas;
+    // E13.2 — per-layer trails canvases (lazy-created on first emission per layer).
+    // Was single `trails: TiledCanvas`; now keyed by car.layer so the bridge
+    // alpha fade no longer fights the trails-wash overpaint.
+    private trailsByLayer: Map<number, TiledCanvas> = new Map();
     private particleSystem: ParticleSystem;
 
     private trackBlurInterval: NodeJS.Timeout;
@@ -203,7 +206,7 @@ class Game {
         document.getElementById('sketch-holder').appendChild(this.canvas);
         this.ctx = this.canvas.getContext('2d');
 
-        this.trails = new TiledCanvas(this.mapSize.width, this.mapSize.height, 1024);
+        this.trailsByLayer.clear();
         this.trailsOverdrawCounter = 0;
 
         this.particleSystem = new ParticleSystem(2000, 150);
@@ -324,7 +327,8 @@ class Game {
             camera: this.camera,
             background: this.background,
             trackCtx: this.trackCtx,
-            trails: this.trails,
+            trailsForLayer: (layer) => this.getTrailsForLayer(layer),
+            trailsLayers: () => this.trailsByLayer.keys(),
             particleSystem: this.particleSystem,
             miniMap: this.miniMap,
             ui: this.ui,
@@ -546,10 +550,20 @@ class Game {
 
         this.checkIdlePlayers();
 
-        // Handle trails overdraw counter
+        // Handle trails overdraw counter — E13.3 per-layer wash.
+        // Each layer's trails canvas washes with that layer's own surface
+        // (from trackLayerCanvases). The wash within each layer is the
+        // same mechanism as before; per-layer scoping is what keeps the
+        // bridge alpha fade from being defeated by an accumulating opaque
+        // bridge-image in the trails layer.
         if (this.trailsOverdrawCounter > 200) {
             this.trailsOverdrawCounter = 0;
-            this.trails.overlayImage(this.trackCanvas, 0.1);
+            for (const [layer, trailsCanvas] of this.trailsByLayer) {
+                const surface = this.trackLayerCanvases?.get(layer);
+                if (surface) {
+                    trailsCanvas.overlayImage(surface, 0.1);
+                }
+            }
         } else {
             this.trailsOverdrawCounter += 1;
         }
@@ -677,8 +691,11 @@ class Game {
         this.trackCtx = this.trackCanvas.getContext('2d')!;
         this.trackCtx.globalAlpha = 1;
         
-        this.trails = new TiledCanvas(this.mapSize.width, this.mapSize.height, 1024);
-        
+        // E13.2 — clear all per-layer trails canvases; the new map size
+        // means previously-tiled trails would be misaligned. Lazy
+        // recreation happens at first emission per layer.
+        this.trailsByLayer.clear();
+
         if (this.session) {
             let backgroundData = new BackgroundData();
             backgroundData.getLayers('jungle').then((layers) => {
@@ -812,6 +829,20 @@ class Game {
             polygon: t.polygon.map(p => [p[0] * s, p[1] * s]),
         }));
         this.layerTransitions.setTransitions(scaled);
+    }
+
+    /**
+     * E13.2 — Lazy factory for per-layer trails canvases. Same dims as
+     * the original single trails canvas; one TiledCanvas per layer ever
+     * touched by a trail emission.
+     */
+    public getTrailsForLayer(layer: number): TiledCanvas {
+        let c = this.trailsByLayer.get(layer);
+        if (!c) {
+            c = new TiledCanvas(this.mapSize.width, this.mapSize.height, 1024);
+            this.trailsByLayer.set(layer, c);
+        }
+        return c;
     }
 
     /**

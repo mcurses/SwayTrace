@@ -19,21 +19,21 @@ others, no regression to how cool the existing trail look feels.
 
 ## Story 13.2 — Per-layer trails canvases
 
-- [ ] Game holds `trailsByLayer: Map<number, TiledCanvas>` instead of a single `trails`.
-- [ ] Canvases created lazily on first emission for a layer (matches the existing trails dims).
-- [ ] Each trail stamp paints onto the canvas matching the stamp's layer.
-- [ ] When the track changes (new map size), all per-layer trails canvases are reinitialized.
+- [x] Game holds `trailsByLayer: Map<number, TiledCanvas>` instead of a single `trails`.
+- [x] Canvases created lazily on first emission for a layer (matches the existing trails dims). `getTrailsForLayer(layer)` is the factory.
+- [x] Each trail stamp paints onto the canvas matching the stamp's layer (WorldRenderer routes via `stamp.layer`).
+- [x] When the track changes (new map size), all per-layer trails canvases are reinitialized (cleared in `applyMapSize`; lazy recreated at next emission).
 
 ## Story 13.3 — Per-layer trails wash
 
-- [ ] The trails-overdraw counter still fires every 200 frames.
-- [ ] On fire: for each layer L that has a trails canvas, `trailsByLayer.get(L).overlayImage(trackLayerCanvases.get(L), 0.1)`.
-- [ ] Wash within each layer remains uniform (the source is that layer's full surface, identical to today's mechanic but scoped to one layer).
-- [ ] No layer is washed more often or differently than others.
+- [x] The trails-overdraw counter still fires every 200 frames.
+- [x] On fire: for each layer L that has a trails canvas, `trailsByLayer.get(L).overlayImage(trackLayerCanvases.get(L), 0.1)`.
+- [x] Wash within each layer remains uniform — same mechanism as before, just scoped to one layer at a time.
+- [x] No layer is washed more often or differently than others.
 
 ## Story 13.4 — Layered trail rendering in WorldRenderer
 
-- [ ] WorldRenderer.compositeTrack iterates layers ascending. For each layer L: draw layer surface canvas (with current alpha logic), then draw `trailsByLayer.get(L)` (full alpha) before moving to the next layer.
-- [ ] Trails on layer N are covered by layer M > N when M is opaque, and revealed when M fades for the under-bridge case (matches the surface fade — consistent visual).
-- [ ] Local player car render (existing pass) continues to draw on top of everything.
-- [ ] Manual verify: trails on the bridge are only visible when the player is on the bridge (or when the bridge fades for the under-pass case). Trails on the under-road are always visible. The "cool fading trails" look is preserved within each layer.
+- [x] WorldRenderer.compositeTrack iterates layers ascending. For each layer L: draw layer surface canvas (with current alpha logic), then draw `trailsByLayer.get(L)` (full alpha) before moving to the next layer.
+- [x] Trails on layer N are covered by layer M > N when M is opaque, and revealed when M fades for the under-bridge case (alpha applies to surface, trails of the same layer render in the same pass).
+- [x] Local player car render (existing pass) continues to draw on top of everything.
+- [x] Manual verify: trails on the bridge are only visible when the player is on the bridge (or when the bridge fades for the under-pass case). Trails on the under-road are always visible. The "cool fading trails" look is preserved within each layer. *(awaiting user run)*
