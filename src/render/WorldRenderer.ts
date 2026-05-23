@@ -12,6 +12,7 @@ import { TrackDecoration } from "../editor/EditorState";
 import { DecorationRenderer } from "./DecorationRenderer";
 import { DeepBackgroundConfig, DeepBackgroundRenderer } from "./DeepBackgroundRenderer";
 import { liveDebug } from "../debug/LiveDebugStream";
+import { LayerTransitionController } from "../race/LayerTransitionController";
 
 // Render remote trails slightly behind the interpolated car position so we never draw future stamps.
 const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
@@ -61,6 +62,12 @@ export interface DrawFrameArgs {
     /** Layer the local player is currently on (E07.2 will source from car; E07.1 callers pass 0). */
     localPlayerLayer?: number;
     deepBackground?: DeepBackgroundConfig;
+    /**
+     * E14.6 — Used by the fade gate to suppress fade in the ramp area
+     * (where the L2 chunk polygon extends past the transition seam but
+     * the visual is still "on the ramp", not "under the bridge").
+     */
+    layerTransitions?: LayerTransitionController;
 }
 
 export class WorldRenderer {
@@ -167,9 +174,10 @@ export class WorldRenderer {
      * Falls back to the legacy single full canvas when no per-layer
      * canvases are set (older paths / spectator).
      */
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, _frameStepMs: number, worldScale: number = 1): void {
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, _frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController): void {
         const MIN_ALPHA = 0.35;
-        const FADE_DEPTH = 60; // world units (~3 car lengths) of polygon depth from edge to full fade
+        const FADE_DEPTH = 60;           // polygon depth (world units) for the inner depth gradient
+        const RAMP_SUPPRESS_RADIUS = 500; // distance from a transition polygon at which fade is fully active
 
         if (!this.layerCanvases || this.layerCanvases.size === 0) {
             ctx.drawImage(this.trackCtx.canvas, 0, 0);
@@ -203,7 +211,22 @@ export class WorldRenderer {
                 && dL <= 0
                 && isBridgeOverAtXY
             ) {
-                const t = Math.min(1, -dL / FADE_DEPTH);
+                // E14.6 — Combine TWO geometric factors:
+                //   tDepth:  how deep the car is inside L's chunk polygon
+                //            (smooths the polygon edge so entering doesn't snap)
+                //   tRamp:   how far the car is from the nearest transition
+                //            polygon involving L (suppresses fade in the
+                //            ramp area, where the L chunk extends past the
+                //            transition seam but the visual is "on the
+                //            ramp going up", not "under a bridge")
+                // Both must be ~1 for a full MIN_ALPHA fade. Either being
+                // low keeps the bridge solid.
+                const tDepth = Math.min(1, -dL / FADE_DEPTH);
+                const dRamp = layerTransitions
+                    ? layerTransitions.distanceToNearestTransitionInvolving(px!, py!, L)
+                    : Infinity;
+                const tRamp = Math.min(1, dRamp / RAMP_SUPPRESS_RADIUS);
+                const t = tDepth * tRamp;
                 alpha = 1.0 + (MIN_ALPHA - 1.0) * t;
             }
             this.lastFrameAlpha.set(L, alpha);
@@ -211,6 +234,9 @@ export class WorldRenderer {
             if (debugOn) {
                 const prev = this.debugPrevAlpha.get(L);
                 if (prev !== alpha) {
+                    const dRampDbg = (layerTransitions && px !== null && py !== null && L > localPlayerLayer)
+                        ? layerTransitions.distanceToNearestTransitionInvolving(px, py, L)
+                        : null;
                     liveDebug.emit({
                         t: tNow,
                         kind: 'fadeChange',
@@ -222,6 +248,7 @@ export class WorldRenderer {
                         pos: px !== null && py !== null ? { x: +px.toFixed(1), y: +py.toFixed(1) } : null,
                         d: Number.isFinite(dL) ? +dL.toFixed(1) : null,
                         bridgeOverAtXY: isBridgeOverAtXY,
+                        dRamp: dRampDbg !== null && Number.isFinite(dRampDbg) ? +dRampDbg.toFixed(1) : null,
                     });
                     this.debugPrevAlpha.set(L, alpha);
                 }
@@ -391,7 +418,7 @@ export class WorldRenderer {
         // E13.4 — composite renders surface and trails interleaved per
         // layer, so trails get covered by higher layers but revealed
         // alongside the surface when those layers fade.
-        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale);
+        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions);
 
         if (decorations.length > 0) {
             this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);

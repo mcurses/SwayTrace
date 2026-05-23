@@ -339,18 +339,18 @@ class Track {
      * Returns null when either layer has no samples.
      */
     /**
-     * E14.3 — Stable per-XY "is (x, y) inside a bridge-over chunk on
-     * `higherLayer`?" predicate. Walks the per-chunk `bridgeOver` flag
-     * computed by the chunker at track-load. Returns true iff at least
-     * one `higherLayer` chunk whose polygon contains (x, y) is annotated
-     * as a real bridge crossing (i.e. its polygon overlaps a different
-     * layer's centerline). Returns false for ramps, transitions, and
-     * standalone chunks — and false when (x, y) is outside all
-     * `higherLayer` chunks.
+     * E14.3 — Per-chunk "is (x, y) inside a bridge-over chunk on
+     * `higherLayer`?" predicate. Walks the chunker's per-chunk
+     * `bridgeOver` flag (computed at track-load: true iff the chunk's
+     * polygon contains at least one centerline sample of a DIFFERENT
+     * layer). Stable per-XY; binary; cheap.
      *
-     * `_lowerLayer` is unused — the per-chunk annotation encodes the
-     * answer without needing to recheck the lower layer's geometry. The
-     * caller already filters by playerLayer in the fade gate.
+     * NOTE: a single L>0 chunk often spans both the bridge crossing
+     * and the ramps that lead to/from it, so this flag is true
+     * everywhere within the chunk's polygon — including the ramp foot.
+     * The caller (WorldRenderer fade gate) must compose this with the
+     * E14.6 ramp-suppression factor (distance to nearest transition
+     * polygon involving `higherLayer`) to avoid fading at the ramp.
      */
     public isUnderRealBridgeCrossing(x: number, y: number, _lowerLayer: number, higherLayer: number): boolean {
         for (let i = 0; i < this.extraBoundariesForRender.length; i++) {

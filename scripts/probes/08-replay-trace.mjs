@@ -128,12 +128,14 @@ async function replayFlicker(page, trace) {
             a.runLayerTickOnce();
             a.renderOnce();
 
-            // E14.5 — Bug semantics: "I'm DEEP under the bridge (layer 0,
-            // well inside L1 polygon) — the bridge must be faded to
-            // MIN_ALPHA." Filter to frames at depth >= FADE_DEPTH (60
-            // world units) so the gradient region near the polygon
-            // boundary isn't asserted at MIN_ALPHA. Edge frames are now
-            // gradient-interpolated by design (no more entry/exit flicker).
+            // Bug semantics: "I'm DEEP under the bridge (layer 0, well
+            // inside the L1 polygon) — the bridge must be faded to
+            // MIN_ALPHA." Frames at d <= -FADE_DEPTH have the depth
+            // gradient fully kicked in. The ramp-suppression factor
+            // (E14.6) requires the recorded frame to be far enough from
+            // any L1 transition polygon for full fade; the recorded
+            // flicker trace's stationary-under-bridge frames are deep
+            // inside the bridge polygon AND far from ramp polygons.
             const FLICKER_DEEP_DEPTH = -60;
             const isTarget = (f.distances?.['1'] ?? 999) <= FLICKER_DEEP_DEPTH
                 && (f.layer ?? 0) === 0;

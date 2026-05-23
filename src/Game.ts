@@ -586,6 +586,7 @@ class Game {
             decorations: this.decorations,
             localPlayerLayer: localPlayer.car.layer ?? 0,
             deepBackground: this.deepBackgroundConfig,
+            layerTransitions: this.layerTransitions,
         });
 
         // Update UI with scores

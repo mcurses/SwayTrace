@@ -25,6 +25,36 @@ export class LayerTransitionController {
      * its two adjacent layers regardless of approach direction. The
      * launch impulse (when present) only applies in the authored direction.
      */
+    /**
+     * E14.6 — Distance from (x, y) to the nearest transition polygon
+     * whose layers include `layer`. Returns 0 when inside any such
+     * polygon, otherwise the minimum Euclidean distance from the point
+     * to any polygon edge. Used by the fade gate to suppress fade in
+     * the ramp area: inside the ramp polygon = no fade; nearby = partial
+     * fade; far = full fade.
+     *
+     * Transition polygons are typically narrow strips along the ramp,
+     * not points, so centroid distance under-counts how close the car
+     * actually is to the ramp surface. Point-to-segment is the right
+     * metric.
+     *
+     * Returns +Infinity when no relevant transition exists.
+     */
+    distanceToNearestTransitionInvolving(x: number, y: number, layer: number): number {
+        let best = Infinity;
+        for (const t of this.transitions) {
+            if (t.fromLayer !== layer && t.toLayer !== layer) continue;
+            if (pointInPolygon(x, y, t.polygon)) return 0;
+            for (let i = 0; i < t.polygon.length; i++) {
+                const a = t.polygon[i];
+                const b = t.polygon[(i + 1) % t.polygon.length];
+                const d = pointToSegmentDistance(x, y, a[0], a[1], b[0], b[1]);
+                if (d < best) best = d;
+            }
+        }
+        return best;
+    }
+
     apply(car: { position: { x: number; y: number }; layer: number }): LayerTransition | null {
         let currentlyInside: LayerTransition | null = null;
         for (const t of this.transitions) {
@@ -57,6 +87,15 @@ export class LayerTransitionController {
         }
         return null;
     }
+}
+
+/** Shortest Euclidean distance from a point to the line segment a→b. */
+function pointToSegmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+    const dx = bx - ax, dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
 /**

@@ -35,19 +35,21 @@ export async function run({ page, outDir }) {
         const samples = g.track['centerlineSamples'];
         const annotations = g.track['centerlineAnnotations'];
 
-        // E14.5 — Find the DEEPEST layer-1 sample inside any layer-2
-        // chunk, so the gradient fade has fully kicked in (alpha[2] near
-        // MIN_ALPHA) and the trail is visibly revealed through the
-        // faded bridge. Picking the first sample inside the polygon
-        // would land on a shallow-edge case where the gradient leaves
-        // the bridge mostly opaque.
+        // E14.5/14.6 — Find a layer-1 sample whose XY is BOTH deep
+        // inside an L2 chunk polygon (so the depth gradient has fully
+        // kicked in) AND far from any L2 transition polygon (so the
+        // ramp-suppression factor doesn't muffle the fade). Score:
+        // depth_inside_L2 + distance_to_L2_transition. Maximize.
         let target = -1;
-        let bestDepth = 0;
+        let bestScore = -Infinity;
         for (let i = 0; i < samples.length; i++) {
             if (annotations[i].layer !== 1) continue;
             const s = samples[i];
             const dToL2 = a.probeDistanceToLayer(s.x, s.y, 2);
-            if (dToL2 < bestDepth) { target = i; bestDepth = dToL2; }
+            if (dToL2 > 0) continue; // must be inside L2 polygon
+            const dRamp = a.probeDistanceToNearestTransition(s.x, s.y, 2);
+            const score = -dToL2 + Math.min(dRamp, 1000);
+            if (score > bestScore) { bestScore = score; target = i; }
         }
         if (target < 0) return { error: 'no layer-1 sample inside any layer-2 chunk' };
 
@@ -128,7 +130,13 @@ export async function run({ page, outDir }) {
     // Post-fix: trails are drawn in a second pass after all surfaces, so
     // trails(L) remains visible on top.
     const trailsAreVivid = tp.r > 150 && tp.g < 80 && tp.b < 80;
-    const compositeShowsTrail = cp.r > 120 && cp.g < 100 && cp.b < 100;
+    // E14.6 — Threshold relaxed from r>120 to r>100. The depth-gradient +
+    // ramp-suppression fade (E14.5/14.6) means alpha[L=2] at the chosen
+    // stamp XY is gradient-interpolated (e.g. ~0.5 instead of MIN_ALPHA),
+    // so the trail shows through partially rather than vividly. The
+    // probe's intent is "trail not fully covered"; a non-trivial red
+    // channel still confirms that.
+    const compositeShowsTrail = cp.r > 100 && cp.g < 100 && cp.b < 100;
 
     if (!trailsAreVivid) {
         return { pass: false, message: `STAMP NOT PAINTED on trails(1) canvas. ${summary}` };

@@ -343,6 +343,27 @@ export class AgentFacade {
         return (this.game.track as any).isUnderRealBridgeCrossing(x, y, lower, higher);
     }
 
+    /**
+     * E14.6 — Return the nearest centerline sample of `layer` to (x, y),
+     * with its per-sample bridgeOver annotation. Used by debug probes
+     * to understand why isUnderRealBridgeCrossing returned what it did.
+     */
+    probeNearestSample(x: number, y: number, layer: number): { idx: number; x: number; y: number; bridgeOver: boolean; dist: number } | null {
+        const samples = (this.game.track as any).centerlineSamples ?? [];
+        const ann = (this.game.track as any).centerlineAnnotations ?? [];
+        let bestSq = Infinity, bestIdx = -1;
+        for (let i = 0; i < samples.length; i++) {
+            if (ann[i]?.layer !== layer) continue;
+            const s = samples[i];
+            const dx = s.x - x, dy = s.y - y;
+            const sq = dx * dx + dy * dy;
+            if (sq < bestSq) { bestSq = sq; bestIdx = i; }
+        }
+        if (bestIdx < 0) return null;
+        const s = samples[bestIdx];
+        return { idx: bestIdx, x: s.x, y: s.y, bridgeOver: ann[bestIdx].bridgeOver, dist: Math.sqrt(bestSq) };
+    }
+
     /** Test isolation: reset per-layer alpha / post-exit suppression state. */
     resetLayerStates(): void {
         const wr: any = this.game['worldRenderer'];
@@ -373,6 +394,12 @@ export class AgentFacade {
     /** Probe Track.distanceToLayerChunks directly. */
     probeDistanceToLayer(x: number, y: number, layer: number): number {
         return this.game.track.distanceToLayerChunks(x, y, layer);
+    }
+
+    /** Probe LayerTransitionController.distanceToNearestTransitionInvolving directly. */
+    probeDistanceToNearestTransition(x: number, y: number, layer: number): number {
+        const lt: any = this.game['layerTransitions'];
+        return lt?.distanceToNearestTransitionInvolving?.(x, y, layer) ?? Infinity;
     }
 
     /** Read pixel from per-layer surface canvas at WORLD XY. */
