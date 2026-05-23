@@ -1,0 +1,79 @@
+# E14 — 2.5D Radical Simplification (Path B)
+
+Authorized by user 2026-05-23 after the 2.5D engine had accreted seven
+stacked heuristics in the bridge-fade gate plus an auto-snap layer
+correction in `Game.simStep`, and was still producing wrong-layer
+collisions. The plan and the contract live in `agent-docs/2.5D-RECKONING.md`.
+
+**Contract** (binding for this epic):
+
+1. Replay-trace probes mirror real gameplay — every recorded log
+   in `logs/` becomes a regression test. A fix isn't a fix until the
+   trace replays cleanly.
+2. **Strip before adding.** Every heuristic that can't be justified by a
+   specific scenario in a recorded trace gets removed. No defensive code.
+3. **One day of focus**, then a single verified result. Not seven
+   15-minute "fixes."
+4. If Path B can't address a real architectural issue cleanly, escalate
+   rather than adding another heuristic.
+
+## Story 14.1 — Replay-trace probe harness
+
+The user's recorded gameplay (`logs/leave-*.json`, `logs/wallhit-*.json`,
+`logs/flicker-*.json`) is the regression suite. Each trace must replay
+through the real runtime and assert the bug DOESN'T occur.
+
+- [x] `scripts/probes/08-replay-trace.mjs` loads each trace, injects the embedded bundle, replays pose-by-pose through `setLocalCarPose`, ticks `runLayerTickOnce` + `renderOnce`, and captures `car.layer` flips and per-layer alpha.
+- [x] AgentFacade gains `runLayerTickOnce()` (runs ONLY transition polygons + geo-snap, no physics) and `getCarLayer()` so the probe can ask "what does the runtime do to car.layer at this XY?" cleanly.
+- [x] Wallhit assertion: zero layer flips AND zero non-current `geoLayerSnapTarget` votes across the 1258 replayed samples.
+- [x] Flicker assertion: every frame where the car is geometrically inside the L1 polygon AND on layer 0 has `alpha[1]` within ±0.05 of MIN_ALPHA. Probe drives `_lastStepMs = 16` so temporal smoothing engages just like real interactive playback.
+- [x] Leave: skipped (trace has no bundle attached and mapSize doesn't match the wallhit/flicker bundle; documented in NOTES.md).
+- [x] `npm run probe -- 08-replay-trace` baseline: **wallhit FAIL** (4 flips, all matching real auto-snap), **flicker FAIL** (61 frames with bridge incorrectly opaque while car is under it, smoothing ramp visible). Real regression suite, real captured bug behavior.
+
+## Story 14.2 — Remove `geoLayerSnapTarget` from runtime
+
+The runtime snap is the source of the wrong-layer-at-crossing wallhit.
+Layer transitions are owned by P012 transition polygons; geometry-based
+auto-snap is removed entirely from the sim loop.
+
+- [ ] `Game.simStep` no longer calls `track.geoLayerSnapTarget`. The runtime call sites in `Game.ts` are deleted.
+- [ ] `Track.geoLayerSnapTarget` is removed from `Track.ts` along with its tests.
+- [ ] Replay the wallhit trace (story 14.1 probe): runtime no longer flips the car to the wrong layer at the recorded crossing position.
+- [ ] Manual: drive through the figure-8 crossing on `custom_rgl3retss` — car stays on the entered layer until a P012 polygon transitions it. (Track this AC by the wallhit-trace probe; manual run by user is separate confirmation.)
+
+## Story 14.3 — Strip the fade gate to ONE rule
+
+`WorldRenderer.compositeTrack` currently stacks seven conditions
+(distance-to-layer, lower-has-road, recently-on, distance-fade,
+look-ahead, real-crossing, temporal smoothing). Replace with one
+explicit rule:
+
+> Higher layer L is faded to `MIN_ALPHA` iff:
+> - L > playerLayer
+> - the car's XY is geometrically inside both L's polygons AND the playerLayer's polygons
+> - `Track.isUnderRealBridgeCrossing(px, py, playerLayer, L)` is true
+> Otherwise alpha = 1.0.
+
+No distance-based gradient. No lookahead. No post-exit suppression. No
+temporal smoothing.
+
+- [ ] `FADE_START`, `ALPHA_PER_MS`, `POST_EXIT_SUPPRESS_MS`, `layerAlphaState`, `layerLastOnAt`, the `lowerHasRoadHere` precheck, and the `lookAheadLayer` approach-gate are removed from `WorldRenderer.compositeTrack`.
+- [ ] Fade is a step function on the four-input predicate above. Alpha is computed fresh every frame from current car position only.
+- [ ] `Track.lookAheadLayer` is removed if no other caller exists (grep first; remove only if dead).
+- [ ] Replay the flicker trace: alpha on the bridge layer during the stationary-under-bridge window stays at `MIN_ALPHA` for every frame (no return to 1.0 between frames).
+
+## Story 14.4 — Verify all three traces replay clean
+
+End-of-epic gate. No new heuristics — only strip.
+
+- [ ] `npm run probe -- 08-replay-trace` passes on all three traces.
+- [ ] `npm run build` + `npm run typecheck` + `npm test` pass (no new regressions beyond `agent-docs/findings/test-baseline.md`).
+- [ ] Manual verification by user on `custom_rgl3retss` — bridge stays opaque on ramp approach, fades when stationary under bridge, no wrong-layer wall hits at the crossing.
+- [ ] If anything FAILS, do NOT ship a new heuristic. Escalate to user with the specific trace + frame + observed-vs-expected.
+
+## What this epic explicitly does NOT do
+
+- Add new fade-gate conditions.
+- Add new "safety" smoothing.
+- Touch the chunker geometry (P018 is presumed correct; if a trace shows it isn't, escalate, don't patch).
+- Migrate to PixiJS (Path C — separate decision).
