@@ -60,6 +60,7 @@ export interface EditorChromeState {
     nodeControls: NodeControlSummary;
     seamOverride: SeamOverrideSummary;
     mountainSelection: SelectedMountainStats | null;
+    helpOpen: boolean;
 }
 
 const INITIAL_STATE: EditorChromeState = {
@@ -78,6 +79,7 @@ const INITIAL_STATE: EditorChromeState = {
     nodeControls: { widthEnabled: false, widthValue: 1.0, layerEnabled: false, layerValue: 0 },
     seamOverride: { visible: false },
     mountainSelection: null,
+    helpOpen: false,
 };
 
 export class EditorChromeAdapter implements IEditorChrome {
@@ -105,7 +107,12 @@ export class EditorChromeAdapter implements IEditorChrome {
     private render(): void {
         this.root.render(
             <MantineProvider>
-                <EditorChrome state={this.state} callbacks={this.callbacks} />
+                <EditorChrome
+                    state={this.state}
+                    callbacks={this.callbacks}
+                    onOpenHelp={() => this.patch({ helpOpen: true })}
+                    onCloseHelp={() => this.patch({ helpOpen: false })}
+                />
             </MantineProvider>
         );
     }

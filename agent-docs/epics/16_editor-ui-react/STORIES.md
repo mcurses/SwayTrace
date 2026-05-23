@@ -106,10 +106,13 @@ EditorManager at all.
 
 ## Story 16.4 — Hotkey help modal in Mantine
 
-- [ ] Replace the bespoke hotkey help DOM with Mantine `Modal`,
-  organized into Tools / Selection / Layer / View / Other groups.
-- [ ] Add Cmd+C / Cmd+V (mountains) and the Undo / Redo entries that
-  the imperative version forgot.
+- [x] Replace the bespoke hotkey help DOM with Mantine `Modal`,
+  organized into Tools / View / Selection & edit groups.
+- [x] Add Cmd+C / Cmd+V (mountains), Cmd+Z / Cmd+Shift+Z (undo/redo),
+  and the bulk mountain drag entries the imperative version forgot.
+- [x] Action bar Help button drives `helpOpen` flag in
+  `EditorChromeState`; Modal close handler clears it. EditorManager's
+  legacy `openHotkeyHelp()` is dead code (deleted in S5).
 
 ## Story 16.5 — Delete the old EditorUI
 

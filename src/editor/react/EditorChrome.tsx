@@ -25,10 +25,13 @@ import {
 import { EditorTool, EditorUICallbacks, TOOL_HOTKEYS } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
 import { Inspector } from './Inspector';
+import { HotkeyHelpModal } from './HotkeyHelpModal';
 
 interface EditorChromeProps {
     state: EditorChromeState;
     callbacks: EditorUICallbacks;
+    onOpenHelp: () => void;
+    onCloseHelp: () => void;
 }
 
 // Icon glyph per tool. Falling back to a generic IconCircleDot would be
@@ -60,7 +63,8 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
         <>
             <ToolPalette {...props} />
             <ActionBar {...props} />
-            <Inspector {...props} />
+            <Inspector state={props.state} callbacks={props.callbacks} />
+            <HotkeyHelpModal opened={props.state.helpOpen} onClose={props.onCloseHelp} />
         </>
     );
 }
@@ -104,7 +108,7 @@ function ToolPalette({ state, callbacks }: EditorChromeProps): React.ReactElemen
     );
 }
 
-function ActionBar({ state, callbacks }: EditorChromeProps): React.ReactElement {
+function ActionBar({ state, callbacks, onOpenHelp }: EditorChromeProps): React.ReactElement {
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     return (
         <Paper
@@ -198,7 +202,7 @@ function ActionBar({ state, callbacks }: EditorChromeProps): React.ReactElement 
                     Rebuild
                 </Button>
                 <Tooltip label="Keyboard shortcuts">
-                    <ActionIcon variant="default" size="lg" onClick={callbacks.onShowHelp} aria-label="Help">
+                    <ActionIcon variant="default" size="lg" onClick={onOpenHelp} aria-label="Help">
                         <IconHelp size={16} />
                     </ActionIcon>
                 </Tooltip>
