@@ -174,12 +174,41 @@ export class EditorUI {
                 border: 1px solid rgba(0, 120, 255, 1);
                 border-radius: 4px;
                 color: white;
-                padding: 8px 16px;
+                padding: 6px 12px;
                 cursor: pointer;
                 font-size: 11px;
                 font-family: monospace;
                 transition: all 0.2s;
                 text-align: center;
+                flex: 1;
+            }
+            .editor-toolbar-collapsible > summary {
+                cursor: pointer;
+                font-size: 11px;
+                color: #ccc;
+                padding: 2px 0;
+                list-style: none;
+                user-select: none;
+            }
+            .editor-toolbar-collapsible > summary::before {
+                content: '▸ ';
+                display: inline-block;
+                font-size: 10px;
+                opacity: 0.7;
+                transition: transform 100ms;
+            }
+            .editor-toolbar-collapsible[open] > summary::before {
+                content: '▾ ';
+            }
+            .editor-toolbar-collapsible > *:not(summary) {
+                margin-top: 6px;
+            }
+            #editor-save-btn.dirty {
+                background: rgba(220, 145, 0, 0.9);
+                border-color: rgba(255, 175, 30, 1);
+            }
+            #editor-save-btn.dirty::after {
+                content: ' *';
             }
             
             .editor-action-btn:hover {
@@ -218,58 +247,48 @@ export class EditorUI {
     private createUI(): void {
         this.container = document.createElement('div');
         this.container.className = 'editor-toolbar';
-        
-        // Tools section
+
+        // Tools — single row, 5 compact buttons. Full hotkey list lives in
+        // the ? Hotkeys modal; tool buttons keep their per-key hint only.
         const toolsSection = document.createElement('div');
         toolsSection.className = 'editor-toolbar-section';
+        const toolsRow = document.createElement('div');
+        toolsRow.className = 'editor-toolbar-row';
+        toolsRow.appendChild(this.createToolButton('pen', 'Pen'));
+        toolsRow.appendChild(this.createToolButton('select', 'Select'));
+        toolsRow.appendChild(this.createToolButton('finish', 'Finish'));
+        toolsRow.appendChild(this.createToolButton('decor', 'Decor'));
+        toolsRow.appendChild(this.createToolButton('brush', 'Brush'));
+        toolsSection.appendChild(toolsRow);
         
-        const toolsRow1 = document.createElement('div');
-        toolsRow1.className = 'editor-toolbar-row';
-        
-        const penBtn = this.createToolButton('pen', 'Pen');
-        const selectBtn = this.createToolButton('select', 'Select');
-        toolsRow1.appendChild(penBtn);
-        toolsRow1.appendChild(selectBtn);
+        // Track settings — collapsible. Width/Resample/Auto-Shrink/Deep BG
+        // are rarely touched after authoring starts, so they live in a
+        // <details> that the user can close to declutter.
+        const controlsSection = document.createElement('details');
+        controlsSection.className = 'editor-toolbar-section editor-toolbar-collapsible';
+        const controlsSummary = document.createElement('summary');
+        controlsSummary.textContent = 'Track settings';
+        controlsSection.appendChild(controlsSummary);
 
-        const toolsRow2 = document.createElement('div');
-        toolsRow2.className = 'editor-toolbar-row';
-        const finishBtn = this.createToolButton('finish', 'Finish');
-        const decorBtn = this.createToolButton('decor', 'Decor');
-        toolsRow2.appendChild(finishBtn);
-        toolsRow2.appendChild(decorBtn);
-
-        const toolsRow3 = document.createElement('div');
-        toolsRow3.className = 'editor-toolbar-row';
-        const brushBtn = this.createToolButton('brush', 'Brush');
-        toolsRow3.appendChild(brushBtn);
-
-        toolsSection.appendChild(toolsRow1);
-        toolsSection.appendChild(toolsRow2);
-        toolsSection.appendChild(toolsRow3);
-        
-        // Controls section
-        const controlsSection = document.createElement('div');
-        controlsSection.className = 'editor-toolbar-section';
-        
         const widthControl = this.createSliderControl('Width', 50, 600, 120, (value) => {
             this.callbacks.onWidthChange(value);
         });
-        
         const resampleControl = this.createNumberControl('Resample N', 64, 2048, 256, (value) => {
             this.callbacks.onResampleChange(value);
         });
-        
         const autoShrinkControl = this.createCheckboxControl('Auto-Shrink', true, (enabled) => {
             this.callbacks.onAutoShrinkToggle(enabled);
         });
-        
         controlsSection.appendChild(widthControl);
         controlsSection.appendChild(resampleControl);
         controlsSection.appendChild(autoShrinkControl);
         
-        // Node controls section
+        // Node controls section — hidden by default; updateNodeSelection
+        // toggles `display` when a node becomes (de)selected.
         const nodeSection = document.createElement('div');
         nodeSection.className = 'editor-toolbar-section';
+        nodeSection.id = 'editor-node-section';
+        nodeSection.style.display = 'none';
         
         const nodeTypeLabel = document.createElement('div');
         nodeTypeLabel.style.fontSize = '11px';
@@ -332,17 +351,11 @@ export class EditorUI {
         seamVelControl.id = 'seam-launch-velocity-control';
         seamSection.appendChild(seamVelControl);
 
-        const hintsLabel = document.createElement('div');
-        hintsLabel.style.fontSize = '10px';
-        hintsLabel.style.color = '#999';
-        hintsLabel.style.lineHeight = '1.2';
-        hintsLabel.innerHTML = 'Double-click: Toggle type<br/>Alt+drag: Break symmetry<br/>Shift+drag: Constrain angle<br/>Width multiplies default track width at this node<br/>Layer 0 = ground; layer 1+ = bridge/overpass (auto-seams generated)';
-
+        // Inline hint text removed (now lives in the "? Hotkeys" modal).
         nodeSection.appendChild(nodeTypeLabel);
         nodeSection.appendChild(nodeWidthControl);
         nodeSection.appendChild(nodeLayerControl);
         nodeSection.appendChild(seamSection);
-        nodeSection.appendChild(hintsLabel);
         
         // Track section
         const trackSection = document.createElement('div');
@@ -354,11 +367,12 @@ export class EditorUI {
 
         trackSection.appendChild(trackNameControl);
 
-        // E07.7: deep parallax controls
+        // E07.7: deep parallax controls — moved into the collapsible Track
+        // Settings section below.
         const deepBgRow = document.createElement('div');
-        deepBgRow.style.borderTop = '1px solid #333';
-        deepBgRow.style.marginTop = '6px';
-        deepBgRow.style.paddingTop = '6px';
+        deepBgRow.style.marginTop = '8px';
+        deepBgRow.style.paddingTop = '8px';
+        deepBgRow.style.borderTop = '1px solid rgba(255,255,255,0.08)';
 
         const deepBgLabel = document.createElement('label');
         deepBgLabel.style.display = 'flex';
@@ -426,32 +440,40 @@ export class EditorUI {
         deepBgSprite.addEventListener('change', fireDeepBg);
         deepBgDepth.addEventListener('change', fireDeepBg);
 
-        trackSection.appendChild(deepBgRow);
-        
+        // Deep BG lives inside the collapsible Track Settings now (rare to touch).
+        controlsSection.appendChild(deepBgRow);
+
         // Actions section
         const actionsSection = document.createElement('div');
         actionsSection.className = 'editor-toolbar-section';
         
-        const playBtn = this.createActionButton('Play', () => this.callbacks.onPlay());
+        const primaryRow = document.createElement('div');
+        primaryRow.className = 'editor-toolbar-row';
+        const playBtn = this.createActionButton('▶ Play', () => this.callbacks.onPlay());
         const saveBtn = this.createActionButton('Save', () => this.callbacks.onSave());
-        
+        saveBtn.id = 'editor-save-btn';
+        primaryRow.appendChild(playBtn);
+        primaryRow.appendChild(saveBtn);
+
         const fileRow = document.createElement('div');
         fileRow.className = 'editor-toolbar-row';
-        
         const exportBtn = this.createActionButton('Export', () => this.callbacks.onExport());
         const importBtn = this.createActionButton('Import', () => this.triggerImport());
         fileRow.appendChild(exportBtn);
         fileRow.appendChild(importBtn);
-        
-        const rebuildBtn = this.createActionButton('Rebuild', () => this.callbacks.onRebuildFromCenterline(), 'danger');
+
+        const tertiaryRow = document.createElement('div');
+        tertiaryRow.className = 'editor-toolbar-row';
         const helpBtn = this.createActionButton('? Hotkeys', () => this.callbacks.onShowHelp());
         helpBtn.title = 'Show keyboard shortcuts';
+        const rebuildBtn = this.createActionButton('Rebuild', () => this.callbacks.onRebuildFromCenterline(), 'danger');
+        rebuildBtn.title = 'Discard manual bounds & rebuild from centerline (Cmd+Z to undo)';
+        tertiaryRow.appendChild(helpBtn);
+        tertiaryRow.appendChild(rebuildBtn);
 
-        actionsSection.appendChild(playBtn);
-        actionsSection.appendChild(saveBtn);
+        actionsSection.appendChild(primaryRow);
         actionsSection.appendChild(fileRow);
-        actionsSection.appendChild(rebuildBtn);
-        actionsSection.appendChild(helpBtn);
+        actionsSection.appendChild(tertiaryRow);
         
         // File input for import
         const fileInput = document.createElement('input');
@@ -648,21 +670,21 @@ export class EditorUI {
     }
 
     public updateNodeSelection(selectedNodeId: string | null, nodes: any[]): void {
+        const section = this.container.querySelector('#editor-node-section') as HTMLElement | null;
         const label = this.container.querySelector('#node-type-label') as HTMLElement;
         if (!label) return;
-        
+
         if (!selectedNodeId) {
-            label.textContent = 'Node: None selected';
-            this.setNodeWidthControlEnabled(false);
+            if (section) section.style.display = 'none';
             return;
         }
-        
+
         const node = nodes.find(n => n.id === selectedNodeId);
+        if (section) section.style.display = node ? 'flex' : 'none';
         if (node) {
             const typeText = node.type === 'smooth' ? 'Smooth' : 'Corner';
             const hasHandles = !!(node.handleIn || node.handleOut);
             label.textContent = `Node: ${typeText}${hasHandles ? ' (has handles)' : ''}`;
-            
             this.setNodeWidthControlEnabled(true);
             this.setNodeWidthControlValue(node.widthScale ?? 1.0);
             this.setNodeLayerControlEnabled(true);
@@ -672,6 +694,14 @@ export class EditorUI {
             this.setNodeLayerControlEnabled(false);
             this.setSeamOverrideUI(false);
         }
+    }
+
+    /** Toggle the Save button's "dirty" indicator (orange + trailing *). */
+    public setSaveDirty(dirty: boolean): void {
+        const btn = this.container.querySelector('#editor-save-btn') as HTMLElement | null;
+        if (!btn) return;
+        btn.classList.toggle('dirty', dirty);
+        btn.title = dirty ? 'Unsaved changes — click to save' : 'No unsaved changes';
     }
 
     public setNodeLayerControlEnabled(enabled: boolean): void {

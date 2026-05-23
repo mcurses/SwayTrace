@@ -70,6 +70,9 @@ export class EditorManager {
     // 8.6 — undo/redo history. Initialised lazily when the first editor
     // state arrives. Snapshots are full TrackBundles via state.toBundle.
     private history: EditorHistory<TrackBundle> | null = null;
+    // EditorState.updatedAt at the moment of the last successful save.
+    // Drives the Save button's dirty asterisk (E14 follow-up UX cleanup).
+    private lastSavedAt: number | null = null;
     // 9.1 — layer panel (vis / lock / opacity / solo per layer).
     private layerPanel: LayerPanel | null = null;
     // 10.2 — sprite palette + selected decoration + sprite-image cache.
@@ -615,6 +618,14 @@ export class EditorManager {
         if (!this.editorState) return;
         this.ensureHistory();
         this.history?.push(this.editorState.toBundle(), kind);
+        this.refreshDirtyIndicator();
+    }
+
+    /** Compare current updatedAt to the last-saved snapshot; toggles Save *. */
+    private refreshDirtyIndicator(): void {
+        if (!this.editorUI || !this.editorState) return;
+        const dirty = this.lastSavedAt === null || this.editorState.updatedAt > this.lastSavedAt;
+        this.editorUI.setSaveDirty(dirty);
     }
 
     private restoreFromHistory(snapshot: TrackBundle | null): void {
@@ -725,6 +736,40 @@ export class EditorManager {
             } else if (this.currentTool === 'brush' && this.brushDragPath) {
                 this.brushDragPath.push({ x: world.x, y: world.y });
             }
+        }
+
+        // E14 UX — cursor feedback. Lets the user see that hovering a
+        // decoration with Alt/Shift held changes the drag verb.
+        this.updateCanvasCursor(world, e);
+    }
+
+    private updateCanvasCursor(world: { x: number; y: number }, e: MouseEvent): void {
+        if (!this.editorCanvas || !this.editorState) return;
+        let cursor = 'default';
+        if (this.currentTool === 'select') {
+            if (this.isDragging) {
+                cursor = 'grabbing';
+            } else {
+                const hoveredDeco = this.hitTestDecoration(world.x, world.y);
+                if (hoveredDeco) {
+                    if (e.altKey) cursor = 'crosshair';      // rotate
+                    else if (e.shiftKey) cursor = 'ew-resize'; // scale
+                    else cursor = 'grab';
+                } else if (this.editorPath?.hitTestNode(world, 15)) {
+                    cursor = 'grab';
+                }
+            }
+        } else if (this.currentTool === 'pen') {
+            cursor = 'crosshair';
+        } else if (this.currentTool === 'decor') {
+            cursor = this.pickedSprite ? 'copy' : 'help';
+        } else if (this.currentTool === 'brush') {
+            cursor = this.pickedSprite ? 'crosshair' : 'help';
+        } else if (this.currentTool === 'finish') {
+            cursor = 'crosshair';
+        }
+        if (this.editorCanvas.style.cursor !== cursor) {
+            this.editorCanvas.style.cursor = cursor;
         }
     }
 
@@ -1617,6 +1662,9 @@ export class EditorManager {
                 this.editorUI.updateValues(this.editorState);
                 // 8.6 — reset history baseline when a fresh track loads.
                 this.history = new EditorHistory<TrackBundle>(this.editorState.toBundle());
+                // The loaded bundle came from storage — treat as clean.
+                this.lastSavedAt = this.editorState.updatedAt;
+                this.refreshDirtyIndicator();
                 return;
             }
         }
@@ -1626,6 +1674,8 @@ export class EditorManager {
         this.editorPath.setNodes([]);
         this.editorUI.updateValues(this.editorState);
         this.history = new EditorHistory<TrackBundle>(this.editorState.toBundle());
+        this.lastSavedAt = this.editorState.updatedAt;
+        this.refreshDirtyIndicator();
     }
 
     public toBundleAndNormalize(): { bundle: TrackBundle; scaledMapSize: Dimensions } {
@@ -1694,6 +1744,8 @@ export class EditorManager {
             this.ensureDerivedUpToDate();
             const bundle = this.editorState.toBundle();
             this.config.deps.Serializer.saveToLocalStorage(bundle);
+            this.lastSavedAt = this.editorState.updatedAt;
+            this.refreshDirtyIndicator();
             showToast(`Saved: ${bundle.name}`, 'success');
         } catch (error) {
             console.error('Save failed:', error);
@@ -1728,6 +1780,8 @@ export class EditorManager {
                 this.commitHistory('import');
             }
             this.config.deps.Serializer.saveToLocalStorage(bundle);
+            this.lastSavedAt = this.editorState?.updatedAt ?? null;
+            this.refreshDirtyIndicator();
             showToast(`Imported: ${bundle.name}`, 'success');
         } catch (error) {
             console.error('Failed to import track:', error);

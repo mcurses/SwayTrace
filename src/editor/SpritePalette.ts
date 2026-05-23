@@ -29,9 +29,14 @@ export class SpritePalette {
         this.onPick = onPick;
         this.container = document.createElement('div');
         this.container.className = 'editor-sprite-palette';
+        // E14 UX — dock to BOTTOM-RIGHT. Top-left is the toolbar, top-right
+        // is the LayerPanel; the sprite picker is decor-tool-only and best
+        // sits out of the way until the user clicks Decor (D). Scrolls
+        // internally for tall sprite manifests.
         this.container.style.cssText = [
-            'position: fixed', 'top: 200px', 'left: 10px',
-            'width: 90px', 'padding: 6px',
+            'position: fixed', 'bottom: 10px', 'right: 10px',
+            'width: 96px', 'max-height: 55vh', 'overflow-y: auto',
+            'padding: 6px',
             'background: rgba(20,20,20,0.92)',
             'border: 1px solid rgba(255,255,255,0.15)',
             'border-radius: 6px', 'color: #e0e0e0',
