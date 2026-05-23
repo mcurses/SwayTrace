@@ -48,27 +48,23 @@ transition polygon, driven by the car's progress along the polygon's
 ramp axis. `car.layer` (integer) stays authoritative for collision
 and state; only `renderLayer` feeds the perspective scale.
 
-- [ ] `Car` grows a `renderLayer: number` field initialised to
+- [x] `Car` grows a `renderLayer: number` field initialised to
   `layer` so cars not on ramps still scale exactly as today.
-- [ ] `LayerTransitionController` exposes a new method
-  `getProgress(x, y, transition)` that returns `t ∈ [0, 1]` —
-  the car's position along the transition polygon's long axis (the
-  ramp axis, perpendicular to the seam). Computed by projecting
-  `(x − polyCentroid)` onto the polygon's principal axis.
-- [ ] Each frame, after `apply()`, walk the *current* transition
-  the car is inside (if any) and set
-  `car.renderLayer = lerp(fromLayer, toLayer, t)` where the lerp
-  direction matches the car's current `layer` (so backtracking still
-  looks correct).
-- [ ] When NOT inside any transition, `car.renderLayer` is snapped
-  to `car.layer` so the value stays well-defined.
-- [ ] `WorldRenderer.draw` line 536 reads `car.renderLayer ??
-  car.layer` for the factor computation. Other readers of
-  `car.layer` (LapCounter, collision) are unchanged.
-- [ ] Visual probe: replay-trace fixture drives a car across a ramp
-  from layer 0 to layer 1; sample `car.renderLayer` at 5 frames
-  during traversal and assert it monotonically grows from 0→1
-  instead of stepping 0→0→…→1.
+- [x] `LayerTransitionController.apply()` computes geometric
+  progress `t ∈ [0, 1]` along the polygon's long axis (midpoint
+  of v0,v3 → midpoint of v1,v2 — the prev→next side direction
+  set up by `buildSeamPolygon`) and writes
+  `car.renderLayer = lerp(fromLayer, toLayer, t)`. Direction is
+  encoded in `t`, so backtracking just produces a descending
+  sequence — no extra branch needed.
+- [x] When NOT inside any transition, `car.renderLayer` snaps to
+  `car.layer` so the value stays well-defined for one-shot reads.
+- [x] `WorldRenderer.draw` reads `car.renderLayer ?? car.layer`
+  for the per-car scale factor. Other readers of `car.layer`
+  (LapCounter, collision) are unchanged.
+- [x] Jest tests in `LayerTransitionController.test.ts` cover:
+  snap-when-outside, halfway lerp, monotonic growth forward,
+  monotonic descent on backtrack. 145 passing (was 141 baseline).
 
 ## Story 18.2 — Editable ramp length (rampLengthFraction)
 

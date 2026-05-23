@@ -533,7 +533,10 @@ export class WorldRenderer {
         const MAX_FACTOR_CARS = 10;
         for (let id in players) {
             const player = players[id];
-            const carLayer = player.car?.layer ?? 0;
+            // E18.1 — prefer the fractional renderLayer (updated each
+            // frame by LayerTransitionController.apply); falls back to
+            // the integer layer for cars not on a ramp this frame.
+            const carLayer = player.car?.renderLayer ?? player.car?.layer ?? 0;
             const carDistance = CAMERA_HEIGHT_CARS - carLayer;
             const minDistance = CAMERA_HEIGHT_CARS / MAX_FACTOR_CARS;
             const f = carDistance < minDistance ? MAX_FACTOR_CARS : CAMERA_HEIGHT_CARS / carDistance;

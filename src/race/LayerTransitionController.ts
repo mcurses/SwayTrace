@@ -55,7 +55,7 @@ export class LayerTransitionController {
         return best;
     }
 
-    apply(car: { position: { x: number; y: number }; layer: number }): LayerTransition | null {
+    apply(car: { position: { x: number; y: number }; layer: number; renderLayer?: number }): LayerTransition | null {
         let currentlyInside: LayerTransition | null = null;
         for (const t of this.transitions) {
             if (pointInPolygon(car.position.x, car.position.y, t.polygon)) {
@@ -64,13 +64,21 @@ export class LayerTransitionController {
             }
         }
 
+        // E18.1 — smooth visual scale across the ramp. When inside a
+        // transition polygon, renderLayer lerps from fromLayer to
+        // toLayer based on geometric progress along the polygon's long
+        // axis. When outside, snap to the integer layer.
         if (!currentlyInside) {
             this.lastInsideId = null;
+            if (car.renderLayer !== undefined) car.renderLayer = car.layer;
             return null;
         }
 
+        const t = rampProgress(car.position, currentlyInside.polygon);
+        car.renderLayer = currentlyInside.fromLayer + t * (currentlyInside.toLayer - currentlyInside.fromLayer);
+
         if (currentlyInside.id === this.lastInsideId) {
-            // Still inside the same zone — don't retrigger
+            // Still inside the same zone — don't retrigger the integer swap.
             return null;
         }
 
@@ -87,6 +95,27 @@ export class LayerTransitionController {
         }
         return null;
     }
+}
+
+/**
+ * E18.1 — progress of (x, y) along the ramp polygon's long axis.
+ * Returns t in [0, 1] where 0 = prev-side edge, 1 = next-side edge.
+ * Assumes the polygon was built by `buildSeamPolygon` (vertex order
+ * prev+n, next+n, next-n, prev-n) so midpoint(v0, v3) is the prev
+ * side and midpoint(v1, v2) is the next side.
+ */
+function rampProgress(p: { x: number; y: number }, polygon: number[][]): number {
+    if (polygon.length < 4) return 0.5;
+    const ax = (polygon[0][0] + polygon[3][0]) / 2;
+    const ay = (polygon[0][1] + polygon[3][1]) / 2;
+    const bx = (polygon[1][0] + polygon[2][0]) / 2;
+    const by = (polygon[1][1] + polygon[2][1]) / 2;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return 0.5;
+    const t = ((p.x - ax) * dx + (p.y - ay) * dy) / lenSq;
+    return Math.max(0, Math.min(1, t));
 }
 
 /** Shortest Euclidean distance from a point to the line segment a→b. */

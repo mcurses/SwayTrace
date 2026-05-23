@@ -58,3 +58,75 @@ describe('LayerTransitionController', () => {
         expect(car.layer).toBe(2);
     });
 });
+
+describe('LayerTransitionController — E18.1 smooth renderLayer', () => {
+    // Rectangular ramp: tangent runs along +x, 0..10 long, ±5 across.
+    // fromLayer side = x=0 edge, toLayer side = x=10 edge.
+    const ramp = {
+        id: 'r1',
+        polygon: [[0, 5], [10, 5], [10, -5], [0, -5]],
+        fromLayer: 0,
+        toLayer: 1,
+        kind: 'ramp' as const,
+    };
+
+    it('apply() snaps car.renderLayer = car.layer when outside any transition', () => {
+        const c = new LayerTransitionController();
+        c.setTransitions([ramp]);
+        const car = { position: { x: 100, y: 0 }, layer: 2, renderLayer: 999 };
+        c.apply(car);
+        expect(car.renderLayer).toBe(2);
+    });
+
+    it('apply() lerps renderLayer from fromLayer at entry edge to toLayer at exit edge', () => {
+        const c = new LayerTransitionController();
+        c.setTransitions([ramp]);
+        // Halfway through the polygon along the long axis (x=5 of 0..10)
+        // ⇒ t ≈ 0.5 ⇒ renderLayer ≈ 0.5 between fromLayer=0 and toLayer=1.
+        const car = { position: { x: 5, y: 0 }, layer: 0, renderLayer: 0 };
+        c.apply(car);
+        // After the integer swap, car.layer === toLayer === 1; renderLayer
+        // is the lerped value derived from geometric progress.
+        expect(car.layer).toBe(1);
+        expect(car.renderLayer).toBeGreaterThan(0.4);
+        expect(car.renderLayer).toBeLessThan(0.6);
+    });
+
+    it('renderLayer monotonically grows as car drives across the ramp', () => {
+        const c = new LayerTransitionController();
+        c.setTransitions([ramp]);
+        const car = { position: { x: 1, y: 0 }, layer: 0, renderLayer: 0 };
+        c.apply(car);
+        const r1 = car.renderLayer;
+        car.position.x = 5;
+        c.apply(car);
+        const r2 = car.renderLayer;
+        car.position.x = 9;
+        c.apply(car);
+        const r3 = car.renderLayer;
+        expect(r1).toBeLessThan(r2);
+        expect(r2).toBeLessThan(r3);
+        // Bounds: r1 near fromLayer (0), r3 near toLayer (1)
+        expect(r1).toBeLessThan(0.2);
+        expect(r3).toBeGreaterThan(0.8);
+    });
+
+    it('renderLayer descends when car backtracks across the ramp', () => {
+        const c = new LayerTransitionController();
+        c.setTransitions([ramp]);
+        // Car arrives from the toLayer side (already on layer 1, entering at x=10).
+        const car = { position: { x: 9, y: 0 }, layer: 1, renderLayer: 1 };
+        c.apply(car);
+        const r1 = car.renderLayer; // near 1 (toLayer side)
+        car.position.x = 5;
+        c.apply(car);
+        const r2 = car.renderLayer; // around 0.5
+        car.position.x = 1;
+        c.apply(car);
+        const r3 = car.renderLayer; // near 0 (fromLayer side)
+        expect(r1).toBeGreaterThan(0.8);
+        expect(r2).toBeGreaterThan(0.4);
+        expect(r2).toBeLessThan(0.6);
+        expect(r3).toBeLessThan(0.2);
+    });
+});

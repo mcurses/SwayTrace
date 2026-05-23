@@ -16,6 +16,10 @@ class Car {
     isDrifting: boolean;
     /** Which track layer the car is currently on. E07.2 default 0. Story 7.3 swaps via transitions. */
     layer: number = 0;
+    // E18.1 — fractional layer for smooth ramp scale. Snaps to `layer`
+    // when not inside any ramp polygon; lerps from fromLayer to toLayer
+    // while traversing one. WorldRenderer reads this for car scale.
+    renderLayer: number = 0;
     /** Vertical height above the ground (E07.4 jumps). 0 = on ground. */
     z: number = 0;
     /** Vertical velocity (units per second). Positive = rising. Story 7.4. */
