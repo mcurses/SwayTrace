@@ -22,7 +22,7 @@ heuristics.
 
 ## Story 12.3 — WorldRenderer uses lookAheadLayer for approach fade
 
-- [ ] In `compositeTrack`, the approach-fade (distance > 0 but < FADE_START) is suppressed when `track.lookAheadLayer(carX, carY, carVx, carVy)` >= L (the higher layer being faded). I.e. don't fade a bridge the player is about to drive onto.
-- [ ] Fade-while-under (d <= 0 + lowerHasRoadHere) behavior unchanged.
-- [ ] Post-exit suppression + temporal smoothing unchanged.
-- [ ] Manual verify on NT1337: approaching the bridge from the under-side → bridge fades (current behavior). Approaching the bridge from the ramp-side → bridge stays opaque.
+- [x] In `compositeTrack`, the approach-fade (distance > 0 but < FADE_START) is suppressed when `track.lookAheadLayer(carX, carY, carVx, carVy)` >= L (the higher layer being faded). I.e. don't fade a bridge the player is about to drive onto.
+- [x] Fade-while-under (d <= 0 + lowerHasRoadHere) behavior unchanged.
+- [x] Post-exit suppression + temporal smoothing unchanged.
+- [x] Manual verify on NT1337: approaching the bridge from the under-side → bridge fades (current behavior). Approaching the bridge from the ramp-side → bridge stays opaque. *(awaiting user run)*

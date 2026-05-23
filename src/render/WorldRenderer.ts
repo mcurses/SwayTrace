@@ -166,6 +166,9 @@ export class WorldRenderer {
             ? track.distanceToLayerChunks(px, py, localPlayerLayer) <= FADE_END
             : false;
 
+        const vx = localPlayer?.car?.velocity?.x ?? 0;
+        const vy = localPlayer?.car?.velocity?.y ?? 0;
+
         for (const L of layers) {
             const surface = this.layerCanvases.get(L);
             if (!surface) continue;
@@ -173,9 +176,26 @@ export class WorldRenderer {
             const recentlyOn = (now - (this.layerLastOnAt.get(L) ?? -Infinity)) < POST_EXIT_SUPPRESS_MS;
             if (L > localPlayerLayer && px !== null && py !== null && !recentlyOn && lowerHasRoadHere) {
                 const d = track.distanceToLayerChunks(px, py, L);
-                if (d <= FADE_END) targetAlpha = MIN_ALPHA;
-                else if (d >= FADE_START) targetAlpha = 1.0;
-                else targetAlpha = MIN_ALPHA + (1.0 - MIN_ALPHA) * ((d - FADE_END) / (FADE_START - FADE_END));
+                if (d <= FADE_END) {
+                    targetAlpha = MIN_ALPHA;
+                } else if (d >= FADE_START) {
+                    targetAlpha = 1.0;
+                } else {
+                    // E12.3 — Approach zone (0 < d < FADE_START): only fade
+                    // if the player is heading UNDER the higher layer (not
+                    // ONTO it via a ramp). lookAheadLayer returns the max
+                    // layer the player will hit in the next ~10 samples
+                    // along the centerline in their velocity direction; if
+                    // it reaches L (or higher), they're going up onto the
+                    // bridge — keep the bridge opaque.
+                    const ahead = track.lookAheadLayer(px, py, vx, vy, 10);
+                    const headingOntoHigher = ahead !== null && ahead >= L;
+                    if (headingOntoHigher) {
+                        targetAlpha = 1.0;
+                    } else {
+                        targetAlpha = MIN_ALPHA + (1.0 - MIN_ALPHA) * ((d - FADE_END) / (FADE_START - FADE_END));
+                    }
+                }
             }
             const current = this.layerAlphaState.get(L) ?? targetAlpha;
             let next = targetAlpha;
