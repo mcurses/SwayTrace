@@ -343,6 +343,17 @@ export class AgentFacade {
         return this.game.track.lookAheadLayer(x, y, vx, vy, lookahead);
     }
 
+    /** Probe Track.isUnderRealBridgeCrossing directly. */
+    probeIsUnderRealBridgeCrossing(x: number, y: number, lower: number, higher: number): boolean | null {
+        return (this.game.track as any).isUnderRealBridgeCrossing(x, y, lower, higher);
+    }
+
+    /** Test isolation: reset per-layer alpha / post-exit suppression state. */
+    resetLayerStates(): void {
+        const wr: any = this.game['worldRenderer'];
+        if (wr?.resetLayerStates) wr.resetLayerStates();
+    }
+
     /** Probe Track.distanceToLayerChunks directly. */
     probeDistanceToLayer(x: number, y: number, layer: number): number {
         return this.game.track.distanceToLayerChunks(x, y, layer);

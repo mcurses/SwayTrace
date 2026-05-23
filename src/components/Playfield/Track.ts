@@ -319,6 +319,54 @@ class Track {
      * different segments. We pick the sample whose tangent best matches
      * (vx, vy); when velocity is zero we just take the nearest sample.
      */
+    /**
+     * E13.6 — At world (x, y), classify the geometric relationship between
+     * the nearest `lowerLayer` centerline sample and the nearest
+     * `higherLayer` centerline sample by their tangent directions:
+     *   - tangents nearly PARALLEL (|cos θ| > 0.7, i.e. angle < 45°):
+     *     ramp / transition — centerlines flow into each other; don't fade
+     *   - tangents nearly PERPENDICULAR (|cos θ| ≤ 0.7): real bridge
+     *     crossing — centerlines cross at this XY; fade
+     *
+     * Pure geometry, no velocity dependence — fixes the flicker that
+     * the velocity-based lookahead caused under stationary cars.
+     * Returns null when either layer has no samples.
+     */
+    public isUnderRealBridgeCrossing(x: number, y: number, lowerLayer: number, higherLayer: number): boolean | null {
+        const n = this.centerlineSamples.length;
+        if (n === 0) return null;
+        let bestLowerDist = Infinity, bestLowerIdx = -1;
+        let bestHigherDist = Infinity, bestHigherIdx = -1;
+        for (let i = 0; i < n; i++) {
+            const ann = this.centerlineAnnotations[i];
+            if (!ann) continue;
+            const s = this.centerlineSamples[i];
+            const dx = s.x - x, dy = s.y - y;
+            const d = dx * dx + dy * dy;
+            if (ann.layer === lowerLayer && d < bestLowerDist) {
+                bestLowerDist = d; bestLowerIdx = i;
+            } else if (ann.layer === higherLayer && d < bestHigherDist) {
+                bestHigherDist = d; bestHigherIdx = i;
+            }
+        }
+        if (bestLowerIdx < 0 || bestHigherIdx < 0) return null;
+        const lTan = this.tangentAtSample(bestLowerIdx);
+        const hTan = this.tangentAtSample(bestHigherIdx);
+        const lLen = Math.hypot(lTan.x, lTan.y);
+        const hLen = Math.hypot(hTan.x, hTan.y);
+        if (lLen === 0 || hLen === 0) return null;
+        const dotAbs = Math.abs((lTan.x * hTan.x + lTan.y * hTan.y) / (lLen * hLen));
+        // dotAbs ~1 → tangents parallel → ramp/transition. dotAbs ~0 → perpendicular → crossing.
+        return dotAbs < 0.7;
+    }
+
+    private tangentAtSample(i: number): { x: number; y: number } {
+        const n = this.centerlineSamples.length;
+        const a = this.centerlineSamples[i];
+        const b = this.centerlineSamples[(i + 1) % n];
+        return { x: b.x - a.x, y: b.y - a.y };
+    }
+
     public lookAheadLayer(x: number, y: number, vx: number, vy: number, lookahead: number = 10): number | null {
         const n = this.centerlineSamples.length;
         if (n === 0) return null;

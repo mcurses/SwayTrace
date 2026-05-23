@@ -110,6 +110,16 @@ export class WorldRenderer {
         this.layerCanvases = map;
     }
 
+    /**
+     * E13.6 — Clear per-layer alpha state and post-exit suppression history.
+     * Used by visual-probe harness for test isolation; production wouldn't
+     * normally call this.
+     */
+    resetLayerStates(): void {
+        this.layerAlphaState.clear();
+        this.layerLastOnAt.clear();
+    }
+
     setMiniMap(mm: MiniMap): void {
         this.miniMap = mm;
     }
@@ -188,22 +198,25 @@ export class WorldRenderer {
                 const d = track.distanceToLayerChunks(px, py, L);
                 if (d >= FADE_START) {
                     targetAlpha = 1.0;
+                } else if (d <= FADE_END) {
+                    // E13.6 — Inside the higher polygon. Distinguish a
+                    // REAL bridge crossing (centerlines perpendicular —
+                    // layer-1 ribbon passes OVER layer-0 ribbon at this
+                    // XY) from a RAMP/transition (centerlines parallel —
+                    // layer-0 ribbon flows INTO layer-1 ribbon). Pure
+                    // geometry; no velocity → no flicker when stationary
+                    // or turning under the bridge.
+                    const isRealCrossing = track.isUnderRealBridgeCrossing(px, py, localPlayerLayer, L);
+                    targetAlpha = isRealCrossing ? MIN_ALPHA : 1.0;
                 } else {
-                    // E12.3 — In both the approach zone (0 < d < FADE_START)
-                    // AND inside the polygon (d <= 0), gate the fade by
-                    // lookAheadLayer: if the player is heading UP onto this
-                    // layer (via a ramp), keep it opaque. Only fade when
-                    // they will stay on the lower layer (driving UNDER it).
-                    // Without the inside-polygon gate, the bridge fades the
-                    // moment the player crosses into the layer-1 polygon at
-                    // the ramp entry, even though they're about to drive
-                    // onto the bridge.
+                    // E12.3 — Approach zone (0 < d < FADE_START): use
+                    // velocity-based lookahead to predict whether the
+                    // player is heading onto this layer (ramp) or under
+                    // it (underpass).
                     const ahead = track.lookAheadLayer(px, py, vx, vy, 10);
                     const headingOntoHigher = ahead !== null && ahead >= L;
                     if (headingOntoHigher) {
                         targetAlpha = 1.0;
-                    } else if (d <= FADE_END) {
-                        targetAlpha = MIN_ALPHA;
                     } else {
                         targetAlpha = MIN_ALPHA + (1.0 - MIN_ALPHA) * ((d - FADE_END) / (FADE_START - FADE_END));
                     }
@@ -219,26 +232,24 @@ export class WorldRenderer {
             this.layerAlphaState.set(L, next);
             ctx.globalAlpha = next;
             ctx.drawImage(surface, 0, 0);
-        }
-
-        // E13.4 (fix) — Pass 2: trails on top of ALL surfaces. Drawing
-        // trails inside the per-layer loop allowed a higher layer's
-        // surface (e.g. layer-2 bridge at fade alpha 0.35) to paint
-        // over trails(1) before they were ever visible. By drawing all
-        // surfaces first then all trails, each layer's trails end up
-        // visible over the corresponding road regardless of the
-        // figure-8-style overlap between layers.
-        for (const L of layers) {
+            // E13.7 — Draw this layer's trails immediately after its
+            // surface, so the NEXT layer's surface (when opaque) covers
+            // them — making "trails under a bridge are hidden by the
+            // opaque bridge" fall out naturally. When the higher layer
+            // is faded for the under-bridge case, surface(L+1) only
+            // partially covers trails(L) at its fade alpha, so the
+            // under-bridge trails show through the translucent bridge
+            // (which is the desired 2.5D semantics).
             const trails = this.trailsForLayer(L);
-            if (!trails) continue;
-            ctx.globalAlpha = this.layerAlphaState.get(L) ?? 1.0;
-            trails.drawTo(
-                ctx,
-                -this.camera.position.x,
-                -this.camera.position.y,
-                this.canvasSizeRef.width / worldScale,
-                this.canvasSizeRef.height / worldScale,
-            );
+            if (trails) {
+                trails.drawTo(
+                    ctx,
+                    -this.camera.position.x,
+                    -this.camera.position.y,
+                    this.canvasSizeRef.width / worldScale,
+                    this.canvasSizeRef.height / worldScale,
+                );
+            }
         }
         ctx.globalAlpha = 1.0;
     }

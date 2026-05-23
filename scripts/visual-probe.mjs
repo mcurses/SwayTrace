@@ -155,6 +155,8 @@ async function main() {
             console.log(`\n--- ${probe.name} ---`);
             const probeStart = Date.now();
             try {
+                // Test isolation: reset per-frame state so probes don't pollute each other.
+                await page.evaluate(() => window.__SWAYTRACE_AGENT__?.resetLayerStates?.());
                 const result = await probe.run({ page, outDir: OUT_DIR });
                 const dur = Date.now() - probeStart;
                 if (result?.pass) {
