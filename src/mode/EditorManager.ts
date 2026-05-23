@@ -107,8 +107,9 @@ export class EditorManager {
         spacing: 40, scaleJitter: 0.2, rotationJitter: 0.25, aboveLayer: 1, baseScale: 0.5,
     };
     private brushDragPath: { x: number; y: number }[] | null = null;
-    // E15 — mountain brush state. Settings come from EditorUI; drag path
-    // is captured here so mouse-up can place stamps as one undo entry.
+    // E15 — mountain brush state. Settings come from the chrome's
+    // Mountain brush panel; drag path is captured here so mouse-up can
+    // place stamps as one undo entry.
     // Defaults: base=0 (at track plane), peak=+10 (rises toward camera,
     // factor 2× under perspective parallax H=20 — dramatic peak).
     private mountainSettings: MountainSettings = {
@@ -255,7 +256,6 @@ export class EditorManager {
             onExport: () => this.exportCurrent(),
             onImport: (file) => this.importFile(file),
             onRebuildFromCenterline: () => this.rebuildFromCenterline(),
-            onShowHelp: () => this.openHotkeyHelp(),
             onUndo: () => this.restoreFromHistory(this.history?.undo() ?? null),
             onRedo: () => this.restoreFromHistory(this.history?.redo() ?? null),
             onMountainSettingsChange: (s) => { this.mountainSettings = { ...s }; },
@@ -764,82 +764,6 @@ export class EditorManager {
             baseRadius: s.baseRadius,
             seed: now + i,
         }));
-    }
-
-    private openHotkeyHelp(): void {
-        if (document.getElementById('editor-hotkey-help')) return;
-        const overlay = document.createElement('div');
-        overlay.id = 'editor-hotkey-help';
-        overlay.style.cssText = [
-            'position: fixed', 'top: 0', 'left: 0', 'right: 0', 'bottom: 0',
-            'background: rgba(0,0,0,0.55)',
-            'display: flex', 'align-items: center', 'justify-content: center',
-            'z-index: 2000',
-        ].join(';');
-        const modal = document.createElement('div');
-        modal.style.cssText = [
-            'background: rgba(28,28,28,0.98)',
-            'border: 1px solid rgba(255,255,255,0.2)',
-            'border-radius: 8px', 'padding: 20px 28px',
-            'min-width: 480px', 'max-height: 80vh', 'overflow-y: auto',
-            'color: #e0e0e0', 'font-family: monospace', 'font-size: 12px',
-            'box-shadow: 0 8px 32px rgba(0,0,0,0.6)',
-        ].join(';');
-        const sections: Array<{ title: string; rows: Array<[string, string]> }> = [
-            { title: 'Tools', rows: [
-                ['V', 'Select tool'],
-                ['P', 'Pen tool (add nodes)'],
-                ['L', 'Finish-line tool'],
-                ['D', 'Decoration tool (auto-opens sprite palette)'],
-                ['R', 'Brush tool (paint along path)'],
-                ['M', 'Mountain brush (click or drag to place terrain)'],
-                ['Esc', 'Back to Select + clear selection'],
-            ]},
-            { title: 'View', rows: [
-                ['F', 'Fit centerline to viewport'],
-                ['1', 'Reset zoom to 1:1, center'],
-                ['Tab', 'Toggle 2.5D preview'],
-                ['?', 'Toggle scale anchor (car silhouette)'],
-                ['H', 'Toggle depth HUD'],
-                ['X', 'Toggle cross-section diagram'],
-                ['Mouse wheel', 'Zoom toward cursor'],
-                ['Pinch (trackpad)', 'Zoom toward cursor'],
-                ['Trackpad scroll / middle-drag / Cmd+drag', 'Pan'],
-            ]},
-            { title: 'Selection & edit', rows: [
-                ['Click + drag in empty space', 'Marquee select'],
-                ['Shift+click', 'Add to selection'],
-                ['Cmd+A', 'Select all nodes'],
-                ['Delete / Backspace', 'Delete selection (>5 asks confirm)'],
-                ['[ / ]', 'Layer down / up (selected nodes or decoration)'],
-                ['B', 'Open Bridge Wizard (needs 2+ nodes)'],
-                ['Cmd+Z / Cmd+Shift+Z', 'Undo / Redo'],
-                ['Alt+drag decoration', 'Rotate'],
-                ['Shift+drag decoration', 'Scale'],
-            ]},
-        ];
-        let html = '<h3 style="margin:0 0 14px 0;color:#ffcf66;">Editor hotkeys</h3>';
-        for (const sec of sections) {
-            html += `<div style="margin-bottom:14px;"><div style="color:#9fd6ff;margin-bottom:6px;font-weight:bold;">${sec.title}</div><table style="border-collapse:collapse;width:100%;">`;
-            for (const [k, v] of sec.rows) {
-                html += `<tr><td style="padding:3px 12px 3px 0;color:#ffd078;white-space:nowrap;vertical-align:top;">${k}</td><td style="padding:3px 0;">${v}</td></tr>`;
-            }
-            html += '</table></div>';
-        }
-        html += '<div style="text-align:right;margin-top:8px;"><button id="hh-close" style="padding:4px 14px;">Close</button> <span style="color:#888;margin-left:8px;">Esc or click outside</span></div>';
-        modal.innerHTML = html;
-        overlay.appendChild(modal);
-        document.body.appendChild(overlay);
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') { e.preventDefault(); close(); }
-        };
-        const close = () => {
-            overlay.remove();
-            document.removeEventListener('keydown', onKey, true);
-        };
-        document.getElementById('hh-close')!.addEventListener('click', close);
-        overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-        document.addEventListener('keydown', onKey, true);
     }
 
     private ensureHistory(): void {

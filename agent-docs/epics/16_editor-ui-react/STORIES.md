@@ -116,12 +116,15 @@ EditorManager at all.
 
 ## Story 16.5 — Delete the old EditorUI
 
-- [ ] `src/editor/EditorUI.ts` is gone. The single source of editor
-  chrome is React.
-- [ ] `EditorUICallbacks` either stays as the props contract under a
-  new name or its fields move into `EditorChromeApi` — caller code is
-  identical either way.
-- [ ] Build, typecheck, jest baseline all green. No new `any` types.
+- [x] `src/editor/EditorUI.ts` deleted via `git rm`. The single source
+  of editor chrome is React.
+- [x] `EditorUICallbacks` (kept the name) lives in
+  `editorChromeTypes.ts` as the props contract; `onShowHelp` removed
+  since the modal is now driven by an adapter-internal `helpOpen`
+  flag, not a callback.
+- [x] `EditorManager.openHotkeyHelp()` (~75 lines of hand-rolled DOM)
+  deleted. Stale `// Settings come from EditorUI` comment updated.
+- [x] Build, typecheck, jest baseline all green. No new `any` types.
 
 ## Out of scope (intentional MVP cuts)
 

@@ -79,7 +79,6 @@ export interface EditorUICallbacks {
     onExport: () => void;
     onImport: (file: File) => void;
     onRebuildFromCenterline: () => void;
-    onShowHelp: () => void;
     onUndo: () => void;
     onRedo: () => void;
     onMountainSettingsChange: (settings: MountainSettings) => void;
