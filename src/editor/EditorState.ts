@@ -104,6 +104,22 @@ export interface LayerTransition {
  * along the centerline). Lets the author dial a ramp launch velocity
  * without manually painting a transition polygon.
  */
+/**
+ * E19.1 — global directional light. `angle` in degrees [0, 360) is
+ * the direction the light is shining, measured clockwise from "up"
+ * (so 0 = light comes from below the screen, 90 = from the left,
+ * 180 = from above, 270 = from the right). `elevation` in [0.1, 1]
+ * controls shadow length: 0.1 = long horizon shadows, 1 = sun
+ * directly overhead = short shadows. Values are clamped at the
+ * editor layer.
+ */
+export interface LightVector {
+    angle: number;
+    elevation: number;
+}
+
+export const DEFAULT_LIGHT: LightVector = { angle: 135, elevation: 0.6 };
+
 export interface SeamOverride {
     nodeId: string;
     /**
@@ -143,6 +159,9 @@ export interface TrackBundle {
     seamOverrides?: SeamOverride[];    // E07.6 — per-seam kind/launchZVelocity overrides
     deepBackground?: { layer: number; sprite: string; depth: number };  // E07.7 — slow-scroll bg when player is on this layer
     terrainFeatures?: TerrainFeature[]; // E15 — procedural mountains / hills
+    // E19.1 — optional per-track light override. When absent, the
+    // renderer reads the global default from localStorage.
+    light?: LightVector;
     derived: {
         bounds?: number[][][];
         checkpoints?: Checkpoint[];
@@ -176,6 +195,8 @@ export class EditorState {
     public seamOverrides: SeamOverride[] = [];
     public deepBackground: { layer: number; sprite: string; depth: number } | undefined;
     public terrainFeatures: TerrainFeature[] = [];
+    // E19.1 — per-track light override. Undefined ⇒ use global default.
+    public light: LightVector | undefined;
     public createdAt: number = Date.now();
     public updatedAt: number = Date.now();
 
@@ -215,6 +236,7 @@ export class EditorState {
             terrainFeatures: this.terrainFeatures.length > 0
                 ? this.terrainFeatures.map(t => ({ ...t }))
                 : undefined,
+            light: this.light ? { ...this.light } : undefined,
             derived: {
                 bounds: this.derived.bounds ? JSON.parse(JSON.stringify(this.derived.bounds)) : undefined,
                 checkpoints: this.derived.checkpoints ? [...this.derived.checkpoints] : undefined,
@@ -258,6 +280,7 @@ export class EditorState {
             : [];
         this.deepBackground = bundle.deepBackground ? { ...bundle.deepBackground } : undefined;
         this.terrainFeatures = bundle.terrainFeatures ? bundle.terrainFeatures.map(t => ({ ...t })) : [];
+        this.light = bundle.light ? { ...bundle.light } : undefined;
         this.derived = {
             bounds: bundle.derived.bounds ? JSON.parse(JSON.stringify(bundle.derived.bounds)) : undefined,
             checkpoints: bundle.derived.checkpoints ? [...bundle.derived.checkpoints] : undefined,

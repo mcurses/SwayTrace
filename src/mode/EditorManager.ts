@@ -18,6 +18,7 @@ import { TerrainFeature } from '../editor/EditorState';
 import { expandMountainRings } from '../editor/mountainTerrain';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
+import { getGlobalLight, resolveLight, setGlobalLight } from '../editor/lightStore';
 import { Dimensions } from '../utils/Utils';
 import { EDITOR_GRID_SIZE, EDITOR_TO_WORLD_SCALE } from '../config/Scale';
 
@@ -263,6 +264,22 @@ export class EditorManager {
             onRedo: () => this.restoreFromHistory(this.history?.redo() ?? null),
             onMountainSettingsChange: (s) => { this.mountainSettings = { ...s }; },
             onSelectedMountainsEdit: (field, value) => this.applySelectedMountainsEdit(field, value),
+            onLightChange: (light) => {
+                if (!this.editorState) return;
+                this.editorState.light = light ? { ...light } : undefined;
+                this.editorState.markDirty();
+                this.commitHistory('light');
+                this.refreshLightUI();
+            },
+            onSaveLightAsGlobalDefault: (light) => {
+                setGlobalLight({ ...light });
+                if (this.editorState) {
+                    this.editorState.light = undefined; // now matches global
+                    this.editorState.markDirty();
+                    this.commitHistory('light-global');
+                }
+                this.refreshLightUI();
+            },
         });
     }
 
@@ -842,6 +859,17 @@ export class EditorManager {
         const padX = (maxX - minX) * 0.1 + 50;
         const padY = (maxY - minY) * 0.1 + 50;
         this.editorViewport.fitToView({ minX: minX - padX, minY: minY - padY, maxX: maxX + padX, maxY: maxY + padY }, 0);
+    }
+
+    // E19.1 — push resolved light state into the chrome. `usingGlobal`
+    // = true means bundle.light is unset and we're showing the global
+    // default. Editor sliders write to bundle.light; the "Save as
+    // global default" button calls back into setGlobalLight.
+    private refreshLightUI(): void {
+        if (!this.editorUI) return;
+        const trackLight = this.editorState?.light;
+        const resolved = resolveLight(trackLight);
+        this.editorUI.setLight(resolved, trackLight === undefined);
     }
 
     private refreshSeamOverrideUI(): void {
@@ -2082,6 +2110,7 @@ export class EditorManager {
                 this.lastSavedAt = this.editorState.updatedAt;
                 this.refreshDirtyIndicator();
                 this.refreshUndoButtons();
+                this.refreshLightUI();
                 return;
             }
         }
@@ -2094,6 +2123,7 @@ export class EditorManager {
         this.lastSavedAt = this.editorState.updatedAt;
         this.refreshDirtyIndicator();
         this.refreshUndoButtons();
+        this.refreshLightUI();
     }
 
     public toBundleAndNormalize(): { bundle: TrackBundle; scaledMapSize: Dimensions } {

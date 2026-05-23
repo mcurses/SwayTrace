@@ -62,6 +62,7 @@ export interface EditorChromeState {
     nodeControls: NodeControlSummary;
     seamOverride: SeamOverrideSummary;
     mountainSelection: SelectedMountainStats | null;
+    light: { angle: number; elevation: number; usingGlobal: boolean };
     helpOpen: boolean;
 }
 
@@ -81,6 +82,7 @@ const INITIAL_STATE: EditorChromeState = {
     nodeControls: { widthEnabled: false, widthValue: 1.0, layerEnabled: false, layerValue: 0 },
     seamOverride: { visible: false },
     mountainSelection: null,
+    light: { angle: 135, elevation: 0.6, usingGlobal: true },
     helpOpen: false,
 };
 
@@ -177,6 +179,10 @@ export class EditorChromeAdapter implements IEditorChrome {
 
     public setSeamOverrideUI(visible: boolean, kind?: 'ramp' | 'portal', launchZVelocity?: number, rampLengthFraction?: number): void {
         this.patch({ seamOverride: { visible, kind, launchZVelocity, rampLengthFraction } });
+    }
+
+    public setLight(resolved: { angle: number; elevation: number }, usingGlobal: boolean): void {
+        this.patch({ light: { angle: resolved.angle, elevation: resolved.elevation, usingGlobal } });
     }
 
     public show(): void {

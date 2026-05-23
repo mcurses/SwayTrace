@@ -56,6 +56,10 @@ export interface IEditorChrome {
     setNodeLayerControlEnabled(enabled: boolean): void;
     setNodeLayerControlValue(value: number): void;
     setSeamOverrideUI(visible: boolean, kind?: 'ramp' | 'portal', launchZVelocity?: number, rampLengthFraction?: number): void;
+    // E19.1 — push current light state. `usingGlobal` = no per-track
+    // override is set; `resolved` = what the renderer is actually
+    // using right now (per-track if set, else global).
+    setLight(resolved: { angle: number; elevation: number }, usingGlobal: boolean): void;
     show(): void;
     hide(): void;
     destroy(): void;
@@ -88,6 +92,12 @@ export interface EditorUICallbacks {
     onUndo: () => void;
     onRedo: () => void;
     onMountainSettingsChange: (settings: MountainSettings) => void;
+    // E19.1 — push a per-track light override (undefined ⇒ clear,
+    // falling back to the global default in localStorage).
+    onLightChange: (light: { angle: number; elevation: number } | undefined) => void;
+    // E19.1 — overwrite the global default in localStorage and clear
+    // the per-track override so the track uses the new global.
+    onSaveLightAsGlobalDefault: (light: { angle: number; elevation: number }) => void;
     // 15.5 — edits to a non-empty set of *selected* mountains (single or
     // bulk). The EditorManager applies the change to every selected
     // mountain and commits one history entry per edit.

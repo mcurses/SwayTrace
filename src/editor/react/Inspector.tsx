@@ -8,6 +8,7 @@
 import React, { useEffect, useState } from 'react';
 import {
     ActionIcon,
+    Button,
     Checkbox,
     Collapse,
     Divider,
@@ -258,6 +259,51 @@ interface TrackSettingsPanelProps {
     setDeepBg: React.Dispatch<React.SetStateAction<DeepBgLocal>>;
 }
 
+// E19.1 — Lighting controls inside Track settings. Sliders show the
+// resolved value (per-track override OR global default). Slider drag
+// writes to the per-track override (turning off "using global").
+// "Reset to global" clears the override. "Save as global" overwrites
+// the global default in localStorage and clears the per-track override
+// so the track snaps to the new global.
+function LightingControls({ state, callbacks }: InspectorProps): React.ReactElement {
+    const { angle, elevation, usingGlobal } = state.light;
+    return (
+        <Stack gap={4} pt={4} style={{ borderTop: '1px solid #444' }}>
+            <Group justify="space-between" wrap="nowrap">
+                <Text size="xs" c="yellow.4" fw={600}>Lighting</Text>
+                <Text size="xs" c={usingGlobal ? 'dimmed' : 'orange.4'}>
+                    {usingGlobal ? 'global default' : 'per-track override'}
+                </Text>
+            </Group>
+            <LabeledSlider
+                label="Angle"
+                value={angle}
+                min={0}
+                max={359}
+                step={1}
+                onChange={(v) => callbacks.onLightChange({ angle: v, elevation })}
+            />
+            <LabeledSlider
+                label="Elevation"
+                value={elevation}
+                min={0.1}
+                max={1}
+                step={0.05}
+                format={(v) => v.toFixed(2)}
+                onChange={(v) => callbacks.onLightChange({ angle, elevation: v })}
+            />
+            <Group gap={4} wrap="nowrap">
+                <Button size="compact-xs" variant="default" onClick={() => callbacks.onLightChange(undefined)} disabled={usingGlobal}>
+                    Reset to global
+                </Button>
+                <Button size="compact-xs" variant="default" onClick={() => callbacks.onSaveLightAsGlobalDefault({ angle, elevation })}>
+                    Save as global
+                </Button>
+            </Group>
+        </Stack>
+    );
+}
+
 function TrackSettingsPanel({ state, callbacks, deepBg, setDeepBg }: TrackSettingsPanelProps): React.ReactElement {
     const [open, setOpen] = useState(false);
     const fireDeep = (next: DeepBgLocal) => {
@@ -342,6 +388,7 @@ function TrackSettingsPanel({ state, callbacks, deepBg, setDeepBg }: TrackSettin
                         disabled={!deepBg.enabled}
                         onChange={(v) => fireDeep({ ...deepBg, depth: toNum(v, deepBg.depth) })}
                     />
+                    <LightingControls state={state} callbacks={callbacks} />
                 </Stack>
             </Collapse>
         </Stack>
