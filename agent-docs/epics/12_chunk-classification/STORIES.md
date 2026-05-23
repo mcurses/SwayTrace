@@ -7,11 +7,11 @@ heuristics.
 
 ## Story 12.1 — Chunker emits per-sample bridgeOver flag
 
-- [ ] `chunkByLayer` returns `sampleAnnotations: { layer: number, bridgeOver: boolean }[]` parallel to the input samples (one entry per centerline sample).
-- [ ] `bridgeOver[i]` is true iff samples[i].xy is geometrically inside at least one chunk whose layer differs from samples[i].layer.
-- [ ] No regression: existing ChunkResult fields (extraRegions, chunked) unchanged.
-- [ ] Test against NT1337 fixture: at the node-7 area, layer-1 samples that sit over the layer-0 loop have `bridgeOver: true`; the ramp-end samples have `bridgeOver: false`.
-- [ ] Test against a flat (single-layer) track: every sample has `bridgeOver: false`.
+- [x] `chunkByLayer` returns `sampleAnnotations: { layer: number, bridgeOver: boolean }[]` parallel to the input samples (one entry per centerline sample).
+- [x] `bridgeOver[i]` is true iff samples[i].xy is geometrically inside at least one chunk whose layer differs from samples[i].layer.
+- [x] No regression: existing ChunkResult fields (extraRegions, chunked) unchanged.
+- [x] Test against NT1337 fixture: at the node-7 area, layer-1 samples that sit over the layer-0 loop have `bridgeOver: true`; the ramp-end samples have `bridgeOver: false`.
+- [x] Test against a flat (single-layer) track: every sample has `bridgeOver: false`.
 
 ## Story 12.2 — Track exposes annotations + lookahead helper
 

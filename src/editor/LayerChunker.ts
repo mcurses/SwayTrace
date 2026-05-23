@@ -30,6 +30,20 @@ export interface ChunkInput {
     nodeArcLengthFractions?: number[];
 }
 
+export interface SampleAnnotation {
+    /** The layer this sample was assigned by the chunker. */
+    layer: number;
+    /**
+     * E12.1 — true iff samples[i].xy is geometrically inside at least one
+     * chunk whose layer differs from this sample's layer. Used by the
+     * runtime to distinguish "approaching the under-bridge area" (current
+     * lower-layer samples ahead) from "approaching the ramp" (higher-layer
+     * samples ahead) so the bridge alpha fade triggers only for the
+     * under-pass case.
+     */
+    bridgeOver: boolean;
+}
+
 export interface ChunkResult {
     /**
      * One ribbon region per contiguous layer run. When the centerline has
@@ -43,6 +57,20 @@ export interface ChunkResult {
     chunked: boolean;
     /** Auto-derived layer-change seam transitions, in editor-units polygon. */
     autoTransitions: LayerTransition[];
+    /** E12.1 — one annotation per input sample (same length as input.samples). */
+    sampleAnnotations: SampleAnnotation[];
+}
+
+function pointInPolygonChunker(x: number, y: number, polygon: number[][]): boolean {
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const xi = polygon[i][0], yi = polygon[i][1];
+        const xj = polygon[j][0], yj = polygon[j][1];
+        const intersects = ((yi > y) !== (yj > y)) &&
+            (x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi);
+        if (intersects) inside = !inside;
+    }
+    return inside;
 }
 
 function sampleToNodeIndex(sFrac: number, nodeCount: number, nodeFracs?: number[]): number {
@@ -251,7 +279,8 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
     for (const o of seamOverrides) overrideByNode.set(o.nodeId, o);
 
     if (centerPath.length < 2 || samples.length < 2) {
-        return { extraRegions: [], chunked: false, autoTransitions: [] };
+        const trivialAnnotations: SampleAnnotation[] = samples.map(() => ({ layer: 0, bridgeOver: false }));
+        return { extraRegions: [], chunked: false, autoTransitions: [], sampleAnnotations: trivialAnnotations };
     }
 
     const halfWidth = defaultWidth / 2;
@@ -339,5 +368,25 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         });
     }
 
-    return { extraRegions, chunked: true, autoTransitions };
+    // E12.1 — per-sample annotations. bridgeOver tests each sample's XY
+    // against every chunk polygon of a DIFFERENT layer. Computed once at
+    // chunker run-time (track load / editor change), then queried per-
+    // frame via Track.lookAheadLayer.
+    const sampleAnnotations: SampleAnnotation[] = samples.map((s, i) => {
+        const myLayer = perSampleLayer[i];
+        let bridgeOver = false;
+        for (const region of extraRegions) {
+            if (region.layer === myLayer) continue;
+            for (const ring of region.boundaries) {
+                if (pointInPolygonChunker(s.x, s.y, ring)) {
+                    bridgeOver = true;
+                    break;
+                }
+            }
+            if (bridgeOver) break;
+        }
+        return { layer: myLayer, bridgeOver };
+    });
+
+    return { extraRegions, chunked: true, autoTransitions, sampleAnnotations };
 }
