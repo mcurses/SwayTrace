@@ -63,6 +63,14 @@ export class WorldRenderer {
     // composite iterates them and applies dynamic alpha to higher-than-
     // player layers so bridges fade as the player approaches from below.
     private layerCanvases: Map<number, HTMLCanvasElement> | null = null;
+    // E11.1: per-layer alpha smoothed across frames. Lerping prevents the
+    // bridge from snapping between fade-alpha and 1.0 when the car
+    // crosses the bridge polygon boundary (entry/exit blink).
+    private layerAlphaState: Map<number, number> = new Map();
+    // E11.1: per-layer "was on this layer at this performance.now()" timestamp.
+    // Used to suppress the approach-fade for a short window after exit,
+    // so the bridge doesn't briefly dim as the player drives off it.
+    private layerLastOnAt: Map<number, number> = new Map();
     private trails: TiledCanvas;
     private particleSystem: ParticleSystem;
     private miniMap: MiniMap;
@@ -121,10 +129,14 @@ export class WorldRenderer {
      * full canvas when no per-layer canvases are set (older paths /
      * tests / spectator).
      */
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number): void {
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number): void {
         const FADE_START = 200; // ~10 car lengths (car length ≈ 20)
         const FADE_END = 0;
         const MIN_ALPHA = 0.35;
+        // Smoothing rate: alpha is allowed to change up to this many units
+        // per ms. With ALPHA_PER_MS = 0.004, a 0.65 swing takes ~160 ms —
+        // enough to hide the entry/exit snap without being sluggish.
+        const ALPHA_PER_MS = 0.004;
 
         if (!this.layerCanvases || this.layerCanvases.size === 0) {
             ctx.drawImage(this.trackCtx.canvas, 0, 0);
@@ -134,18 +146,37 @@ export class WorldRenderer {
         const layers = track.getUsedRenderLayers();
         const px = localPlayer?.car?.position?.x ?? null;
         const py = localPlayer?.car?.position?.y ?? null;
+        const maxStep = ALPHA_PER_MS * Math.max(0, frameStepMs);
+        const now = performance.now();
+        // Window in which we stay opaque after leaving a layer — long
+        // enough that by the time the suppression lifts, the car has
+        // moved past FADE_START so the bridge wouldn't dim anyway.
+        const POST_EXIT_SUPPRESS_MS = 2000;
+
+        // Stamp the layer the car is currently on so we can suppress
+        // the approach-fade on that layer for a short window post-exit.
+        this.layerLastOnAt.set(localPlayerLayer, now);
 
         for (const L of layers) {
             const surface = this.layerCanvases.get(L);
             if (!surface) continue;
-            let alpha = 1.0;
-            if (L > localPlayerLayer && px !== null && py !== null) {
+            let targetAlpha = 1.0;
+            const recentlyOn = (now - (this.layerLastOnAt.get(L) ?? -Infinity)) < POST_EXIT_SUPPRESS_MS;
+            if (L > localPlayerLayer && px !== null && py !== null && !recentlyOn) {
                 const d = track.distanceToLayerChunks(px, py, L);
-                if (d <= FADE_END) alpha = MIN_ALPHA;
-                else if (d >= FADE_START) alpha = 1.0;
-                else alpha = MIN_ALPHA + (1.0 - MIN_ALPHA) * ((d - FADE_END) / (FADE_START - FADE_END));
+                if (d <= FADE_END) targetAlpha = MIN_ALPHA;
+                else if (d >= FADE_START) targetAlpha = 1.0;
+                else targetAlpha = MIN_ALPHA + (1.0 - MIN_ALPHA) * ((d - FADE_END) / (FADE_START - FADE_END));
             }
-            ctx.globalAlpha = alpha;
+            const current = this.layerAlphaState.get(L) ?? targetAlpha;
+            let next = targetAlpha;
+            if (maxStep > 0) {
+                const delta = targetAlpha - current;
+                const clamped = Math.max(-maxStep, Math.min(maxStep, delta));
+                next = current + clamped;
+            }
+            this.layerAlphaState.set(L, next);
+            ctx.globalAlpha = next;
             ctx.drawImage(surface, 0, 0);
         }
         ctx.globalAlpha = 1.0;
@@ -230,7 +261,7 @@ export class WorldRenderer {
             });
         }
 
-        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0);
+        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs);
 
         if (decorations.length > 0) {
             this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);
