@@ -45,17 +45,30 @@ A *game-tool feel*, not a form-fill feel. Inspired by Aseprite / Figma:
 Keep the canvas full-bleed under the chrome — chrome floats on top with
 subtle backdrop blur so the world is always visible.
 
-## Story 16.1 — React shell for the editor chrome
+## Story 16.1 — React shell that preserves the EditorUI imperative API
 
-- [ ] `src/editor/react/EditorChrome.tsx` is the root React component
-  for the editor overlay. Mounts/unmounts via `EditorManager.show()` /
-  `.hide()` exactly like the current `EditorUI`.
-- [ ] Receives an `EditorChromeApi` props bag exposing read state
-  (current tool, selection summaries, save-dirty, undo-state, ...) and
-  write callbacks (the same callbacks `EditorUICallbacks` already
-  defines, ported 1:1). No new behavior in 16.1 — just the shell.
-- [ ] EditorManager constructs `EditorChrome` instead of `EditorUI`.
-  Both files exist side-by-side until 16.5 deletes the old one.
+The migration boundary is the public surface of `EditorUI`, not
+`EditorManager`. EditorManager today calls `setActiveTool`,
+`updateValues`, `setSaveDirty`, `setUndoState`, `updateNodeSelection`,
+`updateMountainSelection`, `setSeamOverrideUI`, `setNodeWidthControl*`,
+`setNodeLayerControl*`, `show`, `hide`, `destroy`. The React adapter
+implements that exact interface so 16.1 lands without touching
+EditorManager at all.
+
+- [x] `src/editor/react/EditorChromeAdapter.tsx` exposes the same public
+  method names as today's `EditorUI`. Each method mutates an internal
+  state record and triggers a React re-render of the root.
+- [x] `src/editor/react/EditorChrome.tsx` is the React root —
+  `MantineProvider` + an empty stub view in 16.1 (real panels land in
+  later stories). Mounts into its own `<div>` appended to
+  `document.body`; unmount on `destroy()`.
+- [x] Shared types extracted to `src/editor/editorChromeTypes.ts`;
+  legacy `EditorUI.ts` re-exports them so all existing imports keep
+  working. Dep-injection slot in Game.ts will swap once S2 makes the
+  React chrome render something useful.
+- [x] No new tests. This is a pure code-move + adapter; the existing
+  jest suite stays green at baseline. (Per CLAUDE.md code-move
+  exception.)
 
 ## Story 16.2 — Tool palette + action bar in Mantine
 
