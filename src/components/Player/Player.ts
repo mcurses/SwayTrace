@@ -15,6 +15,13 @@ export interface TrailStamp {
     overscore: boolean;
     tMs: number;
     a?: number;
+    /**
+     * E13.1 — Layer the car was on when this stamp was emitted. Routed
+     * by the renderer into the matching per-layer trails canvas so the
+     * bridge alpha fade doesn't fight the trails overpaint.
+     * Defaults to 0 when missing (protobuf default for unsigned ints).
+     */
+    layer: number;
 }
 
 export default class Player {

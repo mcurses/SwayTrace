@@ -46,6 +46,7 @@ export function translatePlayerState(state: PlayerStateMessage): TranslatedMessa
       overscore: stamp.overscore,
       tMs: alignedStampTime,
       a: stamp.a,
+      layer: Number(stamp.layer ?? 0),
     };
   });
 

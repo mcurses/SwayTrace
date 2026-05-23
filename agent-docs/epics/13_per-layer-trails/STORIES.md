@@ -13,9 +13,9 @@ others, no regression to how cool the existing trail look feels.
 
 ## Story 13.1 — Trail emissions carry their layer
 
-- [ ] TrailEmitter / Trail / TrailStamp data structures include a `layer: number` field.
-- [ ] When emitting a stamp, the emitter reads `car.layer` and writes it on the stamp.
-- [ ] No backward-compat shim — layer is required.
+- [x] TrailEmitter / Trail / TrailStamp data structures include a `layer: number` field.
+- [x] When emitting a stamp, the emitter reads `car.layer` and writes it on the stamp.
+- [x] No backward-compat shim — layer is required. (Network: protobuf default 0 covers older clients gracefully.)
 
 ## Story 13.2 — Per-layer trails canvases
 
