@@ -18,5 +18,5 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 09 | [editor-depth-legibility](epics/09_editor-depth-legibility/STORIES.md) | Medium | ✅ Complete (2026-05-22) | 08 |
 | 10 | [editor-mariokart-authoring](epics/10_editor-mariokart-authoring/STORIES.md) | Medium | ✅ Complete (2026-05-22) | 09 |
 | 11 | [layer-visual-depth](epics/11_layer-visual-depth/STORIES.md) | Medium | 🔵 In Progress (2026-05-23) | 10 |
-| 12 | [chunk-classification](epics/12_chunk-classification/STORIES.md) | Medium | Not Started | 11 |
-| 13 | [per-layer-trails](epics/13_per-layer-trails/STORIES.md) | Medium | Not Started | 11 |
+| 12 | [chunk-classification](epics/12_chunk-classification/STORIES.md) | Medium | ✅ Complete (2026-05-23) | 11 |
+| 13 | [per-layer-trails](epics/13_per-layer-trails/STORIES.md) | Medium | ✅ Complete (2026-05-23) | 11 |

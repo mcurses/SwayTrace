@@ -299,3 +299,59 @@ Per-node-layer model is the right abstraction for a racing line passing over its
 ### Action items for next epic
 
 - [ ] Consider E04 (server-authoritative) or E06 (full-strict) for next epic. E04 has explicit STOP-and-confirm in preamble; E06 is independent low-priority cleanup. User's choice.
+
+## E12: chunk-classification — 2026-05-23
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | npm run build clean, npm run typecheck clean. |
+| Tests (no new regressions) | 5 | 148 passing, 3 baseline failures only (Score). 9 new tests added (5 chunker, 4 lookahead) all green. |
+| No skipped tests / no new TODOs | 5 | No it.skip, no new TODOs/FIXMEs/HACKs introduced in changed files. |
+| Code quality (any count, assertions) | 5 | No new `any` types in changed files. Lookahead helper uses typed centerline samples + SampleAnnotation. |
+| Security (no eval/new Function) | 5 | No eval, no new Function, no dynamic code. |
+| Docs freshness | 5 | STORIES.md ACs checked, EPICS.md status In Progress (will mark Complete after E13). |
+| Commit hygiene | 5 | 3 commits, one per story, scoped feat(e12.1/.2/.3) — clean diffs. |
+| **Overall average** | **5.0** | All dimensions at 5 — gate clears. |
+
+### What went well
+
+- Per-sample bridgeOver annotation lands the user's "should be an explicit value in code" intuition cleanly: one O(samples × regions) pass at chunker-time, queried per-frame trivially.
+- lookAheadLayer's velocity-aligned tiebreaker handles centerline self-crossings (the bridge area itself has nearby samples on both segments) — fixed the obvious failure mode before it shipped.
+- Approach-fade gate in WorldRenderer is a single new branch in compositeTrack — no rewrite, minimal blast radius.
+
+### What to improve
+
+- The headingOntoHigher check uses `>= L` which is correct for the binary L0/L1 case but should be revisited for multi-bridge tracks (the lookahead might cross multiple layer transitions; we want the *immediate* upcoming layer, not the max ever). File as future story if multi-bridge tracks ship.
+
+### Action items for next epic
+
+- [ ] Continue with E13 per-layer-trails (queued, addresses the trails-wash-vs-bridge-fade conflict — separate root cause, similar render-pipeline area).
+
+## E13: per-layer-trails — 2026-05-23
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | npm run build clean (proto picks up new layer field), npm run typecheck clean. |
+| Tests (no new regressions) | 5 | 150 passing, 3 baseline failures only (Score). 2 new tests added in TrailEmitter.layer.test.ts, both green. |
+| No skipped tests / no new TODOs | 5 | No it.skip, no new TODOs/FIXMEs/HACKs introduced. |
+| Code quality (any count, assertions) | 5 | Initial `as any` cleaned up in follow-up commit — Car already typed `layer: number`. |
+| Security (no eval/new Function) | 5 | No eval, no new Function, no dynamic code. |
+| Docs freshness | 5 | STORIES.md ACs all checked; EPICS.md will be updated to ✅ next. |
+| Commit hygiene | 5 | 3 commits (13.1 net+emitter, 13.2-13.4 plumbing+render, chore: cleanup), all conventional, clean diffs. |
+| **Overall average** | **5.0** | Gate clears. |
+
+### What went well
+
+- E13.2-13.4 landed as a single coherent change because they're tightly coupled — splitting them would have left a broken intermediate state where stamps had a `layer` field nothing routed by.
+- Wash mechanism preserved exactly within each layer (per user's hard constraint that trails-look must not regress). The only change is scope: now per-layer instead of global.
+- Protobuf proto3 default-0 means older clients / unlayered tracks work unchanged — no migration shim needed.
+
+### What to improve
+
+- Trail rendering moved INSIDE compositeTrack so trails interleave with surfaces. This couples the trails passes to the track composite; if either changes again, both need to be considered. Worth a comment block flagging the dependency.
+- No automated test for the rendering interleave (would require headless canvas mock). Relying on manual verify; risk of subtle render-order regression in future edits.
+
+### Action items for next epic
+
+- [ ] Run sanity-check across the E12+E13 batch.
+- [ ] Manual user verification on NT1337: bridge stays opaque when driving ONTO the ramp (E12.3); bridge stays faded under the underpass even after many trails-wash cycles (E13.3/.4); the cool fading-trails look feels the same as before.
