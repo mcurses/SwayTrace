@@ -157,12 +157,21 @@ export class WorldRenderer {
         // the approach-fade on that layer for a short window post-exit.
         this.layerLastOnAt.set(localPlayerLayer, now);
 
+        // Pre-check: does the player's current layer have a chunk at the
+        // car's XY? Only then is there a "lower road" worth revealing
+        // beneath a higher chunk — otherwise the higher chunk is a ramp
+        // or standalone surface, not a bridge-over-road, and fading it
+        // would just make the ramp the player is driving onto disappear.
+        const lowerHasRoadHere = px !== null && py !== null
+            ? track.distanceToLayerChunks(px, py, localPlayerLayer) <= FADE_END
+            : false;
+
         for (const L of layers) {
             const surface = this.layerCanvases.get(L);
             if (!surface) continue;
             let targetAlpha = 1.0;
             const recentlyOn = (now - (this.layerLastOnAt.get(L) ?? -Infinity)) < POST_EXIT_SUPPRESS_MS;
-            if (L > localPlayerLayer && px !== null && py !== null && !recentlyOn) {
+            if (L > localPlayerLayer && px !== null && py !== null && !recentlyOn && lowerHasRoadHere) {
                 const d = track.distanceToLayerChunks(px, py, L);
                 if (d <= FADE_END) targetAlpha = MIN_ALPHA;
                 else if (d >= FADE_START) targetAlpha = 1.0;
