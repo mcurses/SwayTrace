@@ -87,6 +87,10 @@ export class WorldRenderer {
     // for frameSnapshot heartbeat (~4Hz).
     private debugPrevAlpha: Map<number, number> = new Map();
     private debugLastSnapshotMs = 0;
+    // E15 follow-up — per-layer parallax factor used by compositeTrack on
+    // the most recent frame. Probe surface; lets pixel-sampling tests
+    // correct their target XY for the parallax-scaled rendering.
+    private lastParallaxFactor: Map<number, number> = new Map();
     // E13.2 — per-layer trails accessors (provided by Game).
     private trailsForLayer: (layer: number) => TiledCanvas;
     private trailsLayers: () => Iterable<number>;
@@ -178,6 +182,22 @@ export class WorldRenderer {
         const MIN_ALPHA = 0.35;
         const FADE_DEPTH = 60;           // polygon depth (world units) for the inner depth gradient
         const RAMP_SUPPRESS_RADIUS = 500; // distance from a transition polygon at which fade is fully active
+        // E15 follow-up — per-layer parallax with ABSOLUTE factors.
+        //   factor(L) = 1 + DEPTH_STEP * L
+        // Each layer has a fixed depth in the world; layer 0 is the
+        // reference plane (factor=1, no scale). Layers above (L>0) are
+        // closer to the camera (factor>1, larger render — foreground
+        // bridges feel near). Layers below incl. negative (L<0) are
+        // farther (factor<1, smaller — background scenery).
+        //
+        // Intentionally INDEPENDENT of the player's layer so that
+        // transitioning bridges doesn't visually zoom the whole world.
+        // The drone-cam mental model: camera at fixed altitude, road
+        // sections at fixed elevations. The CAR grows when it drives up
+        // because it's now on a higher layer; the road it came from is
+        // unchanged.
+        const DEPTH_STEP = 0.06;
+        const factorForLayer = (L: number) => 1 + DEPTH_STEP * L;
 
         if (!this.layerCanvases || this.layerCanvases.size === 0) {
             ctx.drawImage(this.trackCtx.canvas, 0, 0);
@@ -190,6 +210,16 @@ export class WorldRenderer {
         const playerInOwnLayer = px !== null && py !== null
             ? track.distanceToLayerChunks(px, py, localPlayerLayer) <= 0
             : false;
+        // Pivot for the parallax-scale transform = the world point that
+        // the camera is currently framing at the canvas center. Using the
+        // camera (not the player) keeps the transform consistent at
+        // factor=1 with the legacy ctx.translate(cam.position) approach,
+        // and matches what probes / spectator paths expect.
+        const canvasCenterX = this.canvasSizeRef.width / 2;
+        const canvasCenterY = this.canvasSizeRef.height / 2;
+        const pivotX = canvasCenterX / worldScale - this.camera.position.x;
+        const pivotY = canvasCenterY / worldScale - this.camera.position.y;
+        this.lastParallaxFactor.clear();
 
         const debugOn = liveDebug.enabled();
         const tNow = debugOn ? performance.now() : 0;
@@ -257,23 +287,43 @@ export class WorldRenderer {
                 }
             }
 
+            // E15 follow-up — per-layer parallax transform.
+            // screen = (world - pivot) * worldScale * factor + canvasCenter
+            // At factor=1 this collapses to the standard camera-translate
+            // (since cam.position.x === canvasCenter / worldScale - pivotX).
+            const factor = factorForLayer(L);
+            this.lastParallaxFactor.set(L, factor);
+            const k = worldScale * factor;
+            ctx.save();
+            ctx.setTransform(
+                k, 0, 0, k,
+                Math.floor(canvasCenterX - pivotX * k),
+                Math.floor(canvasCenterY - pivotY * k),
+            );
             ctx.globalAlpha = alpha;
             ctx.drawImage(surface, 0, 0);
             // E13.7 — Trails for this layer render immediately after its
             // surface so the NEXT layer's surface (when opaque) covers
             // them. When the higher layer is faded for the under-bridge
             // case, its translucent surface only partially covers the
-            // lower layer's trails — desired 2.5D semantics.
+            // lower layer's trails — desired 2.5D semantics. Trails use
+            // the same parallax transform as the surface.
             const trails = this.trailsForLayer(L);
             if (trails) {
+                // drawTo's viewX/viewY are world coords — compute the
+                // visible rect in WORLD units for this layer's factor.
+                // (At factor=1: matches the legacy -cam.position.* values.)
+                const halfW = this.canvasSizeRef.width / (2 * k);
+                const halfH = this.canvasSizeRef.height / (2 * k);
                 trails.drawTo(
                     ctx,
-                    -this.camera.position.x,
-                    -this.camera.position.y,
-                    this.canvasSizeRef.width / worldScale,
-                    this.canvasSizeRef.height / worldScale,
+                    pivotX - halfW,
+                    pivotY - halfH,
+                    halfW * 2,
+                    halfH * 2,
                 );
             }
+            ctx.restore();
         }
         ctx.globalAlpha = 1.0;
 
@@ -429,9 +479,28 @@ export class WorldRenderer {
             this.particleSystem.draw(ctx);
         }
 
+        // E15 follow-up — each car renders with the parallax factor of its
+        // own layer, so a car on a higher layer (bridge) appears bigger
+        // than a car on the road below, matching the per-layer surface
+        // scaling done in compositeTrack.
+        const cs = this.canvasSizeRef;
+        const cam = this.camera.position;
+        const carPivotX = cs.width / (2 * worldScale) - cam.x;
+        const carPivotY = cs.height / (2 * worldScale) - cam.y;
+        const DEPTH_STEP_FOR_CARS = 0.06; // KEEP IN SYNC with compositeTrack
         for (let id in players) {
             const player = players[id];
+            const carLayer = player.car?.layer ?? 0;
+            const f = 1 + DEPTH_STEP_FOR_CARS * carLayer;
+            const k = worldScale * f;
+            ctx.save();
+            ctx.setTransform(
+                k, 0, 0, k,
+                Math.floor(cs.width / 2 - carPivotX * k),
+                Math.floor(cs.height / 2 - carPivotY * k),
+            );
             player.car.render(ctx);
+            ctx.restore();
         }
 
         if (decorations.length > 0) {

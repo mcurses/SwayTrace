@@ -87,7 +87,9 @@ export async function run({ page, outDir }) {
         const surface2 = a.samplePixelLayer(2, tgt.x, tgt.y);
 
         const alphas = a.getLayerAlphas();
-        const composite = a.samplePixelComposite(tgt.x, tgt.y);
+        // E15 — composite sampled via the layer-1 parallax factor (the
+        // trail lives on layer 1, drawn within layer 1's parallax pass).
+        const composite = a.samplePixelCompositeForLayer(1, tgt.x, tgt.y);
 
         // Also probe distances so we can interpret alphas.
         const dToL2 = a.probeDistanceToLayer(tgt.x, tgt.y, 2);

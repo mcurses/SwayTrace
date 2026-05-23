@@ -32,28 +32,33 @@ function hash01(seed: number, key: number): number {
 
 /**
  * Expand a mountain feature into its concentric per-layer rings.
- * Ordered from base (largest, darkest) to peak (smallest, lightest).
+ * The base layer is always the biggest, darkest ring; the peak is
+ * always the smallest, lightest. Walks in either direction so the
+ * peak can be more-positive OR more-negative than the base
+ * (negative = farther from camera, per E15 parallax semantics).
  * Returns an empty array when the layer range is invalid.
  */
 export function expandMountainRings(feature: TerrainFeature): MountainRing[] {
     if (feature.kind !== 'mountain') return [];
-    const baseLayer = Math.min(feature.baseLayer, feature.peakLayer);
-    const peakLayer = Math.max(feature.baseLayer, feature.peakLayer);
-    const layerCount = peakLayer - baseLayer + 1;
-    if (layerCount <= 0 || feature.baseRadius <= 0) return [];
+    const baseL = feature.baseLayer;
+    const peakL = feature.peakLayer;
+    const totalRings = Math.abs(peakL - baseL) + 1;
+    if (totalRings <= 0 || feature.baseRadius <= 0) return [];
+    const step = peakL === baseL ? 0 : (peakL > baseL ? 1 : -1);
 
     const rings: MountainRing[] = [];
-    for (let L = baseLayer; L <= peakLayer; L++) {
-        const rankFromBase = L - baseLayer;
+    for (let i = 0; i < totalRings; i++) {
+        const L = baseL + i * step;
+        // rank: 0 at base (biggest), totalRings-1 at peak (smallest)
+        const t = totalRings === 1 ? 0.5 : i / (totalRings - 1);
         // Linear shrink from base radius to ~25% at the peak.
-        const shrink = layerCount === 1 ? 1 : 1 - 0.75 * (rankFromBase / (layerCount - 1));
+        const shrink = 1 - 0.75 * t;
         // Mild radius wobble so concentric rings don't look stamped.
         const wobble = 0.92 + 0.16 * hash01(feature.seed, L * 7919);
         const radius = feature.baseRadius * shrink * wobble;
 
         // Fill: darker earth at base, lighter / snow at peak.
         // HSL: hue 110 (mossy green) → 30 (warm rock) → 0 (snow desat).
-        const t = layerCount === 1 ? 0.5 : rankFromBase / (layerCount - 1);
         const hue = 110 - 80 * t;
         const sat = 32 - 25 * t;        // less saturated near peak
         const light = 26 + 50 * t;      // base ~26%, peak ~76%
@@ -74,9 +79,9 @@ export function expandMountainRings(feature: TerrainFeature): MountainRing[] {
 
 /** Union of layers a feature touches — used by getUsedRenderLayers. */
 export function mountainLayers(feature: TerrainFeature): number[] {
-    const baseLayer = Math.min(feature.baseLayer, feature.peakLayer);
-    const peakLayer = Math.max(feature.baseLayer, feature.peakLayer);
+    const lo = Math.min(feature.baseLayer, feature.peakLayer);
+    const hi = Math.max(feature.baseLayer, feature.peakLayer);
     const out: number[] = [];
-    for (let L = baseLayer; L <= peakLayer; L++) out.push(L);
+    for (let L = lo; L <= hi; L++) out.push(L);
     return out;
 }

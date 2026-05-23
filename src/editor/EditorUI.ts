@@ -282,17 +282,18 @@ export class EditorUI {
         mountainHeader.textContent = 'Mountain brush';
         mountainSection.appendChild(mountainHeader);
 
-        const mountainSettings: MountainSettings = { baseLayer: 1, peakLayer: 3, baseRadius: 240, spacing: 280 };
+        // E15 — defaults shifted to NEGATIVE layers per "negative = farther
+        // from camera" semantics. Distant mountains feel like background
+        // scenery; the road on layer 0 stays at reference scale.
+        const mountainSettings: MountainSettings = { baseLayer: -1, peakLayer: -3, baseRadius: 240, spacing: 280 };
         const fireMountain = () => this.callbacks.onMountainSettingsChange({ ...mountainSettings });
 
-        const mtnBaseLayer = this.createNumberControl('Base layer', 0, 5, mountainSettings.baseLayer, (v) => {
+        const mtnBaseLayer = this.createNumberControl('Base layer', -5, 5, mountainSettings.baseLayer, (v) => {
             mountainSettings.baseLayer = v;
-            if (mountainSettings.peakLayer < v) mountainSettings.peakLayer = v;
             fireMountain();
         });
-        const mtnPeakLayer = this.createNumberControl('Peak layer', 0, 5, mountainSettings.peakLayer, (v) => {
+        const mtnPeakLayer = this.createNumberControl('Peak layer', -5, 5, mountainSettings.peakLayer, (v) => {
             mountainSettings.peakLayer = v;
-            if (mountainSettings.baseLayer > v) mountainSettings.baseLayer = v;
             fireMountain();
         });
         const mtnRadius = this.createSliderControl('Base radius', 40, 800, mountainSettings.baseRadius, (v) => {
@@ -349,7 +350,7 @@ export class EditorUI {
         nodeWidthControl.id = 'node-width-control';
         this.setNodeWidthControlEnabled(false);
 
-        const nodeLayerControl = this.createNumberControl('Node Layer', 0, 5, 0, (value) => {
+        const nodeLayerControl = this.createNumberControl('Node Layer', -5, 5, 0, (value) => {
             this.callbacks.onNodeLayerChange(value);
         });
         nodeLayerControl.id = 'node-layer-control';

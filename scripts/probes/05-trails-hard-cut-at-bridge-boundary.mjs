@@ -98,11 +98,14 @@ export async function run({ page, outDir }) {
             .filter(i => inView(samples[i].x, samples[i].y))
             .map(i => {
                 const s = samples[i];
+                // E15 — composite sampled at the sample's OWN layer factor.
+                // Per-layer source canvases are unchanged (they're at
+                // world coords), so samplePixelLayer/Trails stay 1:1.
                 return {
                     i, x: Math.round(s.x), y: Math.round(s.y),
                     layer: annotations[i].layer,
                     bridgeOver: annotations[i].bridgeOver,
-                    composite: a.samplePixelComposite(s.x, s.y),
+                    composite: a.samplePixelCompositeForLayer(annotations[i].layer, s.x, s.y),
                     trails0: a.samplePixelTrails(0, s.x, s.y),
                     trails1: a.samplePixelTrails(1, s.x, s.y),
                     surface0: a.samplePixelLayer(0, s.x, s.y),

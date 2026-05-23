@@ -89,8 +89,10 @@ export class EditorManager {
     private brushDragPath: { x: number; y: number }[] | null = null;
     // E15 — mountain brush state. Settings come from EditorUI; drag path
     // is captured here so mouse-up can place stamps as one undo entry.
+    // Defaults to NEGATIVE layers (background scenery; the road on
+    // layer 0 stays at reference scale).
     private mountainSettings: MountainSettings = {
-        baseLayer: 1, peakLayer: 3, baseRadius: 240, spacing: 280,
+        baseLayer: -1, peakLayer: -3, baseRadius: 240, spacing: 280,
     };
     private mountainDragPath: { x: number; y: number }[] | null = null;
     // Set by stroke handlers when the underlying game render needs to
@@ -194,7 +196,9 @@ export class EditorManager {
             },
             onNodeLayerChange: (value) => {
                 if (this.selectedNodeId && this.editorState) {
-                    const clamped = Math.max(0, Math.min(5, Math.round(value)));
+                    // Negative layers are allowed (background / distant scenery
+                    // per E15 parallax semantics). Clamped to [-5, 5] for sanity.
+                    const clamped = Math.max(-5, Math.min(5, Math.round(value)));
                     this.editorState.setNodeLayer(this.selectedNodeId, clamped);
                     this.refreshSeamOverrideUI();
                     this.commitHistory('relayer');
@@ -352,7 +356,7 @@ export class EditorManager {
                     if (this.selectedDecorationId) {
                         const d = this.editorState.decorations.find(x => x.id === this.selectedDecorationId);
                         if (d) {
-                            d.aboveLayer = Math.max(0, (d.aboveLayer ?? 1) + (e.key === ']' ? 1 : -1));
+                            d.aboveLayer = Math.max(-5, Math.min(5, (d.aboveLayer ?? 1) + (e.key === ']' ? 1 : -1)));
                             this.editorState.markDirty();
                             this.commitHistory('decor-layer');
                             showToast(`Decoration aboveLayer: ${d.aboveLayer}`, 'info', 1200);
@@ -369,7 +373,7 @@ export class EditorManager {
                             const node = this.editorState.centerPath.find(n => n.id === id);
                             if (!node) continue;
                             const cur = node.layer ?? 0;
-                            const next = Math.max(0, cur + (e.key === ']' ? 1 : -1));
+                            const next = Math.max(-5, Math.min(5, cur + (e.key === ']' ? 1 : -1)));
                             this.editorState.setNodeLayer(id, next);
                             layersAfter.add(next);
                         }

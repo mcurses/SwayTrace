@@ -24,8 +24,8 @@ export async function run({ page }) {
         const withMountains = {
             ...bundle,
             terrainFeatures: [
-                { id: 'mtn_a', kind: 'mountain', x: 80,  y: 80,  baseLayer: 1, peakLayer: 3, baseRadius: 30, seed: 1 },
-                { id: 'mtn_b', kind: 'mountain', x: 220, y: 80,  baseLayer: 1, peakLayer: 3, baseRadius: 30, seed: 2 },
+                { id: 'mtn_a', kind: 'mountain', x: 80,  y: 80,  baseLayer: -1, peakLayer: -3, baseRadius: 30, seed: 1 },
+                { id: 'mtn_b', kind: 'mountain', x: 220, y: 80,  baseLayer: -1, peakLayer: -3, baseRadius: 30, seed: 2 },
             ],
         };
 
@@ -46,13 +46,17 @@ export async function run({ page }) {
 
         const renderLayers = g.track?.getUsedRenderLayers?.() ?? [];
 
-        // Sample composite at each mountain CENTER (in world units, where
-        // the peak ring is at its smallest and most distinctive color).
+        // E15 follow-up — mountains live at NEGATIVE layers now, and the
+        // composite pass renders each layer with its parallax factor.
+        // Use samplePixelCompositeForLayer so the test target XY is
+        // adjusted by the layer's factor; otherwise we'd sample at the
+        // un-parallaxed position and miss the peak ring.
+        // Use the base layer (-1) for the sample — biggest, easiest to hit.
         const px = (editorX) => editorX * 6;
-        const pixA = a.samplePixelComposite(px(80), px(80));
-        const pixB = a.samplePixelComposite(px(220), px(80));
+        const pixA = a.samplePixelCompositeForLayer(-1, px(80), px(80));
+        const pixB = a.samplePixelCompositeForLayer(-1, px(220), px(80));
         // Sample between the two so we can compare against background / road.
-        const pixMid = a.samplePixelComposite(px(150), px(80));
+        const pixMid = a.samplePixelCompositeForLayer(-1, px(150), px(80));
 
         const isRoadGrey = (p) => p && Math.abs(p.r - 60) < 15 && Math.abs(p.g - 60) < 15 && Math.abs(p.b - 60) < 15;
         const isBlack = (p) => p && p.r < 15 && p.g < 15 && p.b < 15;
@@ -66,7 +70,7 @@ export async function run({ page }) {
         };
     }, autofig8);
 
-    const pass = out.mountainA && out.mountainB && out.renderLayers.includes(1) && out.renderLayers.includes(3);
+    const pass = out.mountainA && out.mountainB && out.renderLayers.includes(-1) && out.renderLayers.includes(-3);
     const message = pass
         ? `mountains visible: A=${JSON.stringify(out.pixA)} B=${JSON.stringify(out.pixB)} mid=${JSON.stringify(out.pixMid)}; layers=${out.renderLayers.join('/')}`
         : `mountains NOT visible. pixA=${JSON.stringify(out.pixA)} pixB=${JSON.stringify(out.pixB)} mid=${JSON.stringify(out.pixMid)} layers=${out.renderLayers.join('/')} mountainA=${out.mountainA} mountainB=${out.mountainB}`;

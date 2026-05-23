@@ -434,6 +434,42 @@ export class AgentFacade {
         return { r: d[0], g: d[1], b: d[2], a: d[3] };
     }
 
+    /**
+     * E15 follow-up — parallax-aware composite sample for a specific
+     * layer. Layer canvases are rendered with a per-layer parallax
+     * transform (factor depends on layer-distance from player); a naive
+     * camera-based sample lands at the wrong pixel for non-player layers.
+     * This applies the most recent frame's factor for `layer` to find
+     * the rendered screen pixel.
+     */
+    samplePixelCompositeForLayer(layer: number, wx: number, wy: number): { r: number; g: number; b: number; a: number } {
+        const ctx = this.game['ctx'];
+        const ws = this.game['worldScale'] ?? 1;
+        const wr: any = this.game['worldRenderer'];
+        const factor: number = wr?.['lastParallaxFactor']?.get?.(layer) ?? 1;
+        const cs = this.game['canvasSize'] ?? { width: 0, height: 0 };
+        const cam = this.game['camera'].position;
+        // Pivot = world point the camera frames at canvas center (matches
+        // compositeTrack's per-layer setTransform).
+        const pivotX = cs.width / (2 * ws) - cam.x;
+        const pivotY = cs.height / (2 * ws) - cam.y;
+        const k = ws * factor;
+        const sx = Math.round(cs.width / 2 + (wx - pivotX) * k);
+        const sy = Math.round(cs.height / 2 + (wy - pivotY) * k);
+        const d = ctx.getImageData(sx, sy, 1, 1).data;
+        return { r: d[0], g: d[1], b: d[2], a: d[3] };
+    }
+
+    /** Last per-layer parallax factor used by compositeTrack. */
+    getLayerParallaxFactors(): Record<number, number> {
+        const wr: any = this.game['worldRenderer'];
+        const map: Map<number, number> | undefined = wr?.['lastParallaxFactor'];
+        if (!map) return {};
+        const out: Record<number, number> = {};
+        for (const [L, f] of map) out[L] = +f.toFixed(4);
+        return out;
+    }
+
     /** Centerline samples (world units) + their bridgeOver / layer annotations. */
     getCenterline(): { x: number; y: number; layer: number; bridgeOver: boolean }[] {
         const samples = this.game.track['centerlineSamples'] ?? [];
