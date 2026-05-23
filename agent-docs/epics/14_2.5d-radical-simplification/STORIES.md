@@ -36,10 +36,10 @@ The runtime snap is the source of the wrong-layer-at-crossing wallhit.
 Layer transitions are owned by P012 transition polygons; geometry-based
 auto-snap is removed entirely from the sim loop.
 
-- [ ] `Game.simStep` no longer calls `track.geoLayerSnapTarget`. The runtime call sites in `Game.ts` are deleted.
-- [ ] `Track.geoLayerSnapTarget` is removed from `Track.ts` along with its tests.
-- [ ] Replay the wallhit trace (story 14.1 probe): runtime no longer flips the car to the wrong layer at the recorded crossing position.
-- [ ] Manual: drive through the figure-8 crossing on `custom_rgl3retss` — car stays on the entered layer until a P012 polygon transitions it. (Track this AC by the wallhit-trace probe; manual run by user is separate confirmation.)
+- [x] `Game.simStep` no longer calls `track.geoLayerSnapTarget`. The runtime call site in `Game.ts:458` is deleted; the P018/P019 "auto-snap" path is gone.
+- [x] `Track.geoLayerSnapTarget` is removed from `Track.ts` along with its describe block in `Track.geoLayerSnap.test.ts` (the `geoLayerAt` tests are preserved as a Track API check).
+- [x] Replay the wallhit trace: wallhit assertion goes from **4 layer flips during replay → 0 layer flips**. The runtime no longer auto-promotes at figure-8 crossings.
+- [ ] Manual: drive through the figure-8 crossing on `custom_rgl3retss` — car stays on the entered layer until a P012 polygon transitions it. (Pending user confirmation; replay-probe is the automated proxy.)
 
 ## Story 14.3 — Strip the fade gate to ONE rule
 

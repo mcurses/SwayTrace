@@ -447,23 +447,11 @@ class Game {
             // E07.4: ramp launches the car upward
             localPlayer.car.vz = fired.launchZVelocity!;
         }
-        // P018+P019: snap layer to geometry when the current layer's
-        // chunk no longer contains the car (entered another chunk via
-        // the P011 overlap, off-centerline). P019: do NOT snap up to a
-        // higher layer just because a bridge polygon also covers this
-        // XY — a car driving on the road UNDER the bridge must stay
-        // on layer 0. Promotion onto a bridge is owned by transition
-        // polygons (P012), not geometric containment.
-        if (localPlayer.car.z <= 0) {
-            const snapTo = this.track.geoLayerSnapTarget(
-                localPlayer.car.position.x,
-                localPlayer.car.position.y,
-                localPlayer.car.layer,
-            );
-            if (snapTo !== null) {
-                localPlayer.car.layer = snapTo;
-            }
-        }
+        // E14.2 — Layer transitions are owned exclusively by P012
+        // transition polygons (LayerTransitions.apply, above). No runtime
+        // geo-snap. The wallhit replay-trace probe showed geoLayerSnapTarget
+        // auto-promoting the car onto bridge polygons at figure-8 crossings,
+        // putting the car on the wrong layer for the next collision check.
 
         // E07.4: integrate vertical motion. Gravity is per-second, so multiply by stepMs/1000.
         const dt = stepMs / 1000;

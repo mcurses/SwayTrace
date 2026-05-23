@@ -74,25 +74,10 @@ async function replayWallhit(page, trace, bundle) {
         // layers via runLayerTickOnce per replayed sample.
         let currentLayer = samples[0].L ?? 0;
         const flips = [];
-        // Also count what the runtime "would" decide vs what it actually
-        // moved to — track raw snap-target votes per sample to catch the
-        // bug even if some upstream gate suppresses the actual flip.
-        const snapVotes = [];
         for (let i = 0; i < samples.length; i++) {
             const s = samples[i];
             a.setLocalCarPose(s.x, s.y, currentLayer, s.a, s.vx, s.vy);
             const newLayer = a.runLayerTickOnce();
-            // Raw "what does geoLayerSnapTarget say at this XY for currentLayer?" — null when removed.
-            let snapVote = null;
-            try {
-                const tAny = g.track;
-                if (tAny && typeof tAny.geoLayerSnapTarget === 'function') {
-                    snapVote = tAny.geoLayerSnapTarget(s.x, s.y, currentLayer);
-                }
-            } catch (_) { /* OK */ }
-            if (snapVote !== null && snapVote !== undefined && snapVote !== currentLayer) {
-                snapVotes.push({ at: i, t: s.t, x: Math.round(s.x), y: Math.round(s.y), from: currentLayer, vote: snapVote });
-            }
             if (newLayer !== currentLayer) {
                 flips.push({ at: i, t: s.t, x: Math.round(s.x), y: Math.round(s.y), from: currentLayer, to: newLayer });
                 currentLayer = newLayer;
@@ -102,8 +87,6 @@ async function replayWallhit(page, trace, bundle) {
             samples: samples.length,
             renderLayers,
             flips,
-            snapVotes: snapVotes.slice(0, 5),
-            snapVoteCount: snapVotes.length,
             finalLayer: currentLayer,
         };
     }, { samples: trace.samples, bundle });
@@ -219,12 +202,10 @@ export async function run({ page, outDir }) {
         if (r.renderLayers.length < 2) {
             results.push({ trace: 'wallhit', pass: false, detail: `track did not load with multiple layers (got ${JSON.stringify(r.renderLayers)})` });
         } else {
-            // Pass: runtime did not auto-flip layer, AND raw geoLayerSnapTarget
-            // votes are all consistent with current layer (or function is gone).
-            const pass = r.flips.length === 0 && r.snapVoteCount === 0;
+            const pass = r.flips.length === 0;
             const detail = pass
-                ? `no flips, no snap votes across ${r.samples} samples (layers=${r.renderLayers.join('/')})`
-                : `flips=${r.flips.length}, raw snap votes=${r.snapVoteCount}; layers=${r.renderLayers.join('/')}; first flip=${JSON.stringify(r.flips[0] ?? null)}; first 5 votes=${JSON.stringify(r.snapVotes)}`;
+                ? `no layer flips across ${r.samples} samples (layers=${r.renderLayers.join('/')})`
+                : `${r.flips.length} flips during replay; layers=${r.renderLayers.join('/')}; first flip=${JSON.stringify(r.flips[0])}`;
             results.push({ trace: 'wallhit', pass, detail });
         }
     } catch (e) {

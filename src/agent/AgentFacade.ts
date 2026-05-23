@@ -356,22 +356,17 @@ export class AgentFacade {
 
     /**
      * Replay-probe hook (E14.1): run ONLY the layer-management portion of a
-     * sim tick (transition polygons + geo-snap if it still exists) against
-     * the car's current pose. Returns the new car.layer. Lets a probe ask
-     * "given the car is at THIS XY on THIS layer, what does the runtime
-     * promote it to?" without running physics, collisions, input, etc.
+     * sim tick (transition polygons; E14.2 removed runtime geo-snap)
+     * against the car's current pose. Returns the new car.layer. Lets a
+     * probe ask "given the car is at THIS XY on THIS layer, does the
+     * runtime promote/demote it?" without running physics, collisions,
+     * input, etc.
      */
     runLayerTickOnce(): number {
         const lp = this.game['playerManager']?.getLocalPlayer?.();
         if (!lp) return -1;
         const lt: any = this.game['layerTransitions'];
         if (lt?.apply) lt.apply(lp.car);
-        if (lp.car.z <= 0 && (this.game.track as any).geoLayerSnapTarget) {
-            const snapTo = (this.game.track as any).geoLayerSnapTarget(
-                lp.car.position.x, lp.car.position.y, lp.car.layer,
-            );
-            if (snapTo !== null && snapTo !== undefined) lp.car.layer = snapTo;
-        }
         return lp.car.layer;
     }
 

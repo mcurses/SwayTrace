@@ -422,17 +422,6 @@ class Track {
         return maxLayer;
     }
 
-    public geoLayerSnapTarget(x: number, y: number, currentLayer: number): number | null {
-        if (this.extraLayers.size === 0) return null;
-        const currentChunk = this.extraLayers.get(currentLayer);
-        if (currentChunk) {
-            for (const ring of currentChunk.boundaries) {
-                if (Track.pointInPolygon(x, y, ring)) return null;
-            }
-        }
-        return this.geoLayerAt(x, y);
-    }
-
     /**
      * E11.1 — Distinct render layers in ascending order. Includes layer 0
      * for legacy primary bounds when not suppressed, plus every layer
