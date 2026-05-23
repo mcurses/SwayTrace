@@ -1,99 +1,47 @@
 {
-  "at": "2026-05-23T10:09:53.404Z",
+  "at": "2026-05-23T21:52:46.648Z",
   "results": [
-    {
-      "name": "01-bridge-fade-on-ramp-approach",
-      "pass": true,
-      "message": "alpha stayed ≥0.95 across 5 samples",
-      "observations": [
-        {
-          "i": 174,
-          "x": 2987,
-          "y": 2541,
-          "sampleLayer": 0,
-          "bridgeOver": false,
-          "dToL1": 50,
-          "ahead": 1,
-          "alpha1": 1
-        },
-        {
-          "i": 176,
-          "x": 3068,
-          "y": 2484,
-          "sampleLayer": 0,
-          "bridgeOver": true,
-          "dToL1": -49,
-          "ahead": 1,
-          "alpha1": 1
-        },
-        {
-          "i": 177,
-          "x": 3108,
-          "y": 2455,
-          "sampleLayer": 1,
-          "bridgeOver": true,
-          "dToL1": -99,
-          "ahead": 1,
-          "alpha1": 1
-        },
-        {
-          "i": 178,
-          "x": 3150,
-          "y": 2424,
-          "sampleLayer": 1,
-          "bridgeOver": false,
-          "dToL1": -150,
-          "ahead": 1,
-          "alpha1": 1
-        },
-        {
-          "i": 180,
-          "x": 3229,
-          "y": 2359,
-          "sampleLayer": 1,
-          "bridgeOver": false,
-          "dToL1": -253,
-          "ahead": 1,
-          "alpha1": 1
-        }
-      ],
-      "durationMs": 176
-    },
     {
       "name": "02-trails-visible-on-bridge",
       "pass": true,
-      "message": "layer1 alpha=1.00, 6/10 stamp pixels carry trail color in composite. trails(1)-canvas samples: (249,31,178/123), (249,31,178/123), (249,31,178/123)",
-      "durationMs": 246
+      "message": "layer1 alpha=1.00, 6/10 stamp pixels carry trail color in composite. trails(1)-canvas samples: (249,32,177/128), (249,32,177/128), (249,32,177/128)",
+      "durationMs": 227
     },
     {
       "name": "03-trails-survive-wash-on-bridge",
       "pass": true,
-      "message": "10 wash cycles, 41/41 stamps distinguishable from bridge grey (100%). trails(1): (251,45,180/68), (251,45,180/68), (251,45,180/68). composite: (0,0,0), (111,56,92), (111,56,92)",
-      "durationMs": 359
+      "message": "10 wash cycles, 26/41 stamps distinguishable from bridge grey (63%). trails(1): (251,45,180/68), (251,45,180/68), (251,45,180/68). composite: (0,0,0), (111,56,92), (111,56,92)",
+      "durationMs": 362
     },
     {
       "name": "04-trails-on-bridge-coverage-theory",
       "pass": true,
-      "message": "trails(1) red stamp visible through composite on bridge. xy={\"x\":3341,\"y\":2256} trails(1)=(253,9,38/162) surface(0)=(0,0,0/0) surface(1)=(60,60,60/255) surface(2)=(60,60,60/255) composite=(140,39,51/255) alphas={\"0\":1,\"1\":1,\"2\":0.35} dToL2=-32",
-      "durationMs": 210
+      "message": "trails(1) red stamp visible through composite on bridge. xy={\"x\":3555,\"y\":2042} trails(1)=(255,10,37/160) surface(0)=(0,0,0/0) surface(1)=(60,60,60/255) surface(2)=(60,60,60/255) composite=(117,45,53/255) alphas={\"0\":1,\"1\":1,\"2\":0.5312} dToL2=-325",
+      "durationMs": 209
     },
     {
       "name": "05-trails-hard-cut-at-bridge-boundary",
       "pass": true,
-      "message": "after 20 wash cycles: on-bridge trail visibility 100% (avg dist 31.6), off-bridge 50% (avg dist 18.4)",
-      "durationMs": 413
-    },
-    {
-      "name": "06-bridge-no-flicker-under",
-      "pass": true,
-      "message": "bridge alpha stable at MIN across all 13 velocity directions. stopped=0.35, dir_0deg=0.35, dir_30deg=0.35, dir_60deg=0.35, dir_90deg=0.35, dir_120deg=0.35, dir_150deg=0.35, dir_180deg=0.35, dir_210deg=0.35, dir_240deg=0.35, dir_270deg=0.35, dir_300deg=0.35, dir_330deg=0.35",
-      "durationMs": 408
+      "message": "after 20 wash cycles: on-bridge trail visibility 64% (avg dist 28.9), off-bridge 50% (avg dist 22.4)",
+      "durationMs": 406
     },
     {
       "name": "07-trails-under-bridge-2.5d",
       "pass": true,
       "message": "2.5D semantics correct: trail hidden by opaque bridge, visible through faded bridge. tgt={\"x\":4596,\"y\":3664,\"i\":87} onBridge: pixel={\"r\":60,\"g\":60,\"b\":60,\"a\":255} alpha1=1.00; under: pixel={\"r\":119,\"g\":42,\"b\":42,\"a\":255} alpha1=0.35",
-      "durationMs": 654
+      "durationMs": 224
+    },
+    {
+      "name": "08-replay-trace",
+      "pass": true,
+      "message": "[wallhit] PASS — no layer flips across 1258 samples (layers=0/1/2)\n  [flicker] PASS — 1994/1994 stationary-under-bridge frames; alpha[1] within ±0.05 of 0.35 for all\n  [leave] PASS — skipped (trace has no bundle; mapSize 9822x6618 doesn't match the wallhit/flicker bundle)",
+      "durationMs": 622
+    },
+    {
+      "name": "09-mountain-brush",
+      "pass": true,
+      "message": "mountains visible: A={\"r\":147,\"g\":155,\"b\":105,\"a\":255} B={\"r\":147,\"g\":155,\"b\":105,\"a\":255} mid={\"r\":104,\"g\":134,\"b\":89,\"a\":255}; layers=0/1/2/3/4/5/6/7/8/9/10",
+      "durationMs": 722
     }
   ]
 }

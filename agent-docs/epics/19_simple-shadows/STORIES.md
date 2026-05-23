@@ -46,18 +46,25 @@ darkens whatever's underneath without forcing solid black, so
 shadows on a dark road read as a slightly darker road, not a hard
 edge.
 
-## Story 19.1 — Global light vector on EditorState + UI
+## Story 19.1 — Global light vector with per-track override
 
-- [ ] `TrackBundle` grows `light?: { angle: number; elevation:
-  number }` (angle in degrees `[0, 360)`, elevation `[0.1, 1]` —
-  0.1 floor prevents infinite-length shadows). EditorState
-  mirrors.
-- [ ] Default: `{ angle: 135, elevation: 0.6 }` — slightly behind-
-  and-right "afternoon sun" feel.
+User pick (5/24): light is **global with per-track override** —
+defaults live in a user-level setting (localStorage), and each
+TrackBundle can override.
+
+- [ ] `localStorage['swaytrace.light']` stores the user's global
+  default `{ angle: number; elevation: number }`. Initialised to
+  `{ angle: 135, elevation: 0.6 }` (afternoon-ish).
+- [ ] `TrackBundle.light?: { angle, elevation }` — when set,
+  overrides the global default for this track only.
+- [ ] Resolution at render time: `bundle.light ?? globalLight`.
 - [ ] React inspector: new "Lighting" panel inside the existing
   Track Settings collapsible. Two sliders + a small XY arrow
-  preview showing the light direction.
-- [ ] Bundle save / load round-trips; old bundles get the default.
+  preview. A "Use global default" toggle: on → bundle.light is
+  cleared (falls back to global); off → bundle.light captures the
+  current slider values.
+- [ ] A small extra row in the panel: "Set as new global default"
+  button — writes the current slider values to localStorage.
 
 ## Story 19.2 — Car shadow (replaces today's jump-only ellipse)
 
@@ -69,9 +76,9 @@ edge.
 - [ ] Shadow shape = car's rectangle silhouette rotated by
   `car.angle`. Fill = `rgba(0, 0, 0, 0.45)` with
   `globalCompositeOperation = 'multiply'`.
-- [ ] Optional soft edge: 1-pixel `filter: blur(2px)` on the
-  shadow context, behind a feature flag so the perf cost is
-  measurable.
+- [ ] Hard-edged by default (user pick 5/24: 4b). No `filter:
+  blur` at MVP; can be added later behind a per-track flag if the
+  hard look proves too harsh.
 - [ ] Reads the light vector from `Game.currentLight` (populated
   from the current bundle).
 

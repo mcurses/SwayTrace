@@ -32,15 +32,26 @@ one preset-only and rich. E20 collapses them into one editable list.
 ```ts
 type BackgroundLayer = {
     id: string;
-    layer: number;           // negative, drives perspective parallax
+    layer: number;           // negative (or 0), drives perspective parallax
     // Discriminated union by `kind`:
     kind: 'solid' | 'pattern';
     color?: string;          // when kind = 'solid', any valid CSS color
-    sprite?: string;         // when kind = 'pattern', sprite URL
+    sprite?: string;         // when kind = 'pattern', sprite URL (png / webp / jpg)
     tileScale?: number;      // when kind = 'pattern', tile size multiplier (default 1)
+    alpha?: number;          // 0..1, default 1 — settable per-layer transparency
     visible: boolean;        // toggle without removing
 };
 ```
+
+User picks (5/24):
+- Layer numbering = **unified** with the road / mountain perspective
+  system (one mental model). One perspective formula governs
+  everything depth-related across the game.
+- Image formats = **png / webp / jpg** (browser-native via
+  `<img>` — no extra loader work).
+- Per-layer **alpha** is settable (0 = invisible without removing
+  the entry, 1 = opaque).
+- No layer-count cap — trust the user.
 
 - `layer` (negative integer) feeds the existing perspective formula
   `factor = H / (H − L)` from `WorldRenderer`. `layer = −10` →
@@ -63,10 +74,13 @@ type BackgroundLayer = {
   / reorderBackgroundLayer` helpers.
 - [ ] `TrackBundle.backgroundLayers?: BackgroundLayer[]` (optional
   for legacy compat). Round-trips through `toBundle` / `fromBundle`.
-- [ ] Migration: when loading a bundle with `bundle.background` set
-  but `bundle.backgroundLayers` absent, lazy-fill `backgroundLayers`
-  from the named preset (`'starField'` / `'jungle'`) so old tracks
-  still look right.
+- [ ] Migration (user pick 6c): when loading a bundle with
+  `bundle.background` set but `bundle.backgroundLayers` absent,
+  auto-convert: fill `backgroundLayers` from the named preset
+  (`'starField'` / `'jungle'`) so old tracks still look right.
+  Emit a one-time toast via `showToast` like "Migrated background
+  to editable layers". After migration the string field is unused
+  but left on the bundle for one release (see Out of scope).
 - [ ] Migration: existing `deepBackground` becomes an entry in
   `backgroundLayers` at load time; the field stays on bundle for
   one release as deprecated, then gets removed in a follow-up.
@@ -99,8 +113,10 @@ type BackgroundLayer = {
   - Kind: `SegmentedControl` `['solid', 'pattern']`.
   - Solid: Mantine `ColorInput`.
   - Pattern: sprite picker (text input + dropdown of cached
-    sprite URLs from the existing sprite palette).
+    sprite URLs from the existing sprite palette). Accepts any
+    `<img>`-loadable URL (png / webp / jpg).
   - Tile scale: `Slider` `[0.25, 4]` step `0.25` (pattern only).
+  - Alpha: `Slider` `[0, 1]` step `0.05` (both kinds).
 - [ ] Add button at the bottom: defaults to `{ kind: 'solid',
   color: '#000000', layer: −10, visible: true }`.
 - [ ] Delete button per row (with confirm when >0 entries become

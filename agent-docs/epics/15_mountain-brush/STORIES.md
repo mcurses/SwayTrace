@@ -65,6 +65,33 @@ only and have no stats editor.
   value or is left blank when values differ. Editing an input writes to
   every selected mountain and commits a single history entry.
 
+## Story 15.6 — Ring spacing prop (follow-up 2026-05-24)
+
+User ask: "I want mountains to range from −20 to +5 but I don't
+really need 25 layers, just the size." Currently the mountain renders
+one ring per layer between `baseLayer` and `peakLayer` — a `-20 → +5`
+mountain emits 26 rings, which is expensive and visually dense
+without adding much. Add a `layerSpacing` prop that controls *how
+many layers between adjacent rings* so visual span and ring count
+decouple.
+
+- [ ] `TerrainFeature` grows `layerSpacing?: number` (integer ≥ 1,
+  default `1` — preserves today's behavior). Example: `baseLayer=-20`,
+  `peakLayer=5`, `layerSpacing=5` → rings at layers `-20, -15, -10,
+  -5, 0, +5` (6 rings instead of 26).
+- [ ] `expandMountainRings()` in `src/editor/mountainTerrain.ts`
+  walks `baseLayer → peakLayer` stepping by `layerSpacing` (clamped
+  to ≥ 1). Peak always rendered even if it doesn't land on the
+  stride boundary.
+- [ ] `mountainLayers()` (used by `getUsedRenderLayers`) returns the
+  same stepped set so per-layer canvases match what gets rendered.
+- [ ] React `MountainStatsPanel` adds a `NumberInput` for
+  "Layer spacing", `[1, 20]`, step `1`. Bulk-edit aware like the
+  other fields (blank when mixed across multi-select).
+- [ ] `MountainBrushPanel` (placement settings) adds the same input
+  so newly-placed mountains pick up the user's preferred spacing.
+- [ ] Bundle save / load round-trips the field; missing → `1`.
+
 ## Out of scope (intentional MVP cuts)
 
 - Collision: cars can still drive "through" a mountain visually. The road's existing walls keep cars on track; mountains are placed off-road by the user.
