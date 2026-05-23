@@ -29,6 +29,8 @@ export interface EditorUICallbacks {
     onImport: (file: File) => void;
     onRebuildFromCenterline: () => void;
     onShowHelp: () => void;
+    onUndo: () => void;
+    onRedo: () => void;
     onMountainSettingsChange: (settings: MountainSettings) => void;
     // 15.5 — edits to a non-empty set of *selected* mountains (single or
     // bulk). The EditorManager applies the change to every selected
@@ -243,6 +245,15 @@ export class EditorUI {
             
             .editor-action-btn.danger:hover {
                 background: rgba(255, 80, 80, 0.9);
+            }
+
+            .editor-action-btn:disabled {
+                opacity: 0.35;
+                cursor: default;
+                background: rgba(0, 120, 200, 0.35);
+            }
+            .editor-action-btn:disabled:hover {
+                background: rgba(0, 120, 200, 0.35);
             }
             
             .editor-file-input {
@@ -558,8 +569,21 @@ export class EditorUI {
         const playBtn = this.createActionButton('▶ Play', () => this.callbacks.onPlay());
         const saveBtn = this.createActionButton('Save', () => this.callbacks.onSave());
         saveBtn.id = 'editor-save-btn';
+        // 15.5 — compact Undo/Redo. Disabled state mirrors history.canUndo/Redo.
+        const undoBtn = this.createActionButton('↶', () => this.callbacks.onUndo());
+        undoBtn.id = 'editor-undo-btn';
+        undoBtn.title = 'Undo (Cmd+Z)';
+        undoBtn.style.minWidth = '32px';
+        (undoBtn as HTMLButtonElement).disabled = true;
+        const redoBtn = this.createActionButton('↷', () => this.callbacks.onRedo());
+        redoBtn.id = 'editor-redo-btn';
+        redoBtn.title = 'Redo (Cmd+Shift+Z)';
+        redoBtn.style.minWidth = '32px';
+        (redoBtn as HTMLButtonElement).disabled = true;
         primaryRow.appendChild(playBtn);
         primaryRow.appendChild(saveBtn);
+        primaryRow.appendChild(undoBtn);
+        primaryRow.appendChild(redoBtn);
 
         const fileRow = document.createElement('div');
         fileRow.className = 'editor-toolbar-row';
@@ -849,6 +873,14 @@ export class EditorUI {
         if (!btn) return;
         btn.classList.toggle('dirty', dirty);
         btn.title = dirty ? 'Unsaved changes — click to save' : 'No unsaved changes';
+    }
+
+    /** Reflect history state on the undo/redo buttons (disabled when stack empty). */
+    public setUndoState(canUndo: boolean, canRedo: boolean): void {
+        const undo = this.container.querySelector('#editor-undo-btn') as HTMLButtonElement | null;
+        const redo = this.container.querySelector('#editor-redo-btn') as HTMLButtonElement | null;
+        if (undo) undo.disabled = !canUndo;
+        if (redo) redo.disabled = !canRedo;
     }
 
     public setNodeLayerControlEnabled(enabled: boolean): void {

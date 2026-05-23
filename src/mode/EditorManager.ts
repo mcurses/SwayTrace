@@ -256,6 +256,8 @@ export class EditorManager {
             onImport: (file) => this.importFile(file),
             onRebuildFromCenterline: () => this.rebuildFromCenterline(),
             onShowHelp: () => this.openHotkeyHelp(),
+            onUndo: () => this.restoreFromHistory(this.history?.undo() ?? null),
+            onRedo: () => this.restoreFromHistory(this.history?.redo() ?? null),
             onMountainSettingsChange: (s) => { this.mountainSettings = { ...s }; },
             onSelectedMountainsEdit: (field, value) => this.applySelectedMountainsEdit(field, value),
         });
@@ -852,6 +854,12 @@ export class EditorManager {
         this.ensureHistory();
         this.history?.push(this.editorState.toBundle(), kind);
         this.refreshDirtyIndicator();
+        this.refreshUndoButtons();
+    }
+
+    private refreshUndoButtons(): void {
+        if (!this.editorUI) return;
+        this.editorUI.setUndoState(this.history?.canUndo() ?? false, this.history?.canRedo() ?? false);
     }
 
     /** Compare current updatedAt to the last-saved snapshot; toggles Save *. */
@@ -872,6 +880,9 @@ export class EditorManager {
         this.editorUI.updateValues(this.editorState);
         this.editorUI.updateNodeSelection(null, this.editorState.centerPath);
         this.refreshSeamOverrideUI();
+        this.updateMountainEditUI();
+        this.refreshUndoButtons();
+        this.rerenderRequested = true;
     }
 
     private activateTool(tool: EditorTool): void {
@@ -2138,6 +2149,7 @@ export class EditorManager {
                 // The loaded bundle came from storage — treat as clean.
                 this.lastSavedAt = this.editorState.updatedAt;
                 this.refreshDirtyIndicator();
+                this.refreshUndoButtons();
                 return;
             }
         }
@@ -2149,6 +2161,7 @@ export class EditorManager {
         this.history = new EditorHistory<TrackBundle>(this.editorState.toBundle());
         this.lastSavedAt = this.editorState.updatedAt;
         this.refreshDirtyIndicator();
+        this.refreshUndoButtons();
     }
 
     public toBundleAndNormalize(): { bundle: TrackBundle; scaledMapSize: Dimensions } {
