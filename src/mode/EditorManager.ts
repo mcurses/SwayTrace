@@ -857,7 +857,9 @@ export class EditorManager {
         if (!this.editorCanvas || !this.editorState) return;
         let cursor = 'default';
         if (this.currentTool === 'select') {
-            if (this.isDragging) {
+            if (this.marqueeDrag) {
+                cursor = 'crosshair';
+            } else if (this.isDragging) {
                 cursor = 'grabbing';
             } else {
                 const hoveredDeco = this.hitTestDecoration(world.x, world.y);
@@ -1086,6 +1088,7 @@ export class EditorManager {
             if (this.layerPanel?.getEffectiveState(hitLayer).locked) {
                 // Treat as empty-space click for marquee behaviour.
                 this.marqueeDrag = { fromWorld: { x, y }, toWorld: { x, y }, additive: this.modifierKeys.shift };
+                this.isDragging = true;
                 return;
             }
             // Clicking a node clears any decoration / terrain selection.
@@ -1112,6 +1115,7 @@ export class EditorManager {
 
         // Empty space: start marquee unless shift (additive empty click is a no-op).
         this.marqueeDrag = { fromWorld: { x, y }, toWorld: { x, y }, additive: this.modifierKeys.shift };
+        this.isDragging = true;
         if (!this.modifierKeys.shift) {
             this.selectedNodeIds = new Set();
             this.selectedNodeId = null;
