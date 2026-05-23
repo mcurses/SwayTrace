@@ -128,11 +128,14 @@ async function replayFlicker(page, trace) {
             a.runLayerTickOnce();
             a.renderOnce();
 
-            // Bug semantics: "I'm under the bridge (layer 0, inside L1 polygon)
-            // — the bridge must be faded." Regardless of speed; speed doesn't
-            // change the visual contract. The recorded trace has 1512 such
-            // frames where the user observed bridge OPAQUE.
-            const isTarget = (f.distances?.['1'] ?? 999) <= 0
+            // E14.5 — Bug semantics: "I'm DEEP under the bridge (layer 0,
+            // well inside L1 polygon) — the bridge must be faded to
+            // MIN_ALPHA." Filter to frames at depth >= FADE_DEPTH (60
+            // world units) so the gradient region near the polygon
+            // boundary isn't asserted at MIN_ALPHA. Edge frames are now
+            // gradient-interpolated by design (no more entry/exit flicker).
+            const FLICKER_DEEP_DEPTH = -60;
+            const isTarget = (f.distances?.['1'] ?? 999) <= FLICKER_DEEP_DEPTH
                 && (f.layer ?? 0) === 0;
             if (!isTarget) continue;
             totalTargetFrames++;

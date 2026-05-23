@@ -142,23 +142,34 @@ export class WorldRenderer {
     }
 
     /**
-     * E14.3 — Composite the track with a single-rule fade. Higher layer L
-     * is faded to MIN_ALPHA iff:
-     *   - L > playerLayer
-     *   - the car's XY is geometrically inside playerLayer's polygons
-     *     AND inside L's polygons
-     *   - Track.isUnderRealBridgeCrossing(px, py, playerLayer, L) is true
-     *     (centerline tangents perpendicular = real bridge crossing,
-     *      parallel = ramp/transition, no fade).
-     * Otherwise alpha = 1.0. Step function, recomputed fresh per frame —
-     * no temporal smoothing, no lookahead velocity prediction, no
-     * post-exit suppression, no distance gradient.
+     * E14.3 — Composite the track. Per-layer fade rule for higher-than-
+     * player layers L:
+     *   alpha(L) = lerp(1.0, MIN_ALPHA, t)
+     *   where t = clamp(-dL / FADE_DEPTH, 0, 1)
+     *   ONLY when:
+     *     - L > playerLayer
+     *     - car XY is inside playerLayer's polygons
+     *     - car XY is inside L's polygons (dL <= 0)
+     *     - L's chunk at this XY is annotated bridgeOver
+     *   Otherwise alpha(L) = 1.0.
+     *
+     * The depth gradient (E14.5) eliminates the entry/exit flicker that
+     * the pure step function had. The chunker overlaps adjacent layers'
+     * polygons in a narrow band around layer-transition seams (P011), so
+     * driving onto a ramp briefly placed the car inside the bridge L
+     * polygon a few units past the boundary, snapping alpha 1.0 → 0.35
+     * for the ~200ms before the P012 transition polygon fired.
+     * Gradient-by-depth smooths that into ~0.95 at the boundary and
+     * ramps to MIN_ALPHA only when the car is well inside the polygon.
+     * Still purely geometric — recomputed fresh per frame, no temporal
+     * smoothing, no lookahead, no per-layer state.
      *
      * Falls back to the legacy single full canvas when no per-layer
      * canvases are set (older paths / spectator).
      */
     private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, _frameStepMs: number, worldScale: number = 1): void {
         const MIN_ALPHA = 0.35;
+        const FADE_DEPTH = 60; // world units (~3 car lengths) of polygon depth from edge to full fade
 
         if (!this.layerCanvases || this.layerCanvases.size === 0) {
             ctx.drawImage(this.trackCtx.canvas, 0, 0);
@@ -192,7 +203,8 @@ export class WorldRenderer {
                 && dL <= 0
                 && isBridgeOverAtXY
             ) {
-                alpha = MIN_ALPHA;
+                const t = Math.min(1, -dL / FADE_DEPTH);
+                alpha = 1.0 + (MIN_ALPHA - 1.0) * t;
             }
             this.lastFrameAlpha.set(L, alpha);
 

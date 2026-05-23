@@ -35,13 +35,19 @@ export async function run({ page, outDir }) {
         const samples = g.track['centerlineSamples'];
         const annotations = g.track['centerlineAnnotations'];
 
-        // Find a layer-1 sample whose XY is INSIDE a layer-2 chunk (figure-8 crossing).
+        // E14.5 — Find the DEEPEST layer-1 sample inside any layer-2
+        // chunk, so the gradient fade has fully kicked in (alpha[2] near
+        // MIN_ALPHA) and the trail is visibly revealed through the
+        // faded bridge. Picking the first sample inside the polygon
+        // would land on a shallow-edge case where the gradient leaves
+        // the bridge mostly opaque.
         let target = -1;
+        let bestDepth = 0;
         for (let i = 0; i < samples.length; i++) {
             if (annotations[i].layer !== 1) continue;
             const s = samples[i];
             const dToL2 = a.probeDistanceToLayer(s.x, s.y, 2);
-            if (dToL2 <= 0) { target = i; break; }
+            if (dToL2 < bestDepth) { target = i; bestDepth = dToL2; }
         }
         if (target < 0) return { error: 'no layer-1 sample inside any layer-2 chunk' };
 
