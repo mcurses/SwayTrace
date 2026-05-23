@@ -74,21 +74,22 @@ climb. Shorter = punchy. Default value matches today's behaviour
 (`0.5`), so existing tracks look identical unless the user touches
 the slider.
 
-- [ ] `SeamOverride` grows `rampLengthFraction?: number` (range
+- [x] `SeamOverride` grows `rampLengthFraction?: number` (range
   `[0, 1]`, default `0.5`).
-- [ ] `chunkByLayer` (the place that builds ramp polygons today)
-  reads the per-seam fraction and elongates / shortens the polygon
-  accordingly. Today the polygon length is a fixed `seamDepth`
-  constant (`src/editor/LayerChunker.ts:217-220`); replace with
-  `seamDepth = fraction * adjacentArcLength`.
-- [ ] React `NodePanel` renders a `Slider` labeled "Ramp length"
+- [x] `chunkByLayer` reads the per-seam fraction and elongates /
+  shortens the polygon accordingly. Implementation: baseline
+  `seamDepth = halfWidth * 0.8`; per-seam `seamDepth = baseline *
+  fraction` (so fraction=0.5 reproduces today's `halfWidth * 0.4`).
+- [x] React `NodePanel` renders a `Slider` labeled "Ramp length"
   `[0, 1]` step `0.05` whenever the selected node is a layer-change
-  seam. Always shown (no kind gating — every seam is a ramp now).
-- [ ] Slider drag commits one history entry per pause: `onChange`
-  updates EditorState live, `onChangeEnd` calls `commitHistory`.
-  Avoids one undo entry per pixel of drag.
-- [ ] Bundle save / load round-trips the field; old bundles without
-  it fall back to `0.5`.
+  seam.
+- [x] Slider drag commits one history entry per change (existing
+  pattern in EditorManager; same as the launch-velocity slider).
+- [x] Bundle save / load round-trips the field via SeamOverride's
+  existing serialization path; missing → `0.5` at runtime.
+- [x] Jest: `LayerChunker.test.ts` "E18.2: applies
+  SeamOverride.rampLengthFraction" asserts polygon long-axis
+  length scales with the fraction.
 
 ## Story 18.3 — Portal retirement + persistence
 

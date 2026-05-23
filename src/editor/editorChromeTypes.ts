@@ -55,7 +55,7 @@ export interface IEditorChrome {
     setNodeWidthControlValue(value: number): void;
     setNodeLayerControlEnabled(enabled: boolean): void;
     setNodeLayerControlValue(value: number): void;
-    setSeamOverrideUI(visible: boolean, kind?: 'ramp' | 'portal', launchZVelocity?: number): void;
+    setSeamOverrideUI(visible: boolean, kind?: 'ramp' | 'portal', launchZVelocity?: number, rampLengthFraction?: number): void;
     show(): void;
     hide(): void;
     destroy(): void;
@@ -72,6 +72,10 @@ export interface EditorUICallbacks {
     onNodeLayerChange: (value: number) => void;
     onSeamKindChange: (kind: 'ramp' | 'portal') => void;
     onSeamLaunchVelocityChange: (value: number) => void;
+    // E18.2 — slider in the React NodePanel drives this; EditorManager
+    // writes it onto the seam override and commits one history entry
+    // per drag end.
+    onSeamRampLengthChange: (value: number) => void;
     onDeepBackgroundChange: (config: { layer: number; sprite: string; depth: number } | undefined) => void;
     onTrackNameChange: (name: string) => void;
     onPlay: () => void;

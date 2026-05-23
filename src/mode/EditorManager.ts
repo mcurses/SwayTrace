@@ -237,6 +237,15 @@ export class EditorManager {
                     this.commitHistory('seam-launch');
                 }
             },
+            onSeamRampLengthChange: (value) => {
+                if (this.selectedNodeId && this.editorState) {
+                    this.editorState.setSeamOverride(this.selectedNodeId, { rampLengthFraction: value });
+                    this.commitHistory('seam-ramp-length');
+                    this.refreshSeamOverrideUI();
+                    // Chunker re-runs on next Play → applyExtraRegions
+                    // re-reads the override and rebuilds the polygon.
+                }
+            },
             onDeepBackgroundChange: (config) => {
                 if (this.editorState) {
                     this.editorState.deepBackground = config;
@@ -848,7 +857,12 @@ export class EditorManager {
             return;
         }
         const override = this.editorState.getSeamOverride(this.selectedNodeId);
-        this.editorUI.setSeamOverrideUI(true, override?.kind ?? 'portal', override?.launchZVelocity ?? 0);
+        this.editorUI.setSeamOverrideUI(
+            true,
+            override?.kind ?? 'portal',
+            override?.launchZVelocity ?? 0,
+            override?.rampLengthFraction ?? 0.5,
+        );
     }
 
     private hitTestTerrainFeature(worldX: number, worldY: number): string | null {

@@ -14,7 +14,6 @@ import {
     Group,
     NumberInput,
     Paper,
-    Select,
     Slider,
     Stack,
     Text,
@@ -210,16 +209,20 @@ function NodePanel({ state, callbacks }: InspectorProps): React.ReactElement | n
 }
 
 function SeamOverrideRow({ state, callbacks }: InspectorProps): React.ReactElement {
-    const { kind, launchZVelocity } = state.seamOverride;
+    // E18 retired the portal/ramp kind toggle — every layer-change
+    // seam is a ramp now. Only Launch ZVel and Ramp length remain.
+    const { launchZVelocity, rampLengthFraction } = state.seamOverride;
     return (
         <Stack gap={4} pt={4} style={{ borderTop: '1px solid #444' }}>
-            <Text size="xs" c="yellow.4" fw={600}>Seam (layer-change) overrides:</Text>
-            <Select
-                label="Kind"
-                size="xs"
-                value={kind ?? 'portal'}
-                data={['portal', 'ramp']}
-                onChange={(v) => v && callbacks.onSeamKindChange(v as 'ramp' | 'portal')}
+            <Text size="xs" c="yellow.4" fw={600}>Ramp seam:</Text>
+            <LabeledSlider
+                label="Ramp length"
+                value={rampLengthFraction ?? 0.5}
+                min={0}
+                max={1}
+                step={0.05}
+                onChange={callbacks.onSeamRampLengthChange}
+                format={(v) => v.toFixed(2)}
             />
             <LabeledSlider
                 label="Launch ZVel"

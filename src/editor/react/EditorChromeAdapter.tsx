@@ -33,6 +33,8 @@ export interface SeamOverrideSummary {
     visible: boolean;
     kind?: 'ramp' | 'portal';
     launchZVelocity?: number;
+    /** E18.2 — [0, 1], default 0.5. */
+    rampLengthFraction?: number;
 }
 
 export interface NodeControlSummary {
@@ -173,8 +175,8 @@ export class EditorChromeAdapter implements IEditorChrome {
         this.patch({ nodeControls: { ...this.state.nodeControls, layerValue: value } });
     }
 
-    public setSeamOverrideUI(visible: boolean, kind?: 'ramp' | 'portal', launchZVelocity?: number): void {
-        this.patch({ seamOverride: { visible, kind, launchZVelocity } });
+    public setSeamOverrideUI(visible: boolean, kind?: 'ramp' | 'portal', launchZVelocity?: number, rampLengthFraction?: number): void {
+        this.patch({ seamOverride: { visible, kind, launchZVelocity, rampLengthFraction } });
     }
 
     public show(): void {

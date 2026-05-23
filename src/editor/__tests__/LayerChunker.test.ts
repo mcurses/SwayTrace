@@ -22,6 +22,16 @@ const samples = centerPath.map((n, i) => ({
 }));
 const widthProfile = samples.map(() => 1);
 
+// Long-axis length of a seam polygon = midpoint(v0,v3) → midpoint(v1,v2)
+// distance. Matches the buildSeamPolygon vertex order in LayerChunker.
+function polyLongAxisLength(poly: number[][]): number {
+    const ax = (poly[0][0] + poly[3][0]) / 2;
+    const ay = (poly[0][1] + poly[3][1]) / 2;
+    const bx = (poly[1][0] + poly[2][0]) / 2;
+    const by = (poly[1][1] + poly[2][1]) / 2;
+    return Math.hypot(bx - ax, by - ay);
+}
+
 describe('chunkByLayer', () => {
     it('P017: emits a single layer-0 region for an all-layer-0 closed centerline', () => {
         const flat = centerPath.map(n => ({ ...n, layer: 0 }));
@@ -89,6 +99,33 @@ describe('chunkByLayer', () => {
         expect(layer1Count).toBe(2);
         expect(layer0Count).toBe(2);
         expect(autoTransitions).toHaveLength(4); // two seams each direction
+    });
+
+    it('E18.2: applies SeamOverride.rampLengthFraction to the seam polygon length', () => {
+        // Without override → default fraction 0.5 reproduces today's
+        // seamDepth = halfWidth * 0.4. The polygon long-axis length is
+        // therefore 2 * seamDepth = halfWidth * 0.8.
+        // With override fraction 1.0 → seamDepth = halfWidth * 0.8 →
+        // polygon long-axis length = halfWidth * 1.6 (2× the default).
+        const { autoTransitions } = chunkByLayer({
+            centerPath, samples, defaultWidth: 100, widthProfile,
+        });
+        // First transition is at the 0→1 seam at node n2.
+        const defaultPolyLong = polyLongAxisLength(autoTransitions[0].polygon);
+
+        const { autoTransitions: longer } = chunkByLayer({
+            centerPath, samples, defaultWidth: 100, widthProfile,
+            seamOverrides: [{ nodeId: 'n2', rampLengthFraction: 1.0 }],
+        });
+        const longPolyLong = polyLongAxisLength(longer[0].polygon);
+        expect(longPolyLong).toBeGreaterThan(defaultPolyLong * 1.5);
+
+        const { autoTransitions: shorter } = chunkByLayer({
+            centerPath, samples, defaultWidth: 100, widthProfile,
+            seamOverrides: [{ nodeId: 'n2', rampLengthFraction: 0.1 }],
+        });
+        const shortPolyLong = polyLongAxisLength(shorter[0].polygon);
+        expect(shortPolyLong).toBeLessThan(defaultPolyLong * 0.5);
     });
 
     it('wrap-merges first+last runs of the same layer (closed-loop seam)', () => {

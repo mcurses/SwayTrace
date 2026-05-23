@@ -361,7 +361,10 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
     // array; wrap seams between samples[N-1] → samples[0] are intentionally
     // ignored — the chunker merges those runs above).
     const autoTransitions: LayerTransition[] = [];
-    const seamDepth = halfWidth * 0.4;
+    // E18.2 — per-seam rampLengthFraction multiplies the baseline seam
+    // depth. Default fraction = 0.5 reproduces today's `halfWidth * 0.4`
+    // (so baseline = halfWidth * 0.8; depth = baseline * fraction).
+    const seamDepthBaseline = halfWidth * 0.8;
     for (let i = 1; i < perSampleLayer.length; i++) {
         const prevLayer = perSampleLayer[i - 1];
         const curLayer = perSampleLayer[i];
@@ -370,11 +373,13 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         const samplePoint = samples[i];
         const tangentPrev = samples[Math.max(0, i - 1)];
         const tangentNext = samples[Math.min(samples.length - 1, i + 1)];
-        const polygon = buildSeamPolygon(samplePoint, tangentPrev, tangentNext, halfWidth, seamDepth);
 
         const seamNodeIdx = sampleToNodeIndex(samples[i].sFrac, centerPath.length, nodeArcLengthFractions);
         const seamNodeId = centerPath[seamNodeIdx]?.id ?? '';
         const override = overrideByNode.get(seamNodeId);
+        const fraction = override?.rampLengthFraction ?? 0.5;
+        const seamDepth = seamDepthBaseline * fraction;
+        const polygon = buildSeamPolygon(samplePoint, tangentPrev, tangentNext, halfWidth, seamDepth);
 
         autoTransitions.push({
             id: `auto_seam_${i}_${prevLayer}_to_${curLayer}`,

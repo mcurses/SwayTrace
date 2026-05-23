@@ -106,8 +106,22 @@ export interface LayerTransition {
  */
 export interface SeamOverride {
     nodeId: string;
+    /**
+     * @deprecated E18 retired the portal/ramp distinction — every seam
+     * is now a ramp at runtime. Field kept on the type for one release
+     * so existing bundles round-trip cleanly; removed in a follow-up.
+     */
     kind?: 'ramp' | 'portal';
     launchZVelocity?: number;
+    /**
+     * E18.2 — fraction of the default ramp polygon length applied to
+     * THIS seam. `0.5` matches today's behaviour (the chunker's
+     * `halfWidth * 0.4` baseline maps to fraction=0.5). Higher = the
+     * ramp polygon extends farther on each side of the seam, so the
+     * smooth-scale lerp from 18.1 plays out over more world distance
+     * = gradual climb. Lower = punchier transition. Range `[0, 1]`.
+     */
+    rampLengthFraction?: number;
 }
 
 export interface TrackBundle {
@@ -346,11 +360,12 @@ export class EditorState {
         if (changed) this.markDirty();
     }
 
-    public setSeamOverride(nodeId: string, patch: { kind?: 'ramp' | 'portal'; launchZVelocity?: number }): void {
+    public setSeamOverride(nodeId: string, patch: { kind?: 'ramp' | 'portal'; launchZVelocity?: number; rampLengthFraction?: number }): void {
         const existing = this.seamOverrides.find(o => o.nodeId === nodeId);
         if (existing) {
             if (patch.kind !== undefined) existing.kind = patch.kind;
             if (patch.launchZVelocity !== undefined) existing.launchZVelocity = patch.launchZVelocity;
+            if (patch.rampLengthFraction !== undefined) existing.rampLengthFraction = patch.rampLengthFraction;
         } else {
             this.seamOverrides.push({ nodeId, ...patch });
         }
