@@ -1,6 +1,7 @@
 import {constrain, Dimensions} from "../../utils/Utils";
 import Vector from "../../utils/Vector"
 import {drawPolylineShape, drawCRSplinePath, drawCRSplineOpen} from "./PlayfieldUtils";
+import { SampleAnnotation } from "../../editor/LayerChunker";
 import {createShader, createProgram, createTexture} from "../../utils/WebGLUtils";
 import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
 
@@ -63,6 +64,12 @@ class Track {
     // Used by `draw()` to paint a drop shadow under higher-layer ribbons so
     // bridges visibly sit above the lobes at crossings.
     private extraLayerForRender: number[] = [];
+    // E12.2 — centerline samples (world units) + their bridgeOver / layer
+    // annotations, captured at chunker run-time and forwarded by Game so
+    // the runtime can ask "what layer am I heading into?" without
+    // re-running the chunker per frame.
+    private centerlineSamples: { x: number; y: number }[] = [];
+    private centerlineAnnotations: SampleAnnotation[] = [];
     
     // Smooth rendering cache
     private smoothPath: Path2D | null = null;
@@ -289,6 +296,84 @@ class Track {
      * ended up in some chunk that isn't its current layer's — e.g.
      * via the P011 overlap zone — and needs to be re-anchored.
      */
+    /**
+     * E12.2 — Install centerline samples + annotations from the chunker
+     * (world units). Both arrays must be the same length; pass empty
+     * arrays to clear.
+     */
+    public setCenterlineAnnotations(samples: { x: number; y: number }[], annotations: SampleAnnotation[]): void {
+        if (samples.length !== annotations.length) {
+            throw new Error(`setCenterlineAnnotations: samples (${samples.length}) and annotations (${annotations.length}) length mismatch`);
+        }
+        this.centerlineSamples = samples;
+        this.centerlineAnnotations = annotations;
+    }
+
+    /**
+     * E12.2 — Walk the centerline ahead of (x, y) in the (vx, vy) direction
+     * and return the MAX layer seen across the next `lookahead` samples.
+     * Returns null when no centerline has been installed.
+     *
+     * Direction-of-travel disambiguation: at self-crossings (the bridge
+     * area) two centerline samples can sit nearly equidistant on
+     * different segments. We pick the sample whose tangent best matches
+     * (vx, vy); when velocity is zero we just take the nearest sample.
+     */
+    public lookAheadLayer(x: number, y: number, vx: number, vy: number, lookahead: number = 10): number | null {
+        const n = this.centerlineSamples.length;
+        if (n === 0) return null;
+        const speed = Math.hypot(vx, vy);
+        const hasDirection = speed > 1e-6;
+        const dirX = hasDirection ? vx / speed : 0;
+        const dirY = hasDirection ? vy / speed : 0;
+
+        // Scan all samples for the closest. If we have a direction, prefer
+        // the sample whose centerline tangent best aligns with velocity
+        // when distances are within a small tolerance.
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        let bestAlign = -2;
+        for (let i = 0; i < n; i++) {
+            const s = this.centerlineSamples[i];
+            const dx = s.x - x, dy = s.y - y;
+            const dist = dx * dx + dy * dy;
+            let align = 0;
+            if (hasDirection) {
+                const nxt = this.centerlineSamples[(i + 1) % n];
+                const tx = nxt.x - s.x, ty = nxt.y - s.y;
+                const tLen = Math.hypot(tx, ty);
+                if (tLen > 0) align = (tx * dirX + ty * dirY) / tLen;
+            }
+            if (dist < bestDist * 0.9) {
+                bestDist = dist;
+                bestIdx = i;
+                bestAlign = align;
+            } else if (hasDirection && dist < bestDist * 1.1 && align > bestAlign) {
+                bestDist = dist;
+                bestIdx = i;
+                bestAlign = align;
+            }
+        }
+
+        // Direction of walk along sample indices: forward if velocity is
+        // aligned with the centerline tangent at bestIdx, else backward.
+        let step = 1;
+        if (hasDirection) {
+            const s = this.centerlineSamples[bestIdx];
+            const nxt = this.centerlineSamples[(bestIdx + 1) % n];
+            const tx = nxt.x - s.x, ty = nxt.y - s.y;
+            step = (tx * dirX + ty * dirY) >= 0 ? 1 : -1;
+        }
+
+        let maxLayer = this.centerlineAnnotations[bestIdx]?.layer ?? 0;
+        for (let k = 1; k <= lookahead; k++) {
+            const idx = ((bestIdx + k * step) % n + n) % n;
+            const ann = this.centerlineAnnotations[idx];
+            if (ann && ann.layer > maxLayer) maxLayer = ann.layer;
+        }
+        return maxLayer;
+    }
+
     public geoLayerSnapTarget(x: number, y: number, currentLayer: number): number | null {
         if (this.extraLayers.size === 0) return null;
         const currentChunk = this.extraLayers.get(currentLayer);

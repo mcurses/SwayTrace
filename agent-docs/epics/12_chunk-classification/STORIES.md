@@ -15,10 +15,10 @@ heuristics.
 
 ## Story 12.2 — Track exposes annotations + lookahead helper
 
-- [ ] Game / applyExtraRegions forwards `sampleAnnotations` from the chunker into Track.
-- [ ] `Track.lookAheadLayer(x, y, vx, vy, lookaheadCount = 10): number | null` — projects (x, y) onto the nearest centerline sample, walks lookaheadCount samples in the direction implied by (vx, vy), returns the MAX layer encountered (or null if there are no samples / no track).
-- [ ] When velocity is near-zero, falls back to "current sample's layer".
-- [ ] Test: with NT1337 fixture, a car approaching the bridge from the layer-0 road heading INTO the ramp returns layer 1; the same XY heading the other way (back along the loop) returns layer 0.
+- [x] Game / applyExtraRegions forwards `sampleAnnotations` from the chunker into Track.
+- [x] `Track.lookAheadLayer(x, y, vx, vy, lookaheadCount = 10): number | null` — projects (x, y) onto the nearest centerline sample, walks lookaheadCount samples in the direction implied by (vx, vy), returns the MAX layer encountered (or null if there are no samples / no track).
+- [x] When velocity is near-zero, falls back to "current sample's layer".
+- [x] Test: with NT1337 fixture, a car approaching the bridge from the layer-0 road heading INTO the ramp returns layer 1; the same XY heading the other way (back along the loop) returns layer 0.
 
 ## Story 12.3 — WorldRenderer uses lookAheadLayer for approach fade
 

@@ -857,6 +857,7 @@ class Game {
         if (!Integrations.isCustomTrack(name)) {
             this.track.setExtraRegions([]);
             this.track.setSuppressPrimary(false);
+            this.track.setCenterlineAnnotations([], []);
             this.rerenderTrack();
             return;
         }
@@ -864,6 +865,7 @@ class Game {
         if (!bundle) {
             this.track.setExtraRegions([]);
             this.track.setSuppressPrimary(false);
+            this.track.setCenterlineAnnotations([], []);
             this.rerenderTrack();
             return;
         }
@@ -881,7 +883,7 @@ class Game {
                 const profileIdx = Math.min(bundle.widthProfile.length - 1, i);
                 return bundle.widthProfile[profileIdx] ?? 1;
             });
-            const { extraRegions, chunked } = chunkByLayer({
+            const { extraRegions, chunked, sampleAnnotations } = chunkByLayer({
                 centerPath: bundle.centerPath,
                 samples,
                 defaultWidth: bundle.defaultWidth,
@@ -892,6 +894,10 @@ class Game {
             if (chunked) {
                 collected.push(...extraRegions);
                 suppressPrimary = true; // primary bounds is wrong for layered/self-crossing
+                // E12.2 — forward centerline samples + per-sample annotations
+                // (in world units) so the runtime can call track.lookAheadLayer.
+                const worldSamples = samples.map(sm => ({ x: sm.x * s, y: sm.y * s }));
+                this.track.setCenterlineAnnotations(worldSamples, sampleAnnotations);
                 // Replace the DTW-based checkpoint generator (which expects
                 // outer+inner of a single track) with centerline-derived
                 // checkpoints — robust for any closed centerline including
