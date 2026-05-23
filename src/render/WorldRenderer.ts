@@ -11,6 +11,7 @@ import { REMOTE_INTERPOLATION_DELAY_MS } from "../net/NetworkController";
 import { TrackDecoration } from "../editor/EditorState";
 import { DecorationRenderer } from "./DecorationRenderer";
 import { DeepBackgroundConfig, DeepBackgroundRenderer } from "./DeepBackgroundRenderer";
+import { liveDebug } from "../debug/LiveDebugStream";
 
 // Render remote trails slightly behind the interpolated car position so we never draw future stamps.
 const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
@@ -75,6 +76,10 @@ export class WorldRenderer {
     // surface for AgentFacade.getLayerAlphas; the actual gate is
     // stateless (computed fresh each frame).
     private lastFrameAlpha: Map<number, number> = new Map();
+    // Live-debug: prev alpha per layer, for change detection. Throttle
+    // for frameSnapshot heartbeat (~4Hz).
+    private debugPrevAlpha: Map<number, number> = new Map();
+    private debugLastSnapshotMs = 0;
     // E13.2 — per-layer trails accessors (provided by Game).
     private trailsForLayer: (layer: number) => TiledCanvas;
     private trailsLayers: () => Iterable<number>;
@@ -167,20 +172,52 @@ export class WorldRenderer {
             ? track.distanceToLayerChunks(px, py, localPlayerLayer) <= 0
             : false;
 
+        const debugOn = liveDebug.enabled();
+        const tNow = debugOn ? performance.now() : 0;
+        const wantSnapshot = debugOn && (tNow - this.debugLastSnapshotMs) >= 250;
+        const snapshotLayers: Array<{ L: number; alpha: number; d: number; bridgeOver: boolean }> = [];
+
         for (const L of layers) {
             const surface = this.layerCanvases.get(L);
             if (!surface) continue;
             let alpha = 1.0;
+            // Compute geometric inputs once so the debug emit can see them.
+            const dL = (px !== null && py !== null) ? track.distanceToLayerChunks(px, py, L) : Infinity;
+            const isBridgeOverAtXY = (px !== null && py !== null && L > localPlayerLayer)
+                ? track.isUnderRealBridgeCrossing(px, py, localPlayerLayer, L)
+                : false;
             if (
                 L > localPlayerLayer
                 && playerInOwnLayer
-                && px !== null && py !== null
-                && track.distanceToLayerChunks(px, py, L) <= 0
-                && track.isUnderRealBridgeCrossing(px, py, localPlayerLayer, L)
+                && dL <= 0
+                && isBridgeOverAtXY
             ) {
                 alpha = MIN_ALPHA;
             }
             this.lastFrameAlpha.set(L, alpha);
+
+            if (debugOn) {
+                const prev = this.debugPrevAlpha.get(L);
+                if (prev !== alpha) {
+                    liveDebug.emit({
+                        t: tNow,
+                        kind: 'fadeChange',
+                        layer: L,
+                        from: prev ?? null,
+                        to: alpha,
+                        playerLayer: localPlayerLayer,
+                        playerInOwnLayer,
+                        pos: px !== null && py !== null ? { x: +px.toFixed(1), y: +py.toFixed(1) } : null,
+                        d: Number.isFinite(dL) ? +dL.toFixed(1) : null,
+                        bridgeOverAtXY: isBridgeOverAtXY,
+                    });
+                    this.debugPrevAlpha.set(L, alpha);
+                }
+                if (wantSnapshot) {
+                    snapshotLayers.push({ L, alpha, d: Number.isFinite(dL) ? +dL.toFixed(1) : Infinity, bridgeOver: isBridgeOverAtXY });
+                }
+            }
+
             ctx.globalAlpha = alpha;
             ctx.drawImage(surface, 0, 0);
             // E13.7 — Trails for this layer render immediately after its
@@ -200,6 +237,23 @@ export class WorldRenderer {
             }
         }
         ctx.globalAlpha = 1.0;
+
+        if (debugOn && wantSnapshot) {
+            this.debugLastSnapshotMs = tNow;
+            liveDebug.emit({
+                t: tNow,
+                kind: 'frameSnapshot',
+                playerLayer: localPlayerLayer,
+                pos: px !== null && py !== null ? { x: +px.toFixed(1), y: +py.toFixed(1) } : null,
+                vel: localPlayer?.car?.velocity
+                    ? { x: +localPlayer.car.velocity.x.toFixed(2), y: +localPlayer.car.velocity.y.toFixed(2) }
+                    : null,
+                z: localPlayer?.car?.z ?? 0,
+                playerInOwnLayer,
+                layers: snapshotLayers,
+                trailLayers: [...this.trailsLayers()],
+            });
+        }
     }
 
     private updatePopups(deltaMs: number): void {
@@ -284,6 +338,8 @@ export class WorldRenderer {
         // Drain pending trail stamps onto the per-layer trails canvases.
         // E13.2 — each stamp goes to trailsForLayer(stamp.layer) so trails
         // on the bridge live separately from trails on the underpass.
+        const debugTrailCounts: Record<number, number> = {};
+        const debugOnForTrails = liveDebug.enabled();
         for (let id in players) {
             const player = players[id];
             const isLocalPlayer = player === localPlayer;
@@ -305,7 +361,19 @@ export class WorldRenderer {
                 const stamp = player.pendingTrailStamps.shift()!;
                 const targetTrails = this.trailsForLayer(stamp.layer ?? 0);
                 player.car.trail.drawStamp(targetTrails, stamp);
+                if (debugOnForTrails && isLocalPlayer) {
+                    const L = stamp.layer ?? 0;
+                    debugTrailCounts[L] = (debugTrailCounts[L] ?? 0) + 1;
+                }
             }
+        }
+        if (debugOnForTrails && Object.keys(debugTrailCounts).length > 0) {
+            liveDebug.emit({
+                t: performance.now(),
+                kind: 'trailSummary',
+                playerLayer: localPlayerLayer,
+                counts: debugTrailCounts,
+            });
         }
 
         // E13.4 — composite renders surface and trails interleaved per

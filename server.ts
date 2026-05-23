@@ -180,9 +180,35 @@ app.get('/tracks', (_req: any, res: any) => {
 
 app.get('/healthz', (_req: any, res: any) => res.send('ok'));
 
+// --- Live debug log (E14 follow-up) ---
+// Client emits batched events when ?debug=1 is set. We append JSONL to a
+// per-server-restart file so I can tail it while the user plays.
+
+const LIVE_DEBUG_DIR = path.join(__dirname, 'logs', 'live-debug');
+fs.mkdirSync(LIVE_DEBUG_DIR, { recursive: true });
+const LIVE_DEBUG_FILE = path.join(LIVE_DEBUG_DIR, `session-${Date.now()}.jsonl`);
+const liveDebugStream = fs.createWriteStream(LIVE_DEBUG_FILE, { flags: 'a' });
+liveDebugStream.write(JSON.stringify({ t: Date.now(), kind: 'server-start', file: LIVE_DEBUG_FILE }) + '\n');
+
+app.post('/debug-log', (req: any, res: any) => {
+    const events = Array.isArray(req.body?.events) ? req.body.events : null;
+    if (!events) {
+        return res.status(400).json({ error: 'expected { events: [...] }' });
+    }
+    const tServer = Date.now();
+    const lines = events.map((e: any) => JSON.stringify({ ...e, tServer })).join('\n') + '\n';
+    liveDebugStream.write(lines);
+    res.json({ ok: true, accepted: events.length });
+});
+
+app.get('/debug-log/file', (_req: any, res: any) => {
+    res.json({ file: LIVE_DEBUG_FILE });
+});
+
 const PORT = Number(process.env.PORT) || 3000;
 server.listen(PORT, () => {
     console.log(`Listening on port ${PORT}`);
+    console.log(`Live debug log: ${LIVE_DEBUG_FILE}`);
 });
 
 export {};

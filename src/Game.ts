@@ -46,6 +46,7 @@ import EventBus from "./runtime/events/EventBus";
 import { GameEventBus, GameEvents } from "./runtime/events/GameEvents";
 import GameState from "./runtime/state/GameState";
 import { DEFAULT_CANVAS_VISIBLE_FACTOR, DEFAULT_MAP_SIZE, DEFAULT_MINIMAP_SIZE, DEFAULT_PLAYER_NAME, SCHEDULER_INTERVALS } from "./config/RuntimeConfig";
+import { liveDebug } from "./debug/LiveDebugStream";
 
 export interface GameRuntimeServices {
     eventBus?: GameEventBus;
@@ -442,10 +443,23 @@ class Game {
 
         // E07.3: evaluate layer-transition zones BEFORE collision so the right
         // layer's boundaries are used this tick.
+        const layerBeforeApply = localPlayer.car.layer;
         const fired = this.layerTransitions.apply(localPlayer.car);
         if (fired?.kind === 'ramp' && (fired.launchZVelocity ?? 0) > 0) {
             // E07.4: ramp launches the car upward
             localPlayer.car.vz = fired.launchZVelocity!;
+        }
+        if (liveDebug.enabled() && localPlayer.car.layer !== layerBeforeApply) {
+            liveDebug.emit({
+                t: performance.now(),
+                kind: 'layerChange',
+                from: layerBeforeApply,
+                to: localPlayer.car.layer,
+                pos: { x: +localPlayer.car.position.x.toFixed(1), y: +localPlayer.car.position.y.toFixed(1) },
+                vel: { x: +localPlayer.car.velocity.x.toFixed(2), y: +localPlayer.car.velocity.y.toFixed(2) },
+                transitionId: fired?.id ?? null,
+                transitionKind: fired?.kind ?? null,
+            });
         }
         // E14.2 — Layer transitions are owned exclusively by P012
         // transition polygons (LayerTransitions.apply, above). No runtime

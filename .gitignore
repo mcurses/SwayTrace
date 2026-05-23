@@ -5,3 +5,4 @@ dist
 .aider*
 **/.DS_Store
 .venv
+logs/live-debug/
