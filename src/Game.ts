@@ -329,6 +329,7 @@ class Game {
             background: this.background,
             trackCtx: this.trackCtx,
             trailsForLayer: (layer) => this.getTrailsForLayer(layer),
+            trailsForLayerOrNull: (layer) => this.getTrailsForLayerOrNull(layer),
             trailsLayers: () => this.trailsByLayer.keys(),
             particleSystem: this.particleSystem,
             miniMap: this.miniMap,
@@ -849,6 +850,16 @@ class Game {
             this.trailsByLayer.set(layer, c);
         }
         return c;
+    }
+
+    /**
+     * Same as getTrailsForLayer but DOES NOT create a TiledCanvas if one
+     * doesn't exist for `layer`. Used by the composite pass so iterating
+     * many render layers (e.g. a track with mountains spanning -5..+10)
+     * doesn't lazy-allocate ~280 MB of empty trails tiles per layer.
+     */
+    public getTrailsForLayerOrNull(layer: number): TiledCanvas | null {
+        return this.trailsByLayer.get(layer) ?? null;
     }
 
     /**

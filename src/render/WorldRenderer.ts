@@ -34,10 +34,14 @@ export interface WorldRendererDeps {
     trackCtx: CanvasRenderingContext2D;
     /**
      * E13.2 — lazy accessor for the per-layer trails canvases. WorldRenderer
-     * uses it to route drawStamp calls by stamp.layer and to render each
-     * layer's trails between that layer's surface and the next layer up.
+     * uses it to route drawStamp calls by stamp.layer (creates a canvas
+     * on first emit). Composite pass should use `trailsForLayerOrNull`
+     * to avoid allocating per-layer canvases for layers that never get
+     * a stamp (e.g. mountain-only layers).
      */
     trailsForLayer: (layer: number) => TiledCanvas;
+    /** Composite-pass accessor — returns null if no trails canvas exists yet. */
+    trailsForLayerOrNull: (layer: number) => TiledCanvas | null;
     /** All trails canvases currently in existence (for the per-frame render iteration). */
     trailsLayers: () => Iterable<number>;
     particleSystem: ParticleSystem;
@@ -93,6 +97,7 @@ export class WorldRenderer {
     private lastParallaxFactor: Map<number, number> = new Map();
     // E13.2 — per-layer trails accessors (provided by Game).
     private trailsForLayer: (layer: number) => TiledCanvas;
+    private trailsForLayerOrNull: (layer: number) => TiledCanvas | null;
     private trailsLayers: () => Iterable<number>;
     private particleSystem: ParticleSystem;
     private miniMap: MiniMap;
@@ -108,6 +113,7 @@ export class WorldRenderer {
         this.background = deps.background;
         this.trackCtx = deps.trackCtx;
         this.trailsForLayer = deps.trailsForLayer;
+        this.trailsForLayerOrNull = deps.trailsForLayerOrNull;
         this.trailsLayers = deps.trailsLayers;
         this.particleSystem = deps.particleSystem;
         this.miniMap = deps.miniMap;
@@ -328,7 +334,10 @@ export class WorldRenderer {
             // case, its translucent surface only partially covers the
             // lower layer's trails — desired 2.5D semantics. Trails use
             // the same parallax transform as the surface.
-            const trails = this.trailsForLayer(L);
+            // Use the non-creating accessor — composite must NOT lazy-
+            // create a TiledCanvas for every layer it iterates, or terrain-
+            // only layers each allocate ~280 MB of empty trail tiles.
+            const trails = this.trailsForLayerOrNull(L);
             if (trails) {
                 // drawTo's viewX/viewY are world coords — compute the
                 // visible rect in WORLD units for this layer's factor.
@@ -423,6 +432,13 @@ export class WorldRenderer {
 
         this.updatePopups(frameStepMs);
 
+        // E15 follow-up — per-block frame timings when liveDebug is on.
+        // Captured at every frame and emitted to liveDebug at ~4 Hz so we
+        // can see which block dominates without spamming the log.
+        const perfOn = liveDebug.enabled();
+        const tStart = perfOn ? performance.now() : 0;
+        const mark = perfOn ? () => performance.now() : () => 0;
+
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.fillStyle = 'rgb(0, 0, 0)';
         ctx.fillRect(0, 0, this.canvasSizeRef.width, this.canvasSizeRef.height);
@@ -430,6 +446,7 @@ export class WorldRenderer {
         ctx.setTransform(worldScale, 0, 0, worldScale, 0, 0);
         ctx.translate(Math.floor(this.camera.position.x), Math.floor(this.camera.position.y));
 
+        const tBgStart = mark();
         // E07.7: deep parallax behind everything when on the configured layer.
         this.deepBackgroundRenderer.draw(
             ctx, this.camera,
@@ -443,6 +460,7 @@ export class WorldRenderer {
                 height: this.canvasSizeRef.height / worldScale
             });
         }
+        const tBgEnd = mark();
 
         // Drain pending trail stamps onto the per-layer trails canvases.
         // E13.2 — each stamp goes to trailsForLayer(stamp.layer) so trails
@@ -485,10 +503,12 @@ export class WorldRenderer {
             });
         }
 
+        const tTrailDrainEnd = mark();
         // E13.4 — composite renders surface and trails interleaved per
         // layer, so trails get covered by higher layers but revealed
         // alongside the surface when those layers fade.
         this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions);
+        const tCompositeEnd = mark();
 
         if (decorations.length > 0) {
             this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);
@@ -498,6 +518,7 @@ export class WorldRenderer {
         if (this.performanceMode === 'normal' && this.particleSystem) {
             this.particleSystem.draw(ctx);
         }
+        const tDecorParticlesEnd = mark();
 
         // E15 follow-up — each car renders with the parallax factor of its
         // own layer, so a car on a higher layer (bridge) appears bigger
@@ -526,10 +547,12 @@ export class WorldRenderer {
             player.car.render(ctx);
             ctx.restore();
         }
+        const tCarsEnd = mark();
 
         if (decorations.length > 0) {
             this.decorationRenderer.drawAbove(ctx, this.camera, decorations, localPlayerLayer);
         }
+        const tDecorAboveEnd = mark();
 
         this.drawPopups(ctx, players);
 
@@ -557,5 +580,56 @@ export class WorldRenderer {
             multiplier: p.score.multiplier || 1,
         })).sort((a, b) => b.best - a.best);
         this.ui.updateScores(scores);
+
+        if (perfOn) {
+            const tEnd = performance.now();
+            // Accumulate per-frame totals; flush a summary every ~250ms
+            // so the log stays readable. Always-running cost is just
+            // performance.now() reads + array push (trivial).
+            this.perfFrames.push({
+                bg: tBgEnd - tBgStart,
+                trailDrain: tTrailDrainEnd - tBgEnd,
+                composite: tCompositeEnd - tTrailDrainEnd,
+                decorParticles: tDecorParticlesEnd - tCompositeEnd,
+                cars: tCarsEnd - tDecorParticlesEnd,
+                decorAbove: tDecorAboveEnd - tCarsEnd,
+                total: tEnd - tStart,
+            });
+            if (tEnd - this.perfLastFlushMs >= 250) {
+                this.flushPerfSummary(tEnd);
+            }
+        }
+    }
+
+    // E15 follow-up — per-frame timings, flushed to liveDebug as 4 Hz
+    // averages so I can see what dominates without spamming the log.
+    private perfFrames: Array<{ bg: number; trailDrain: number; composite: number; decorParticles: number; cars: number; decorAbove: number; total: number }> = [];
+    private perfLastFlushMs = 0;
+    private flushPerfSummary(nowMs: number): void {
+        if (this.perfFrames.length === 0) { this.perfLastFlushMs = nowMs; return; }
+        const sums = { bg: 0, trailDrain: 0, composite: 0, decorParticles: 0, cars: 0, decorAbove: 0, total: 0 };
+        const maxes = { ...sums };
+        for (const f of this.perfFrames) {
+            for (const k of Object.keys(sums) as (keyof typeof sums)[]) {
+                sums[k] += f[k];
+                if (f[k] > maxes[k]) maxes[k] = f[k];
+            }
+        }
+        const n = this.perfFrames.length;
+        const avg: Record<string, number> = {};
+        const max: Record<string, number> = {};
+        for (const k of Object.keys(sums) as (keyof typeof sums)[]) {
+            avg[k] = +(sums[k] / n).toFixed(2);
+            max[k] = +maxes[k].toFixed(2);
+        }
+        liveDebug.emit({
+            t: nowMs,
+            kind: 'perfFrame',
+            frames: n,
+            avgMs: avg,
+            maxMs: max,
+        });
+        this.perfFrames.length = 0;
+        this.perfLastFlushMs = nowMs;
     }
 }
