@@ -97,20 +97,27 @@ The user said "nuke the portal concept for now — everything is a
 ramp." This story handles the cleanup so 18.1 + 18.2 don't need to
 branch on kind.
 
-- [ ] Runtime: `LayerTransitionController` treats every transition
+- [x] Runtime: `LayerTransitionController` treats every transition
   as a ramp. The integer `car.layer` swap still happens at polygon
-  entry (so collision/state stay correct), and the smooth
-  `renderLayer` lerp from 18.1 runs for *every* seam, not just
-  ones with `kind === 'ramp'`.
-- [ ] React `NodePanel` removes the "Kind: portal/ramp"
-  `SegmentedControl` and just shows the ramp length slider +
-  launch ZVel.
-- [ ] `SeamOverride.kind` stays in the type as a deprecated /
-  ignored field for one release (so old bundles don't lose data).
-  Flagged for removal in a follow-up cleanup patch.
-- [ ] `TrackBundle` save preserves `rampLengthFraction` per seam.
-- [ ] Bundle load: missing field → default `0.5`. Existing bundles
-  with `kind: 'portal'` load fine — the field is just unused.
+  entry (so collision/state stay correct); the 18.1 `renderLayer`
+  lerp runs for *every* seam regardless of `kind`. Verified by a
+  new test that asserts a `kind: 'portal'` transition produces the
+  same smooth-lerp + integer-swap behaviour as a ramp.
+- [x] React `NodePanel`'s seam panel drops the kind dropdown and
+  shows only the ramp length slider + launch ZVel.
+- [x] `SeamOverride.kind` flagged `@deprecated` in the type. Field
+  stays for one release so existing bundles round-trip; will be
+  removed in a follow-up cleanup patch.
+- [x] `onSeamKindChange` callback removed from `EditorUICallbacks`
+  and its wiring in EditorManager.
+- [x] `LayerChunker` defaults new auto-transitions to
+  `kind: 'ramp'` (was `'portal'`) so new data uses the semantic
+  value going forward.
+- [x] `TrackBundle` save preserves `rampLengthFraction` per seam
+  via the existing `seamOverrides` round-trip.
+- [x] Bundle load: missing `rampLengthFraction` → default `0.5`.
+  Existing bundles with `kind: 'portal'` load fine — the field is
+  just unused.
 
 ## Deferred (post-MVP follow-up epic)
 

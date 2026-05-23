@@ -225,12 +225,6 @@ export class EditorManager {
                     this.commitHistory('relayer');
                 }
             },
-            onSeamKindChange: (kind) => {
-                if (this.selectedNodeId && this.editorState) {
-                    this.editorState.setSeamOverride(this.selectedNodeId, { kind });
-                    this.commitHistory('seam-kind');
-                }
-            },
             onSeamLaunchVelocityChange: (value) => {
                 if (this.selectedNodeId && this.editorState) {
                     this.editorState.setSeamOverride(this.selectedNodeId, { launchZVelocity: value });

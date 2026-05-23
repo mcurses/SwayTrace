@@ -70,7 +70,9 @@ export interface EditorUICallbacks {
     onAutoShrinkToggle: (enabled: boolean) => void;
     onNodeWidthChange: (value: number) => void;
     onNodeLayerChange: (value: number) => void;
-    onSeamKindChange: (kind: 'ramp' | 'portal') => void;
+    // E18.3 — portal/ramp kind retired; the toggle is gone from the UI
+    // and EditorManager no longer wires this callback. Field kept on
+    // SeamOverride for one release so existing bundles round-trip.
     onSeamLaunchVelocityChange: (value: number) => void;
     // E18.2 — slider in the React NodePanel drives this; EditorManager
     // writes it onto the seam override and commits one history entry

@@ -386,7 +386,10 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
             polygon,
             fromLayer: prevLayer,
             toLayer: curLayer,
-            kind: override?.kind ?? 'portal',
+            // E18.3 — every transition is a ramp now. `kind` is kept on
+            // the type for one release so existing bundle data round-
+            // trips; the runtime ignores it.
+            kind: override?.kind ?? 'ramp',
             launchZVelocity: override?.launchZVelocity ?? 0,
         });
     }

@@ -129,4 +129,20 @@ describe('LayerTransitionController — E18.1 smooth renderLayer', () => {
         expect(r2).toBeLessThan(0.6);
         expect(r3).toBeLessThan(0.2);
     });
+
+    // E18.3 — portals retired: a transition with kind='portal' behaves
+    // identically to a ramp. Smooth scale lerps the same, integer swap
+    // fires the same. This guards old bundles where seams were authored
+    // as portals — they keep working as ramps after the migration.
+    it('treats kind=portal transitions as ramps (smooth lerp + integer swap)', () => {
+        const portal = { ...ramp, id: 'p1', kind: 'portal' as const };
+        const c = new LayerTransitionController();
+        c.setTransitions([portal]);
+        const car = { position: { x: 5, y: 0 }, layer: 0, renderLayer: 0 };
+        const fired = c.apply(car);
+        expect(fired).toBe(portal);
+        expect(car.layer).toBe(1);
+        expect(car.renderLayer).toBeGreaterThan(0.4);
+        expect(car.renderLayer).toBeLessThan(0.6);
+    });
 });
