@@ -182,22 +182,26 @@ export class WorldRenderer {
         const MIN_ALPHA = 0.35;
         const FADE_DEPTH = 60;           // polygon depth (world units) for the inner depth gradient
         const RAMP_SUPPRESS_RADIUS = 500; // distance from a transition polygon at which fade is fully active
-        // E15 follow-up — per-layer parallax with ABSOLUTE factors.
-        //   factor(L) = 1 + DEPTH_STEP * L
-        // Each layer has a fixed depth in the world; layer 0 is the
-        // reference plane (factor=1, no scale). Layers above (L>0) are
-        // closer to the camera (factor>1, larger render — foreground
-        // bridges feel near). Layers below incl. negative (L<0) are
-        // farther (factor<1, smaller — background scenery).
+        // E15 — perspective parallax. Drone-camera model: camera fixed at
+        // height H above the track plane (layer 0). An object at layer L
+        // is at distance H - L from the camera; perspective makes its
+        // apparent scale = H / (H - L).
         //
-        // Intentionally INDEPENDENT of the player's layer so that
-        // transitioning bridges doesn't visually zoom the whole world.
-        // The drone-cam mental model: camera at fixed altitude, road
-        // sections at fixed elevations. The CAR grows when it drives up
-        // because it's now on a higher layer; the road it came from is
-        // unchanged.
-        const DEPTH_STEP = 0.06;
-        const factorForLayer = (L: number) => 1 + DEPTH_STEP * L;
+        //   L=0  (track)        → factor 1.0
+        //   L>0  (closer)       → factor > 1 (bridges, mountain peaks reach UP toward camera)
+        //   L<0  (farther)      → factor < 1 (background scenery sinks AWAY)
+        //   L→H  (at the lens)  → factor → ∞ (clamped below to MAX_FACTOR)
+        //
+        // Independent of player's layer: transitioning bridges doesn't
+        // zoom the whole world. Asymptote on the negative side means
+        // skybox feel arrives gradually (around layer -50 to -100).
+        const CAMERA_HEIGHT = 20;
+        const MAX_FACTOR = 10;
+        const factorForLayer = (L: number) => {
+            const distance = CAMERA_HEIGHT - L;
+            const minDistance = CAMERA_HEIGHT / MAX_FACTOR;
+            return distance < minDistance ? MAX_FACTOR : CAMERA_HEIGHT / distance;
+        };
 
         if (!this.layerCanvases || this.layerCanvases.size === 0) {
             ctx.drawImage(this.trackCtx.canvas, 0, 0);
@@ -487,11 +491,15 @@ export class WorldRenderer {
         const cam = this.camera.position;
         const carPivotX = cs.width / (2 * worldScale) - cam.x;
         const carPivotY = cs.height / (2 * worldScale) - cam.y;
-        const DEPTH_STEP_FOR_CARS = 0.06; // KEEP IN SYNC with compositeTrack
+        // KEEP IN SYNC with compositeTrack's perspective constants.
+        const CAMERA_HEIGHT_CARS = 20;
+        const MAX_FACTOR_CARS = 10;
         for (let id in players) {
             const player = players[id];
             const carLayer = player.car?.layer ?? 0;
-            const f = 1 + DEPTH_STEP_FOR_CARS * carLayer;
+            const carDistance = CAMERA_HEIGHT_CARS - carLayer;
+            const minDistance = CAMERA_HEIGHT_CARS / MAX_FACTOR_CARS;
+            const f = carDistance < minDistance ? MAX_FACTOR_CARS : CAMERA_HEIGHT_CARS / carDistance;
             const k = worldScale * f;
             ctx.save();
             ctx.setTransform(

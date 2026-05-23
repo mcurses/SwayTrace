@@ -282,17 +282,19 @@ export class EditorUI {
         mountainHeader.textContent = 'Mountain brush';
         mountainSection.appendChild(mountainHeader);
 
-        // E15 — defaults shifted to NEGATIVE layers per "negative = farther
-        // from camera" semantics. Distant mountains feel like background
-        // scenery; the road on layer 0 stays at reference scale.
-        const mountainSettings: MountainSettings = { baseLayer: -1, peakLayer: -3, baseRadius: 240, spacing: 280 };
+        // E15 — defaults at base=0 / peak=+10. Under perspective parallax
+        // (H=20), peak ring at L=+10 renders at 2× scale (dramatic mountain
+        // top reaching UP toward the drone-camera); base ring at L=0 sits
+        // at the track plane. Mountains protrude UP, background scenery
+        // sinks DOWN (negative layers).
+        const mountainSettings: MountainSettings = { baseLayer: 0, peakLayer: 10, baseRadius: 240, spacing: 280 };
         const fireMountain = () => this.callbacks.onMountainSettingsChange({ ...mountainSettings });
 
-        const mtnBaseLayer = this.createNumberControl('Base layer', -5, 5, mountainSettings.baseLayer, (v) => {
+        const mtnBaseLayer = this.createNumberControl('Base layer', -100, 10, mountainSettings.baseLayer, (v) => {
             mountainSettings.baseLayer = v;
             fireMountain();
         });
-        const mtnPeakLayer = this.createNumberControl('Peak layer', -5, 5, mountainSettings.peakLayer, (v) => {
+        const mtnPeakLayer = this.createNumberControl('Peak layer', -100, 10, mountainSettings.peakLayer, (v) => {
             mountainSettings.peakLayer = v;
             fireMountain();
         });
@@ -350,7 +352,7 @@ export class EditorUI {
         nodeWidthControl.id = 'node-width-control';
         this.setNodeWidthControlEnabled(false);
 
-        const nodeLayerControl = this.createNumberControl('Node Layer', -5, 5, 0, (value) => {
+        const nodeLayerControl = this.createNumberControl('Node Layer', -100, 10, 0, (value) => {
             this.callbacks.onNodeLayerChange(value);
         });
         nodeLayerControl.id = 'node-layer-control';
