@@ -24,15 +24,25 @@ fake a lot of perspective without much compute."
 
 - 18.1 — Smooth car scale across ramp traversal: instead of switching
   the per-layer perspective `factor` in one frame at the layer-change
-  seam, interpolate the car's render scale across the ramp's arc-length.
-- 18.2 — Ramp surface as a 4-corner quad warp: render the ramp chunk
+  seam, interpolate the car's render scale across the ramp's
+  arc-length window (see 18.2).
+- 18.2 — **Editable ramp length** (user-requested 2026-05-24): every
+  ramp seam grows a `rampLengthFraction: number` field on its
+  `SeamOverride`, representing the fraction of the segment-arc that
+  the ramp visually occupies on each side of the seam (default 0.5).
+  Editable inline in the React Node Panel when the selected node has
+  a ramp seam — slider `[0, 1]`. The interpolation in 18.1 reads this
+  value to know "how long is the ramp", so a long ramp = gradual
+  scale climb, short ramp = punchy scale jump.
+- 18.3 — Ramp surface as a 4-corner quad warp: render the ramp chunk
   with `ctx.transform` driven by four user-pickable corner points so
   the apparent perspective tilts up. Editor: drag the four corners in
   the V tool when a ramp seam is selected.
-- 18.3 — Persistence: corner offsets live on the seam override
-  (`SeamOverride.cornerWarp`) so they save/load with the bundle.
-- 18.4 — Defaults: a freshly-created ramp gets a sensible default
-  warp so it looks like a ramp without any editor fiddling.
+- 18.4 — Persistence: `rampLengthFraction` + corner offsets live on
+  the seam override (`SeamOverride.cornerWarp`, …) so they save/load
+  with the bundle.
+- 18.5 — Defaults: a freshly-created ramp gets sensible default
+  values so it looks like a ramp without any editor fiddling.
 
 ## Out of scope
 
