@@ -81,6 +81,7 @@ export class EditorManager {
     private spritePalette: SpritePalette | null = null;
     private pickedSprite: SpriteEntry | null = null;
     private selectedDecorationId: string | null = null;
+    private selectedTerrainFeatureId: string | null = null;
     private spriteImageCache: Map<string, HTMLImageElement> = new Map();
     // 10.3 — brush tool state.
     private brushSettings: BrushSettings = {
@@ -263,6 +264,16 @@ export class EditorManager {
                 e.preventDefault();
                 return;
             }
+            // E15 — selected mountain: Delete removes it.
+            if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible() && this.selectedTerrainFeatureId && this.editorState) {
+                this.editorState.removeTerrainFeature(this.selectedTerrainFeatureId);
+                this.selectedTerrainFeatureId = null;
+                this.editorState.markDirty();
+                this.commitHistory('delete-mountain');
+                showToast('Mountain deleted (Cmd+Z to undo)', 'info', 1500);
+                e.preventDefault();
+                return;
+            }
             // Handle node deletion (single OR multi).
             if ((e.key === 'Delete' || e.key === 'Backspace') && this.isVisible()) {
                 if (this.editorPath && this.editorState && this.editorUI) {
@@ -330,6 +341,8 @@ export class EditorManager {
                     this.activateTool('select');
                     this.selectedNodeId = null;
                     this.selectedHandle = null;
+                    this.selectedDecorationId = null;
+                    this.selectedTerrainFeatureId = null;
                     this.editorUI?.updateNodeSelection(null, this.editorState?.centerPath ?? []);
                     this.refreshSeamOverrideUI();
                     e.preventDefault();
@@ -755,6 +768,21 @@ export class EditorManager {
         this.editorUI.setSeamOverrideUI(true, override?.kind ?? 'portal', override?.launchZVelocity ?? 0);
     }
 
+    private hitTestTerrainFeature(worldX: number, worldY: number): string | null {
+        if (!this.editorState) return null;
+        // Iterate in reverse so the most recently placed mountain wins.
+        for (let i = this.editorState.terrainFeatures.length - 1; i >= 0; i--) {
+            const f = this.editorState.terrainFeatures[i];
+            // Base ring is the largest (and lowest ring layer). Hit-test
+            // against the base radius with the same y-squash used in the
+            // preview ellipse (factor 0.7) so clicks match the visible shape.
+            const dx = worldX - f.x;
+            const dy = (worldY - f.y) / 0.7;
+            if (dx * dx + dy * dy <= f.baseRadius * f.baseRadius) return f.id;
+        }
+        return null;
+    }
+
     private hitTestDecoration(worldX: number, worldY: number, radius: number = 32): string | null {
         if (!this.editorState) return null;
         // Iterate in reverse so the most recently placed decoration wins.
@@ -825,10 +853,13 @@ export class EditorManager {
                 cursor = 'grabbing';
             } else {
                 const hoveredDeco = this.hitTestDecoration(world.x, world.y);
+                const hoveredMtn = hoveredDeco ? null : this.hitTestTerrainFeature(world.x, world.y);
                 if (hoveredDeco) {
                     if (e.altKey) cursor = 'crosshair';      // rotate
                     else if (e.shiftKey) cursor = 'ew-resize'; // scale
                     else cursor = 'grab';
+                } else if (hoveredMtn) {
+                    cursor = 'pointer';
                 } else if (this.editorPath?.hitTestNode(world, 15)) {
                     cursor = 'grab';
                 }
@@ -989,11 +1020,23 @@ export class EditorManager {
             const decoId = this.hitTestDecoration(x, y);
             if (decoId) {
                 this.selectedDecorationId = decoId;
+                this.selectedTerrainFeatureId = null;
                 this.selectedNodeId = null;
                 this.selectedNodeIds = new Set();
                 this.selectedHandle = null;
                 this.isDragging = true;
                 this.groupDragLastWorld = { x, y };
+                return;
+            }
+            // E15 — terrain feature (mountain) hit-test.
+            const mtnId = this.hitTestTerrainFeature(x, y);
+            if (mtnId) {
+                this.selectedTerrainFeatureId = mtnId;
+                this.selectedDecorationId = null;
+                this.selectedNodeId = null;
+                this.selectedNodeIds = new Set();
+                this.selectedHandle = null;
+                this.isDragging = false; // mountains are not drag-to-move yet
                 return;
             }
         }
@@ -1006,8 +1049,9 @@ export class EditorManager {
                 this.marqueeDrag = { fromWorld: { x, y }, toWorld: { x, y }, additive: this.modifierKeys.shift };
                 return;
             }
-            // Clicking a node clears any decoration selection.
+            // Clicking a node clears any decoration / terrain selection.
             this.selectedDecorationId = null;
+            this.selectedTerrainFeatureId = null;
             this.selectedHandle = null;
             if (this.modifierKeys.shift) {
                 this.selectedNodeIds = toggleSelection(this.selectedNodeIds, nodeId);
@@ -1033,6 +1077,8 @@ export class EditorManager {
             this.selectedNodeIds = new Set();
             this.selectedNodeId = null;
             this.selectedHandle = null;
+            this.selectedDecorationId = null;
+            this.selectedTerrainFeatureId = null;
         }
         this.updateEditorUI();
         this.updateNodeWidthControl();
@@ -1233,6 +1279,16 @@ export class EditorManager {
                 ctx.lineWidth = 1.5;
                 ctx.strokeStyle = r.strokeCss;
                 ctx.stroke();
+            }
+            // Selection halo on the base ring.
+            if (f.id === this.selectedTerrainFeatureId) {
+                ctx.beginPath();
+                ctx.ellipse(f.x, f.y, f.baseRadius * 1.05, f.baseRadius * 0.7 * 1.05, 0, 0, Math.PI * 2);
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = 'rgba(120, 200, 255, 0.95)';
+                ctx.setLineDash([8, 4]);
+                ctx.stroke();
+                ctx.setLineDash([]);
             }
         }
     }
