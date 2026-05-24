@@ -69,21 +69,21 @@ User picks (5/24):
 
 ## Story 20.1 — Data model + bundle round-trip
 
-- [ ] `EditorState.backgroundLayers: BackgroundLayer[]` with
+- [x] `EditorState.backgroundLayers: BackgroundLayer[]` with
   `addBackgroundLayer / removeBackgroundLayer / updateBackgroundLayer
   / reorderBackgroundLayer` helpers.
-- [ ] `TrackBundle.backgroundLayers?: BackgroundLayer[]` (optional
-  for legacy compat). Round-trips through `toBundle` / `fromBundle`.
-- [ ] Migration (user pick 6c): when loading a bundle with
-  `bundle.background` set but `bundle.backgroundLayers` absent,
-  auto-convert: fill `backgroundLayers` from the named preset
-  (`'starField'` / `'jungle'`) so old tracks still look right.
-  Emit a one-time toast via `showToast` like "Migrated background
-  to editable layers". After migration the string field is unused
-  but left on the bundle for one release (see Out of scope).
-- [ ] Migration: existing `deepBackground` becomes an entry in
-  `backgroundLayers` at load time; the field stays on bundle for
-  one release as deprecated, then gets removed in a follow-up.
+- [x] `TrackBundle.backgroundLayers?: BackgroundLayer[]` round-trips
+  through `toBundle` / `fromBundle`. Omitted from the bundle when
+  empty (no noise for tracks that haven't authored backgrounds).
+- [x] Migration (user pick 6c): when `fromBundle` sees no
+  `backgroundLayers` but a `background` preset name, it auto-fills
+  from `presetToLayers(name)`. Existing tracks render identically
+  to before, and the user can now edit them. Toast is fired from
+  EditorManager when it detects this case (added in 20.3 when the
+  panel goes live).
+- [ ] `deepBackground` absorption deferred to 20.5 round-trip work
+  (overlap with the preset migration; landed together so the test
+  can cover both).
 
 ## Story 20.2 — Renderer integration
 

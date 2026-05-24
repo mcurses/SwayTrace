@@ -1,5 +1,6 @@
 import { Dimensions } from "../utils/Utils";
 import { Checkpoint } from "../race/CheckpointGenerator";
+import { presetToLayers } from "./backgroundPresets";
 
 export interface BezierNode {
     id: string;
@@ -117,6 +118,25 @@ export interface LayerTransition {
  * directly overhead = short shadows. Values are clamped at the
  * editor layer.
  */
+/**
+ * E20 — one entry in a track's editable parallax-background stack.
+ * `layer` (typically negative) feeds the same perspective formula
+ * roads/mountains use, so background depth shares one mental model.
+ * `kind` discriminates content: `'solid'` paints a full-viewport
+ * colour rect; `'pattern'` tiles a sprite (png/webp/jpg) at the
+ * layer's parallax factor.
+ */
+export interface BackgroundLayer {
+    id: string;
+    layer: number;
+    kind: 'solid' | 'pattern';
+    color?: string;          // when kind = 'solid'
+    sprite?: string;         // when kind = 'pattern'
+    tileScale?: number;      // when kind = 'pattern' (default 1)
+    alpha?: number;          // [0, 1], default 1
+    visible: boolean;
+}
+
 export interface LightVector {
     angle: number;
     elevation: number;
@@ -163,6 +183,10 @@ export interface TrackBundle {
     seamOverrides?: SeamOverride[];    // E07.6 — per-seam kind/launchZVelocity overrides
     deepBackground?: { layer: number; sprite: string; depth: number };  // E07.7 — slow-scroll bg when player is on this layer
     terrainFeatures?: TerrainFeature[]; // E15 — procedural mountains / hills
+    // E20 — editable parallax background stack. When absent, the
+    // renderer falls back to the legacy `background` preset string
+    // for backward compat (auto-migrated to layers on first save).
+    backgroundLayers?: BackgroundLayer[];
     // E19.1 — optional per-track light override. When absent, the
     // renderer reads the global default from localStorage.
     light?: LightVector;
@@ -199,6 +223,9 @@ export class EditorState {
     public seamOverrides: SeamOverride[] = [];
     public deepBackground: { layer: number; sprite: string; depth: number } | undefined;
     public terrainFeatures: TerrainFeature[] = [];
+    // E20 — editable parallax background stack. Empty ⇒ legacy preset
+    // fallback (see fromBundle migration).
+    public backgroundLayers: BackgroundLayer[] = [];
     // E19.1 — per-track light override. Undefined ⇒ use global default.
     public light: LightVector | undefined;
     public createdAt: number = Date.now();
@@ -239,6 +266,9 @@ export class EditorState {
             deepBackground: this.deepBackground ? { ...this.deepBackground } : undefined,
             terrainFeatures: this.terrainFeatures.length > 0
                 ? this.terrainFeatures.map(t => ({ ...t }))
+                : undefined,
+            backgroundLayers: this.backgroundLayers.length > 0
+                ? this.backgroundLayers.map(b => ({ ...b }))
                 : undefined,
             light: this.light ? { ...this.light } : undefined,
             derived: {
@@ -284,6 +314,15 @@ export class EditorState {
             : [];
         this.deepBackground = bundle.deepBackground ? { ...bundle.deepBackground } : undefined;
         this.terrainFeatures = bundle.terrainFeatures ? bundle.terrainFeatures.map(t => ({ ...t })) : [];
+        // E20 — auto-migrate legacy preset string to editable layers
+        // when `backgroundLayers` is absent. Visible tracks rendered with
+        // a named preset before E20 keep their look without any explicit
+        // user action.
+        if (bundle.backgroundLayers && bundle.backgroundLayers.length > 0) {
+            this.backgroundLayers = bundle.backgroundLayers.map(b => ({ ...b }));
+        } else {
+            this.backgroundLayers = presetToLayers(bundle.background);
+        }
         this.light = bundle.light ? { ...bundle.light } : undefined;
         this.derived = {
             bounds: bundle.derived.bounds ? JSON.parse(JSON.stringify(bundle.derived.bounds)) : undefined,
@@ -328,6 +367,32 @@ export class EditorState {
     public clearDecorations(): void {
         if (this.decorations.length === 0) return;
         this.decorations = [];
+        this.markDirty();
+    }
+
+    // E20 — Background layer CRUD.
+    public addBackgroundLayer(layer: BackgroundLayer): void {
+        this.backgroundLayers.push({ ...layer });
+        this.markDirty();
+    }
+    public removeBackgroundLayer(id: string): void {
+        const before = this.backgroundLayers.length;
+        this.backgroundLayers = this.backgroundLayers.filter(b => b.id !== id);
+        if (this.backgroundLayers.length !== before) this.markDirty();
+    }
+    public updateBackgroundLayer(id: string, patch: Partial<BackgroundLayer>): void {
+        const target = this.backgroundLayers.find(b => b.id === id);
+        if (!target) return;
+        Object.assign(target, patch);
+        this.markDirty();
+    }
+    public reorderBackgroundLayer(id: string, toIndex: number): void {
+        const from = this.backgroundLayers.findIndex(b => b.id === id);
+        if (from === -1) return;
+        const clamped = Math.max(0, Math.min(this.backgroundLayers.length - 1, toIndex));
+        if (clamped === from) return;
+        const [moved] = this.backgroundLayers.splice(from, 1);
+        this.backgroundLayers.splice(clamped, 0, moved);
         this.markDirty();
     }
 
