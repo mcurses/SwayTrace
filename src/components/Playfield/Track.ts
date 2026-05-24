@@ -35,6 +35,12 @@ const GRAIN_RGB = '110,110,110';
  * so we push v1,v2 outward toward the toLayer side. Otherwise we push
  * v0,v3 toward the fromLayer side.
  */
+// Half of the chunk wall stroke (lineWidth in drawLayer, 20 world units)
+// plus a couple units of slack. The carve has to extend at least this
+// far past the chunk's outer/inner polyline (which is at ±halfWidth) or
+// the outer half of the stroke survives as a clean leftover line.
+const WALL_HALF_STROKE = 12;
+
 function buildCarvePolygon(poly: number[][], extension: number, isFromCanvas: boolean): number[][] {
     // Tangent direction = midpoint(v1,v2) − midpoint(v0,v3), unit-length.
     const aX = (poly[0][0] + poly[3][0]) * 0.5;
@@ -44,26 +50,34 @@ function buildCarvePolygon(poly: number[][], extension: number, isFromCanvas: bo
     let tx = bX - aX;
     let ty = bY - aY;
     const tLen = Math.hypot(tx, ty);
-    if (tLen === 0 || extension === 0) return poly;
+    if (tLen === 0) return poly;
     tx /= tLen;
     ty /= tLen;
+    // Normal = perpendicular to tangent. v0/v1 are on +n; v2/v3 on −n.
+    const nx = -ty;
+    const ny = tx;
     const dx = (isFromCanvas ? +1 : -1) * tx * extension;
     const dy = (isFromCanvas ? +1 : -1) * ty * extension;
+    const nxPad = nx * WALL_HALF_STROKE;
+    const nyPad = ny * WALL_HALF_STROKE;
     // Push v1,v2 toward toLayer when carving fromLayer's canvas; push
-    // v0,v3 toward fromLayer when carving toLayer's canvas.
+    // v0,v3 toward fromLayer when carving toLayer's canvas. Also push
+    // the +n pair outward in +n and the −n pair outward in −n so the
+    // chunk's wall stroke (which straddles the polyline by ±lineWidth/2)
+    // is removed cleanly.
     if (isFromCanvas) {
         return [
-            poly[0],
-            [poly[1][0] + dx, poly[1][1] + dy],
-            [poly[2][0] + dx, poly[2][1] + dy],
-            poly[3],
+            [poly[0][0] + nxPad,      poly[0][1] + nyPad],
+            [poly[1][0] + dx + nxPad, poly[1][1] + dy + nyPad],
+            [poly[2][0] + dx - nxPad, poly[2][1] + dy - nyPad],
+            [poly[3][0] - nxPad,      poly[3][1] - nyPad],
         ];
     }
     return [
-        [poly[0][0] + dx, poly[0][1] + dy],
-        poly[1],
-        poly[2],
-        [poly[3][0] + dx, poly[3][1] + dy],
+        [poly[0][0] + dx + nxPad, poly[0][1] + dy + nyPad],
+        [poly[1][0] + nxPad,      poly[1][1] + nyPad],
+        [poly[2][0] - nxPad,      poly[2][1] - nyPad],
+        [poly[3][0] + dx - nxPad, poly[3][1] + dy - nyPad],
     ];
 }
 
