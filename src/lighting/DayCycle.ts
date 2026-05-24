@@ -10,7 +10,7 @@
  * One day = 120 seconds of wall time (DAY_DURATION_MS).
  */
 
-export const DAY_DURATION_MS = 120_000;
+export const DAY_DURATION_MS = 300_000;
 
 export type Light = { angle: number; elevation: number };
 export type AtmosphereTint = { r: number; g: number; b: number; a: number };
