@@ -317,7 +317,15 @@ export class WorldRenderer {
         const sctx = this.shadowCanvas.getContext('2d');
         if (!sctx) return;
 
-        const HEIGHT_PER_LAYER = 4;
+        // E19.3 — world units per layer of vertical height. Originally 4
+        // which made everything a pancake (mountains 25 layers tall but
+        // only 100 world units physical height, while baseRadius was
+        // 800+ → height:width ratio 1:8, "pancake mountain"). Real
+        // mountains are roughly 1:2. With baseRadius typical ~800 and
+        // mountain layer ranges of ~25, HEIGHT_PER_LAYER ≈ 30 gives
+        // height ~ baseRadius / 1.5. Tune higher for "alpine cliff"
+        // feel, lower for "rolling hills".
+        const HEIGHT_PER_LAYER = 10;
         const lightAngle = light.angle * Math.PI / 180;
         const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
         const sx = Math.sin(lightAngle) / lightElevation;
@@ -432,13 +440,17 @@ export class WorldRenderer {
             }
         }
 
-        // Car shadows — receiver-relative (shadow-physics §5c). Each
-        // car at layer > L (or layer == L with z > 0) contributes a
-        // rotated-rectangle silhouette offset by height above this
-        // receiver. CAR_HEIGHT is the car's intrinsic above-ground
-        // height; z is added for jumps. Same path → unions with
-        // mountain + bridge shadows globally.
+        // Car shadows — connect wheels to projected roof.
+        //
+        // A car is a box from h=0 (wheels, on the road) up to
+        // h=heightAboveReceiver (roof, including jump z). The shadow
+        // is the projection of every horizontal slice in between —
+        // visually a stretched parallelogram from wheels to projected
+        // roof. Stamping N+1 rotated rectangles between offset 0 and
+        // the full projection unions into that stretched silhouette
+        // attached to the wheels — no detached floating ellipse.
         const CAR_HEIGHT = 6;
+        const CAR_STAMP_STEPS = 6;
         if (players) {
             for (const id in players) {
                 const car = players[id]?.car;
@@ -447,29 +459,35 @@ export class WorldRenderer {
                 const carZ = Math.max(0, car.z ?? 0);
                 const heightUnits = (carLayer - L) * HEIGHT_PER_LAYER + CAR_HEIGHT + carZ;
                 if (heightUnits <= 0) continue;
-                const offX = sx * heightUnits;
-                const offY = sy * heightUnits;
+                const maxOffX = sx * heightUnits;
+                const maxOffY = sy * heightUnits;
                 const w = car.carType.dimensions.width / 2;
                 const len = car.carType.dimensions.length / 2;
                 const cosA = Math.cos(car.angle);
                 const sinA = Math.sin(car.angle);
-                const cx = car.position.x + offX;
-                const cy = car.position.y + offY;
-                // Cheap rotated-rect bbox cull.
+                const baseX = car.position.x;
+                const baseY = car.position.y;
                 const r = Math.hypot(w, len);
-                if (cx + r < viewMinX || cx - r > viewMaxX) continue;
-                if (cy + r < viewMinY || cy - r > viewMaxY) continue;
-                // Four corners of the rotated rectangle in world coords.
+                // Cull only if the whole sweep (wheels → roof) is off-screen.
+                const tipX = baseX + maxOffX;
+                const tipY = baseY + maxOffY;
+                if (Math.max(baseX, tipX) + r < viewMinX || Math.min(baseX, tipX) - r > viewMaxX) continue;
+                if (Math.max(baseY, tipY) + r < viewMinY || Math.min(baseY, tipY) - r > viewMaxY) continue;
                 const corners: Array<[number, number]> = [
                     [-w, -len], [w, -len], [w, len], [-w, len],
                 ];
-                sctx.moveTo(cx + corners[0][0] * cosA - corners[0][1] * sinA,
-                            cy + corners[0][0] * sinA + corners[0][1] * cosA);
-                for (let j = 1; j < 4; j++) {
-                    sctx.lineTo(cx + corners[j][0] * cosA - corners[j][1] * sinA,
-                                cy + corners[j][0] * sinA + corners[j][1] * cosA);
+                for (let s = 0; s <= CAR_STAMP_STEPS; s++) {
+                    const t = s / CAR_STAMP_STEPS;
+                    const cx = baseX + maxOffX * t;
+                    const cy = baseY + maxOffY * t;
+                    sctx.moveTo(cx + corners[0][0] * cosA - corners[0][1] * sinA,
+                                cy + corners[0][0] * sinA + corners[0][1] * cosA);
+                    for (let j = 1; j < 4; j++) {
+                        sctx.lineTo(cx + corners[j][0] * cosA - corners[j][1] * sinA,
+                                    cy + corners[j][0] * sinA + corners[j][1] * cosA);
+                    }
+                    sctx.closePath();
                 }
-                sctx.closePath();
                 added = true;
             }
         }
