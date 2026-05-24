@@ -11,22 +11,76 @@ import {
     Button,
     Checkbox,
     Collapse,
-    ColorInput,
     Divider,
     Group,
     NumberInput,
     Paper,
+    Popover,
     Slider,
     Stack,
     Text,
     TextInput,
     Title,
     Tooltip,
+    UnstyledButton,
 } from '@mantine/core';
 import { IconChevronDown, IconChevronUp } from '@tabler/icons-react';
+import Sketch from '@uiw/react-color-sketch';
 import { EditorUICallbacks } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
 import { BackgroundLayersPanel } from './BackgroundLayersPanel';
+
+/**
+ * P036 — Sketch-style color picker (react-color SketchPicker look) shown
+ * in a Mantine popover behind a small swatch button. `value` may be
+ * empty string (no current color, e.g. "mixed" selection); in that
+ * case the swatch reads as a checkerboard and the picker seeds itself
+ * with a sensible fallback. `onChange` fires with the picker's hex
+ * every time the user moves the saturation rectangle / hue slider /
+ * types in a field — same firing model as Mantine ColorInput.
+ */
+function SketchColorPicker(props: {
+    label: string;
+    value: string;
+    placeholder?: string;
+    onChange: (hex: string) => void;
+}): React.ReactElement {
+    const seed = props.value || '#888888';
+    const isMixed = !props.value;
+    return (
+        <Stack gap={2}>
+            <Text size="xs" c="dimmed">{props.label}</Text>
+            <Popover position="left-start" withArrow shadow="md" trapFocus>
+                <Popover.Target>
+                    <UnstyledButton
+                        title={isMixed ? (props.placeholder ?? 'mixed') : props.value}
+                        style={{
+                            width: '100%',
+                            height: 26,
+                            borderRadius: 4,
+                            border: '1px solid #444',
+                            background: isMixed
+                                ? 'repeating-conic-gradient(#666 0% 25%, #aaa 0% 50%) 50% / 12px 12px'
+                                : props.value,
+                            cursor: 'pointer',
+                        }}
+                    >
+                        {isMixed
+                            ? <Text size="xs" c="white" style={{ textShadow: '0 0 3px #000' }}>{props.placeholder ?? 'mixed'}</Text>
+                            : null}
+                    </UnstyledButton>
+                </Popover.Target>
+                <Popover.Dropdown p={0}>
+                    <Sketch
+                        color={seed}
+                        disableAlpha
+                        onChange={(c) => props.onChange(c.hex)}
+                    />
+                </Popover.Dropdown>
+            </Popover>
+        </Stack>
+    );
+}
 
 interface InspectorProps {
     state: EditorChromeState;
@@ -145,10 +199,10 @@ function MountainBrushPanel({ settings, setSettings, callbacks }: MountainBrushP
                 onChange={(v) => update('baseRadius', v)} />
             <LabeledSlider label="Spacing" value={settings.spacing} min={60} max={800} step={10}
                 onChange={(v) => update('spacing', v)} />
-            <ColorInput label="Base color" value={settings.baseColor} format="hex"
-                onChange={(v) => update('baseColor', v)} size="xs" />
-            <ColorInput label="Peak color" value={settings.peakColor} format="hex"
-                onChange={(v) => update('peakColor', v)} size="xs" />
+            <SketchColorPicker label="Base color" value={settings.baseColor}
+                onChange={(v) => update('baseColor', v)} />
+            <SketchColorPicker label="Peak color" value={settings.peakColor}
+                onChange={(v) => update('peakColor', v)} />
         </Stack>
     );
 }
@@ -188,21 +242,17 @@ function MountainStatsPanel({ state, callbacks }: InspectorProps): React.ReactEl
             {numField('Layer gap', 'layerGap', 1, 20, 1)}
             {numField('Base radius', 'baseRadius', 20, 2000, 10)}
             {numField('Seed', 'seed', 0, 2147483647, 1)}
-            <ColorInput
+            <SketchColorPicker
                 label="Base color"
                 value={stats.baseColor ?? ''}
-                placeholder={stats.baseColor === null ? 'mixed' : ''}
-                format="hex"
+                placeholder="mixed"
                 onChange={(v) => callbacks.onSelectedMountainsColorEdit('baseColor', v)}
-                size="xs"
             />
-            <ColorInput
+            <SketchColorPicker
                 label="Peak color"
                 value={stats.peakColor ?? ''}
-                placeholder={stats.peakColor === null ? 'mixed' : ''}
-                format="hex"
+                placeholder="mixed"
                 onChange={(v) => callbacks.onSelectedMountainsColorEdit('peakColor', v)}
-                size="xs"
             />
         </Stack>
     );
