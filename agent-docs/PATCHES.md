@@ -25,3 +25,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P023 | TEMP: bypass static shadow path cache + DUMP_SHADOWS diagnostic | WIP | 97b37c6 + e57cb54 |
 | P024 | shadow diagnostics moved from console.log to debug HUD (per-layer L/skip/casters/alpha block) | Done | c0801a3 |
 | P025 | shadow stats also emitted to live-debug session log (kind: shadowStats, 4Hz) so I can read them server-side | Done | 3a8b7c1 |
+| P026 | shadowStats: pixel-readback alpha from shadow canvas (center + per-car) to distinguish empty path vs lost composite | WIP | — |
