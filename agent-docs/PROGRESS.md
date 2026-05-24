@@ -24,3 +24,4 @@ Last synced: 2026-05-24
 | 17 | road-grain | 1/1 | Complete (2026-05-24 — perpendicular dashed ticks with center gradient) |
 | 18 | ramps-first-class | 3/3 | Complete (2026-05-24 — smooth car renderLayer lerp + editable rampLengthFraction + portal-kind retired) |
 | 19 | simple-shadows | 5/5 | Complete (2026-05-24 — global light + per-track override, car / mountain / decoration shadows, visible-rect culling) |
+| 20 | parallax-bg-editor | 5/5 | Complete (2026-05-24 — BackgroundLayer model, renderer integration, editor panel, load-preset, legacy migration + deepBg absorption) |
