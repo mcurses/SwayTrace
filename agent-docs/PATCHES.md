@@ -22,4 +22,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P020 | day-cycle: lower noon elevation so shadows stay visible at midday (0.15..0.9 → 0.12..0.62) | Done | 9e289e2 |
 | P021 | ramp self-shadow: skip a ramp's own from/to-layer chunks when casting onto its warp | Done | 94b89d3 |
 | P022 | DayCycleHUD: live light readout (angle/elev/shadow) + window.__SWAYTRACE_LIGHT__ for diagnosing missing-shadow bug | Done | 42de316 |
-| P023 | TEMP: bypass static shadow path cache to isolate the missing-shadows bug | WIP | — |
+| P023 | TEMP: bypass static shadow path cache + DUMP_SHADOWS diagnostic | WIP | 97b37c6 + e57cb54 |
