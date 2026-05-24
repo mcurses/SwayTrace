@@ -18,6 +18,20 @@ import { expandMountainRings } from "../editor/mountainTerrain";
 // Render remote trails slightly behind the interpolated car position so we never draw future stamps.
 const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
 
+/**
+ * E19.3 — world units per layer of vertical height. Drives the shadow
+ * projection offset: a caster at layer N above the receiver projects
+ * its silhouette by (N − recvLayer) × HEIGHT_PER_LAYER × light_dir.
+ *
+ * Bigger value = taller mountains in world-space = longer shadows for
+ * the same light elevation. Originally 4 (pancake mountains); user-
+ * tuned to 10. Tweak this single constant — read by both
+ * drawShadowsForReceiver (per-layer canvas shadows) and
+ * drawShadowsForOneRamp (warp-surface shadows), so the per-frame
+ * shadow physics stays consistent across the two paths.
+ */
+const HEIGHT_PER_LAYER = 20;
+
 interface TimeDeltaPopup {
     playerId: string;
     offsetY: number;
@@ -330,15 +344,9 @@ export class WorldRenderer {
         const sctx = this.shadowCanvas.getContext('2d');
         if (!sctx) return;
 
-        // E19.3 — world units per layer of vertical height. Originally 4
-        // which made everything a pancake (mountains 25 layers tall but
-        // only 100 world units physical height, while baseRadius was
-        // 800+ → height:width ratio 1:8, "pancake mountain"). Real
-        // mountains are roughly 1:2. With baseRadius typical ~800 and
-        // mountain layer ranges of ~25, HEIGHT_PER_LAYER ≈ 30 gives
-        // height ~ baseRadius / 1.5. Tune higher for "alpine cliff"
-        // feel, lower for "rolling hills".
-        const HEIGHT_PER_LAYER = 10;
+        // HEIGHT_PER_LAYER is module-level (top of file). Tweak it
+        // there to change mountain / bridge / car shadow length across
+        // every shadow path.
         const lightAngle = light.angle * Math.PI / 180;
         const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
         const sx = Math.sin(lightAngle) / lightElevation;
@@ -784,8 +792,9 @@ export class WorldRenderer {
         const s0 = project(0); const s1 = project(1);
         const s2 = project(2); const s3 = project(3);
 
-        // KEEP IN SYNC with drawShadowsForReceiver.
-        const HEIGHT_PER_LAYER = 10;
+        // HEIGHT_PER_LAYER comes from the module-level constant; both
+        // shadow paths read the same value so the physics stays
+        // consistent.
         const lightAngle = light.angle * Math.PI / 180;
         const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
         const lightDirX = Math.sin(lightAngle) / lightElevation;

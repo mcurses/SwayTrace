@@ -28,17 +28,19 @@ export function lightForTime(t: number): Light {
     // sin/-cos shadow convention; offset so sunrise (t=0.25) puts the
     // sun in the east (shadow pointing west = angle 270°).
     const angle = (tt * 360 + 90) % 360;
-    // sun height in [-1, 1] (negative = below horizon)
+    // Sun height in [-1, 1] (negative = below horizon).
     const sunHeight = Math.sin(tt * Math.PI * 2 - Math.PI / 2);
-    let elevation: number;
-    if (sunHeight > 0) {
-        // Day: lerp 0.15 (horizon) → 0.9 (overhead)
-        elevation = 0.15 + sunHeight * 0.75;
-    } else {
-        // Night: moonlight — flat 0.35 so shadows are visible but
-        // dimmer (atmosphere overlay handles the colour shift)
-        elevation = 0.35;
-    }
+    // Smooth blend between day-curve elevation and moonlight elevation
+    // across the horizon, so shadow length doesn't snap at sunrise /
+    // sunset. dayWeight is 0 when sun is well below horizon, 1 when
+    // well above, with a smoothstep across the twilight band.
+    const TWILIGHT_HALF_WIDTH = 0.3; // in sunHeight units
+    const u = (sunHeight + TWILIGHT_HALF_WIDTH) / (2 * TWILIGHT_HALF_WIDTH);
+    const uClamped = Math.max(0, Math.min(1, u));
+    const dayWeight = uClamped * uClamped * (3 - 2 * uClamped); // smoothstep
+    const dayElev = 0.15 + Math.max(0, sunHeight) * 0.75; // 0.15..0.9
+    const moonElev = 0.35;
+    const elevation = moonElev + (dayElev - moonElev) * dayWeight;
     return { angle, elevation };
 }
 
