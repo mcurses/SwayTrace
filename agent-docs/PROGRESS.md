@@ -23,3 +23,4 @@ Last synced: 2026-05-24
 | 16 | editor-ui-react | 5/5 | Complete (2026-05-24 — full chrome migration to React/Mantine; ~975 LOC of imperative DOM deleted) |
 | 17 | road-grain | 1/1 | Complete (2026-05-24 — perpendicular dashed ticks with center gradient) |
 | 18 | ramps-first-class | 3/3 | Complete (2026-05-24 — smooth car renderLayer lerp + editable rampLengthFraction + portal-kind retired) |
+| 19 | simple-shadows | 5/5 | Complete (2026-05-24 — global light + per-track override, car / mountain / decoration shadows, visible-rect culling) |
