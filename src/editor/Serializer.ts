@@ -4,14 +4,30 @@ export class Serializer {
     private static readonly STORAGE_KEY = 'customTracks';
 
     public static saveToLocalStorage(bundle: TrackBundle): void {
+        const existing = this.loadAllFromLocalStorage();
+        const updated = existing.filter(b => b.id !== bundle.id);
+        updated.push(bundle);
+        const payload = JSON.stringify(updated);
         try {
-            const existing = this.loadAllFromLocalStorage();
-            const updated = existing.filter(b => b.id !== bundle.id);
-            updated.push(bundle);
-            
-            localStorage.setItem(this.STORAGE_KEY, JSON.stringify(updated));
+            localStorage.setItem(this.STORAGE_KEY, payload);
         } catch (error) {
-            console.error('Failed to save track to localStorage:', error);
+            // QuotaExceededError (private mode, full storage) is the
+            // common failure here. Notify the user instead of swallowing
+            // silently — otherwise the save UI flashes "saved" but the
+            // bundle never made it to disk.
+            const isQuota = typeof DOMException !== 'undefined'
+                && error instanceof DOMException
+                && (error.name === 'QuotaExceededError' || error.code === 22 || error.code === 1014);
+            if (isQuota) {
+                console.error(`Track save failed: localStorage quota exceeded (~${(payload.length / 1024).toFixed(0)}KB needed). Free up old tracks or export to file.`);
+                try {
+                    if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+                        window.alert('Track save failed — browser storage is full. Delete old tracks or export them to file before saving more.');
+                    }
+                } catch { /* alert can throw in some sandboxes; nothing to do */ }
+            } else {
+                console.error('Failed to save track to localStorage:', error);
+            }
         }
     }
 

@@ -35,8 +35,13 @@ export async function fetchSharedTrack(serverId: string): Promise<TrackBundle | 
     if (!isSharedTrackId(serverId)) {
         return null;
     }
+    // 5s timeout — without this, an unreachable server hangs the entire
+    // game bootstrap (URL has ?track=… ⇒ Game.setup awaits this fetch
+    // before showing anything).
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
     try {
-        const res = await fetch(`${resolveBaseUrl()}/tracks/${serverId}`);
+        const res = await fetch(`${resolveBaseUrl()}/tracks/${serverId}`, { signal: controller.signal });
         if (!res.ok) {
             return null;
         }
@@ -45,6 +50,8 @@ export async function fetchSharedTrack(serverId: string): Promise<TrackBundle | 
     } catch (err) {
         console.error("Failed to fetch shared track", serverId, err);
         return null;
+    } finally {
+        clearTimeout(timer);
     }
 }
 

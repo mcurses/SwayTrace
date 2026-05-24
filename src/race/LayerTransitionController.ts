@@ -118,7 +118,19 @@ function rampProgress(p: { x: number; y: number }, polygon: number[][]): number 
     const dx = bx - ax;
     const dy = by - ay;
     const lenSq = dx * dx + dy * dy;
-    if (lenSq === 0) return 0.5;
+    // Degenerate polygon (collapsed to a single point): pick the
+    // side the point is on relative to the polygon centre by signed
+    // distance along the +n normal. Returns 0 (entry) or 1 (exit) so
+    // car.renderLayer snaps to a real integer layer instead of being
+    // stuck at the midpoint 0.5.
+    if (lenSq === 0) {
+        // Use the normal of the polygon (v3 - v0) so 0/1 still reflect
+        // which side of the seam the point sits on.
+        const nx = polygon[3][0] - polygon[0][0];
+        const ny = polygon[3][1] - polygon[0][1];
+        const dot = (p.x - ax) * nx + (p.y - ay) * ny;
+        return dot >= 0 ? 1 : 0;
+    }
     const t = ((p.x - ax) * dx + (p.y - ay) * dy) / lenSq;
     return Math.max(0, Math.min(1, t));
 }

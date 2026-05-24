@@ -98,5 +98,10 @@ export function shadowStrengthForTime(t: number): number {
 
 /** Advance time by `dtMs` and return the new t. */
 export function advanceTime(t: number, dtMs: number): number {
+    // Guard NaN / Infinity from a bad step (e.g. a debugger pause + huge
+    // dtMs spike, or an external caller passing junk). Without this the
+    // % 1 returns NaN which propagates into the light/atmosphere
+    // computations and renders break silently.
+    if (!Number.isFinite(t) || !Number.isFinite(dtMs)) return 0;
     return ((t + dtMs / DAY_DURATION_MS) % 1 + 1) % 1;
 }

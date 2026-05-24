@@ -86,6 +86,14 @@ export class TrailEmitter {
         const ry = -fx;
 
         const corners = player.car.getCorners();
+        // Guard: every tireTarget below assumes 4 corners (front-left,
+        // front-right, rear-left, rear-right). A CarType with fewer
+        // corners would index `frontPair[1]` / `rearPair[1]` as
+        // undefined and crash with "Cannot read property 'corner' of
+        // undefined". Fall back to "no targets" rather than crashing.
+        if (!corners || corners.length < 4) {
+            return [];
+        }
 
         // Classify corners by forward/rear and left/right
         const cornerData = corners.map(corner => {
