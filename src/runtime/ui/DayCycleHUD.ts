@@ -13,6 +13,8 @@
 interface DayCycleHooks {
     getTimeOfDay: () => { t: number; auto: boolean };
     setTimeOfDay: (t: number | null) => void;
+    // Optional live-light readouts for diagnosing shadow bugs.
+    getLightReadout?: () => { angle: number; elevation: number; shadowStrength: number };
 }
 
 const RESOLUTION = 1000; // slider integer range; t = value / RESOLUTION
@@ -23,6 +25,7 @@ export class DayCycleHUD {
     private clockLabel: HTMLSpanElement;
     private statusLabel: HTMLSpanElement;
     private resumeBtn: HTMLButtonElement;
+    private readoutLabel: HTMLSpanElement | null = null;
     private rafHandle: number | null = null;
     private destroyed = false;
 
@@ -108,6 +111,19 @@ export class DayCycleHUD {
         footer.appendChild(this.resumeBtn);
         this.container.appendChild(footer);
 
+        // Optional readout: live light angle / elevation / shadow strength.
+        // Useful for diagnosing shadow-visibility bugs without DevTools.
+        if (this.hooks.getLightReadout) {
+            this.readoutLabel = document.createElement('span');
+            Object.assign(this.readoutLabel.style, {
+                display: 'block',
+                marginTop: '4px',
+                color: '#bbb',
+                fontVariantNumeric: 'tabular-nums',
+            });
+            this.container.appendChild(this.readoutLabel);
+        }
+
         document.body.appendChild(this.container);
         this.tick();
     }
@@ -138,6 +154,11 @@ export class DayCycleHUD {
             this.resumeBtn.disabled = false;
             this.resumeBtn.style.opacity = '1';
             this.resumeBtn.style.cursor = 'pointer';
+        }
+        if (this.readoutLabel && this.hooks.getLightReadout) {
+            const r = this.hooks.getLightReadout();
+            this.readoutLabel.textContent =
+                `angle ${r.angle.toFixed(0)}°  elev ${r.elevation.toFixed(2)}  shadow ${r.shadowStrength.toFixed(2)}`;
         }
         this.rafHandle = requestAnimationFrame(this.tick);
     };

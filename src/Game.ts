@@ -711,6 +711,21 @@ class Game {
                 auto: this.isDayCycleAuto(),
             }),
             setTimeOfDay: (t) => this.setTimeOfDayOverride(t),
+            getLightReadout: () => ({
+                angle: this.currentLight.angle,
+                elevation: this.currentLight.elevation,
+                shadowStrength: this.currentShadowStrength,
+            }),
+        });
+
+        // Always expose a one-shot light readout on window so the user can
+        // dump the current sun/atmos state from DevTools regardless of HUD
+        // mount. Useful when diagnosing shadow bugs.
+        (window as unknown as { __SWAYTRACE_LIGHT__?: () => unknown }).__SWAYTRACE_LIGHT__ = () => ({
+            t: this.getActiveTimeOfDay(),
+            auto: this.isDayCycleAuto(),
+            light: { ...this.currentLight },
+            shadowStrength: this.currentShadowStrength,
         });
     }
 
