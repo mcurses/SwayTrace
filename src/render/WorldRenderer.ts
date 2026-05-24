@@ -444,9 +444,14 @@ export class WorldRenderer {
         const angleBucket = Math.round(light.angle / 2);
         const elevBucket = Math.round(lightElevation * 50);
         const cacheKey = `${L}_${angleBucket}_${elevBucket}`;
-        let staticPath = this.staticShadowPathCache.get(cacheKey);
-        const cacheHit = staticPath !== undefined;
-        if (!staticPath) staticPath = new Path2D();
+        // P023 — TEMPORARY: force cache miss every frame to isolate
+        // whether the cache is the cause of "shadows only visible on
+        // ramps" (playtest after audit-refactor). If shadows return,
+        // the perf cache from 045d135 has a bug; if not, look elsewhere.
+        // void cache fetch to avoid lint complaint about unused vars.
+        void this.staticShadowPathCache.get(cacheKey);
+        const staticPath = new Path2D();
+        const cacheHit = false;
 
         // 4. Build one path with EVERY shadow silhouette. Static
         //    silhouettes go into `staticPath` (cached); dynamic car
