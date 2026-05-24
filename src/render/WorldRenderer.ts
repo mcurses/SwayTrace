@@ -186,7 +186,7 @@ export class WorldRenderer {
      * Falls back to the legacy single full canvas when no per-layer
      * canvases are set (older paths / spectator).
      */
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, _frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController): void {
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, _frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }): void {
         const MIN_ALPHA = 0.35;
         const FADE_DEPTH = 60;           // polygon depth (world units) for the inner depth gradient
         const RAMP_SUPPRESS_RADIUS = 500; // distance from a transition polygon at which fade is fully active
@@ -316,6 +316,35 @@ export class WorldRenderer {
             );
             ctx.globalAlpha = alpha;
             if (surface) ctx.drawImage(surface, 0, 0);
+            // E19.3 — mountain shadows. When painting the ground layer
+            // (L === 0), walk all rings at higher layers and project a
+            // darkened ellipse offset by the light direction × ring
+            // height. Drawn BEFORE the layer's own rings so its peak
+            // visually overlays the cast shadow, not the other way
+            // around.
+            if (L === 0 && light) {
+                const lightAngle = light.angle * Math.PI / 180;
+                const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
+                const sx = Math.sin(lightAngle) / lightElevation;
+                const sy = -Math.cos(lightAngle) / lightElevation;
+                const HEIGHT_PER_LAYER = 4;
+                const layersUsed = track.getUsedRenderLayers ? track.getUsedRenderLayers() : [0];
+                ctx.globalCompositeOperation = 'multiply';
+                for (const ringLayer of layersUsed) {
+                    if (ringLayer <= 0) continue;
+                    const shadowRings = track.getTerrainRingsForLayer(ringLayer);
+                    if (shadowRings.length === 0) continue;
+                    const offX = sx * ringLayer * HEIGHT_PER_LAYER;
+                    const offY = sy * ringLayer * HEIGHT_PER_LAYER;
+                    for (const r of shadowRings) {
+                        ctx.beginPath();
+                        ctx.ellipse(r.x + offX, r.y + offY, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
+                        ctx.fillStyle = 'rgba(0,0,0,0.18)';
+                        ctx.fill();
+                    }
+                }
+                ctx.globalCompositeOperation = 'source-over';
+            }
             // E15 — paint mountain rings whose ring-layer matches L
             // directly in the composite. NOT baked into a per-layer
             // canvas; that would allocate huge canvases for every
@@ -509,7 +538,7 @@ export class WorldRenderer {
         // E13.4 — composite renders surface and trails interleaved per
         // layer, so trails get covered by higher layers but revealed
         // alongside the surface when those layers fade.
-        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions);
+        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light);
         const tCompositeEnd = mark();
 
         if (decorations.length > 0) {

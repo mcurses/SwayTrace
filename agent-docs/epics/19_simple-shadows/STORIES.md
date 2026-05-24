@@ -90,19 +90,17 @@ TrackBundle can override.
 
 ## Story 19.3 — Mountain shadows
 
-- [ ] In `WorldRenderer.compositeTrack`'s per-layer mountain pass,
-  emit a *shadow pre-pass* before the ring itself: same ring
-  shape, offset by `(lx, ly) * heightPerLayer * ringLayer / lz`,
-  filled with multiply-darken.
-- [ ] Shadow only from the visible-to-camera side: skip the pre-
-  pass when `ringLayer === 0` (no height = no shadow).
-- [ ] Shadows project onto LOWER layers (road, lower terrain) so
-  they composite via the per-layer canvas pipeline. Implementation:
-  draw the shadow ellipse on the *base layer's* canvas, not on the
-  ring's own layer.
-- [ ] Caps total mountain-shadow count to avoid pathological
-  performance on tracks with 100+ mountains: only mountains
-  within the camera-visible rect (with some padding) draw shadows.
+- [x] In `WorldRenderer.compositeTrack`, when L===0 (the ground),
+  walk all `getUsedRenderLayers()` layers > 0 and project each
+  ring's silhouette offset by `(sin θ, −cos θ) * ringLayer *
+  HEIGHT_PER_LAYER / elevation`. HEIGHT_PER_LAYER = 4 world units.
+- [x] Shadow only from rings with `ringLayer > 0`. Layer-0 rings
+  produce no shadow (height = 0).
+- [x] Drawn at L=0's perspective transform so shadows sit on the
+  ground regardless of where their casters are. Multiply-darken
+  composite (`rgba(0,0,0,0.18)`).
+- [ ] Per-frame caps for large mountain counts — moved to 19.5
+  (perf budget + auto-skip).
 
 ## Story 19.4 — Decoration shadows
 
