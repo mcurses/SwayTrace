@@ -68,12 +68,22 @@ export class DecorationRenderer {
         ctx: CanvasRenderingContext2D,
         decorations: TrackDecoration[],
         light: { angle: number; elevation: number },
+        viewport?: { camX: number; camY: number; halfW: number; halfH: number },
     ): void {
         if (decorations.length === 0) return;
         const lightAngle = light.angle * Math.PI / 180;
         const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
         const sx = Math.sin(lightAngle) / lightElevation;
         const sy = -Math.cos(lightAngle) / lightElevation;
+        // E19.5 — visible-rect bounds for culling. Generous padding
+        // (200 world units) so shadows of large sprites near the edge
+        // don't pop in/out.
+        const cullPad = 200;
+        const inView = viewport
+            ? (x: number, y: number) =>
+                Math.abs(x - viewport.camX) <= viewport.halfW + cullPad
+                && Math.abs(y - viewport.camY) <= viewport.halfH + cullPad
+            : () => true;
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
         // `brightness(0)` renders any drawImage as pure black while
@@ -83,6 +93,7 @@ export class DecorationRenderer {
         ctx.filter = 'brightness(0)';
         ctx.globalAlpha = 0.32;
         for (const d of decorations) {
+            if (!inView(d.x, d.y)) continue;
             const img = this.cache.get(d.sprite);
             if (!img || !img.complete || img.naturalWidth === 0) continue;
             const scale = d.scale ?? 1;

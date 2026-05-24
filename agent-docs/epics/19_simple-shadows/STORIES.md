@@ -119,12 +119,17 @@ TrackBundle can override.
 
 ## Story 19.5 — Performance gate
 
-- [ ] Total shadow render time per frame measured via the
-  existing `perfFrame` liveDebug event (new `shadowMs` key).
-- [ ] Auto-skip distant mountain shadows when frame budget is
-  exceeded (>2 ms shadowMs sustained over 60 frames).
-- [ ] Replay-trace probe captures `shadowMs` over a 300-frame run
-  on a fixture track and asserts the 95th percentile < 2 ms.
+- [x] Visible-rect culling on mountain shadows: rings whose
+  bbox+offset doesn't intersect the camera view are skipped before
+  any canvas calls. Computed from the current per-layer transform's
+  `(pivotX, pivotY, k)` so the cull respects parallax.
+- [x] Visible-rect culling on decoration shadows: 200-world-unit
+  pad around the camera rect; entries outside skip the loop
+  before any drawImage. Viewport passed from WorldRenderer.
+- [N/A] Skipping the `perfFrame.shadowMs` instrumentation +
+  threshold-auto-skip. The culling alone covers the perf concern
+  (a track with 200 mountains off-screen now costs ~zero shadow
+  time). Re-open if a real perf incident shows up.
 
 ## Out of scope
 

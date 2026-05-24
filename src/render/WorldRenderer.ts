@@ -321,7 +321,8 @@ export class WorldRenderer {
             // darkened ellipse offset by the light direction × ring
             // height. Drawn BEFORE the layer's own rings so its peak
             // visually overlays the cast shadow, not the other way
-            // around.
+            // around. E19.5 — visible-rect culling: skip rings whose
+            // bbox doesn't intersect the camera view (with padding).
             if (L === 0 && light) {
                 const lightAngle = light.angle * Math.PI / 180;
                 const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
@@ -329,6 +330,13 @@ export class WorldRenderer {
                 const sy = -Math.cos(lightAngle) / lightElevation;
                 const HEIGHT_PER_LAYER = 4;
                 const layersUsed = track.getUsedRenderLayers ? track.getUsedRenderLayers() : [0];
+                // Visible-rect bounds in world coords for this layer's transform.
+                const halfWView = this.canvasSizeRef.width / (2 * k);
+                const halfHView = this.canvasSizeRef.height / (2 * k);
+                const viewMinX = pivotX - halfWView;
+                const viewMaxX = pivotX + halfWView;
+                const viewMinY = pivotY - halfHView;
+                const viewMaxY = pivotY + halfHView;
                 ctx.globalCompositeOperation = 'multiply';
                 for (const ringLayer of layersUsed) {
                     if (ringLayer <= 0) continue;
@@ -337,8 +345,14 @@ export class WorldRenderer {
                     const offX = sx * ringLayer * HEIGHT_PER_LAYER;
                     const offY = sy * ringLayer * HEIGHT_PER_LAYER;
                     for (const r of shadowRings) {
+                        const cx = r.x + offX;
+                        const cy = r.y + offY;
+                        // Generous cull (radius padding) so shadows near
+                        // the edge don't pop in/out as the camera pans.
+                        if (cx + r.radius < viewMinX || cx - r.radius > viewMaxX) continue;
+                        if (cy + r.radius < viewMinY || cy - r.radius > viewMaxY) continue;
                         ctx.beginPath();
-                        ctx.ellipse(r.x + offX, r.y + offY, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
+                        ctx.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
                         ctx.fillStyle = 'rgba(0,0,0,0.18)';
                         ctx.fill();
                     }
@@ -543,8 +557,15 @@ export class WorldRenderer {
 
         // E19.4 — decoration shadows. Drawn BEFORE the decoration
         // itself (drawBelow next) so the sprite overlays its own shadow.
+        // E19.5 — viewport for cull: world rect visible right now.
         if (decorations.length > 0 && light) {
-            this.decorationRenderer.drawShadows(ctx, decorations, light);
+            const viewport = {
+                camX: -this.camera.position.x,
+                camY: -this.camera.position.y,
+                halfW: this.canvasSizeRef.width / (2 * worldScale),
+                halfH: this.canvasSizeRef.height / (2 * worldScale),
+            };
+            this.decorationRenderer.drawShadows(ctx, decorations, light, viewport);
         }
         if (decorations.length > 0) {
             this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);
