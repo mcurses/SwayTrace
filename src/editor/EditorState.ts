@@ -97,6 +97,14 @@ export interface TerrainFeature {
 export interface LayerTransition {
     id: string;
     polygon: number[][];        // editor units [[x,y], ...] — closed implicitly
+    /**
+     * E18.4 — optional render-only quad, extended along the tangent to
+     * cover the chunker's ribbon overlap. Used for the carve + tilted
+     * trapezoid only; gameplay (rampProgress, layer-swap, fade gate)
+     * always uses `polygon` so authored fractions still control where
+     * the swap fires. Falls back to `polygon` when absent.
+     */
+    renderPolygon?: number[][];
     fromLayer: number;
     toLayer: number;
     kind: 'ramp' | 'portal';

@@ -565,7 +565,11 @@ export class WorldRenderer {
             const lo = Math.min(t.fromLayer, t.toLayer);
             const hi = Math.max(t.fromLayer, t.toLayer);
             if (hi !== receiverLayer) continue;
-            if (t.polygon.length < 4) continue;
+            // E18.4 — prefer the wider render polygon (covers chunker
+            // overlap); fall back to the gameplay polygon for legacy
+            // transitions that don't carry one.
+            const poly = t.renderPolygon ?? t.polygon;
+            if (poly.length < 4) continue;
 
             const kLo = worldScale * factorForLayer(lo);
             const kHi = worldScale * factorForLayer(hi);
@@ -587,10 +591,10 @@ export class WorldRenderer {
                 return onLowSide ? kLo : kHi;
             };
 
-            const s0 = worldToScreen(t.polygon[0][0], t.polygon[0][1], kFor(0));
-            const s1 = worldToScreen(t.polygon[1][0], t.polygon[1][1], kFor(1));
-            const s2 = worldToScreen(t.polygon[2][0], t.polygon[2][1], kFor(2));
-            const s3 = worldToScreen(t.polygon[3][0], t.polygon[3][1], kFor(3));
+            const s0 = worldToScreen(poly[0][0], poly[0][1], kFor(0));
+            const s1 = worldToScreen(poly[1][0], poly[1][1], kFor(1));
+            const s2 = worldToScreen(poly[2][0], poly[2][1], kFor(2));
+            const s3 = worldToScreen(poly[3][0], poly[3][1], kFor(3));
 
             if (!touchedAny) {
                 touchedAny = true;

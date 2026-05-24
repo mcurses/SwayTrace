@@ -872,15 +872,17 @@ class Game {
         const scaled: LayerTransition[] = collected.map(t => ({
             ...t,
             polygon: t.polygon.map(p => [p[0] * s, p[1] * s]),
+            renderPolygon: t.renderPolygon ? t.renderPolygon.map(p => [p[0] * s, p[1] * s]) : undefined,
         }));
         this.layerTransitions.setTransitions(scaled);
-        // E18.4 — same world-space polygons get carved out of every per-
-        // layer canvas so the renderer can paint a tilted trapezoid over
-        // the gap without ghosting from the flat underprint.
+        // E18.4 — use the wider render polygon when present so the carve
+        // subsumes the chunker's ribbon overlap; gameplay still keys off
+        // the original `polygon`.
         this.track.setRampPolygons(
             scaled
-                .filter(t => t.fromLayer !== t.toLayer && t.polygon.length >= 3)
-                .map(t => t.polygon),
+                .filter(t => t.fromLayer !== t.toLayer)
+                .map(t => t.renderPolygon ?? t.polygon)
+                .filter(p => p.length >= 3),
         );
         this.rerenderTrack();
     }
