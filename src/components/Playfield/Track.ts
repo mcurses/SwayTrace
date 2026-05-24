@@ -8,7 +8,7 @@ import { TerrainFeature } from "../../editor/EditorState";
 import { expandMountainRings, mountainLayers, MountainRing } from "../../editor/mountainTerrain";
 
 // E17 — road grain tuning. Tweak here for global look adjustments.
-const GRAIN_STRIDE = 4;                  // every Nth centerline sample
+const GRAIN_STRIDE = 1;                  // every Nth centerline sample
 const GRAIN_DASH: [number, number] = [12, 7];
 const GRAIN_LINE_WIDTH = 1.5;
 const GRAIN_CENTER_ALPHA = 0.22;         // peak alpha at the road's centerline
@@ -470,6 +470,37 @@ class Track {
             }
         }
         return false;
+    }
+
+    /**
+     * P034 — Signed Euclidean distance from (x, y) to the nearest chunk
+     * polygon at `higherLayer` that is annotated as a bridge
+     * (extraBridgeOverForRender). Negative inside any such polygon
+     * (depth past the nearest edge); positive outside (distance to
+     * nearest edge); +Infinity when no such polygon exists.
+     *
+     * Used by WorldRenderer's "glow" fade so the bridge alpha can
+     * start dropping BEFORE the car enters the polygon — driving
+     * toward an underpass eases the bridge open instead of waiting
+     * for the polygon crossing to trigger the fade.
+     */
+    public signedDistanceToBridgeAt(x: number, y: number, higherLayer: number): number {
+        let bestDist = Infinity;
+        let inside = false;
+        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
+            if (this.extraLayerForRender[i] !== higherLayer) continue;
+            if (!this.extraBridgeOverForRender[i]) continue;
+            for (const ring of this.extraBoundariesForRender[i]) {
+                if (ring.length < 3) continue;
+                if (Track.pointInPolygon(x, y, ring)) inside = true;
+                for (let i2 = 0, j = ring.length - 1; i2 < ring.length; j = i2++) {
+                    const d = Track.pointToSegmentDistance(x, y, ring[j][0], ring[j][1], ring[i2][0], ring[i2][1]);
+                    if (d < bestDist) bestDist = d;
+                }
+            }
+        }
+        if (!Number.isFinite(bestDist)) return Infinity;
+        return inside ? -bestDist : bestDist;
     }
 
     /**

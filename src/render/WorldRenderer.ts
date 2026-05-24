@@ -1167,14 +1167,26 @@ export class WorldRenderer {
         // P024 — reset diagnostics; drawShadowsForReceiver appends per call.
         this.lastShadowStats = [];
         const MIN_ALPHA = 0.35;
-        const FADE_DEPTH = 60;           // polygon depth (world units) for the inner depth gradient
+        // P034 — "glow" fade falloff. Bridge alpha is a function of the
+        // SIGNED distance from the car to the nearest bridge-flagged
+        // chunk polygon at the higher layer.
+        //   dBridge >  GLOW_APPROACH_RADIUS  → target = 1.0 (no fade)
+        //   dBridge in [-GLOW_FULL_FADE_DEPTH, GLOW_APPROACH_RADIUS] →
+        //     smoothstep ramp from 1.0 toward MIN_ALPHA
+        //   dBridge < -GLOW_FULL_FADE_DEPTH  → target = MIN_ALPHA
+        // Think of it as a soft pink halo around the bridge — pinkness
+        // strength at the car's XY = transparency of the bridge. The
+        // fade STARTS before the polygon crossing so the bridge eases
+        // open as you approach instead of popping when you cross under.
+        const GLOW_APPROACH_RADIUS = 180;
+        const GLOW_FULL_FADE_DEPTH = 60;
         const RAMP_SUPPRESS_RADIUS = 500; // distance from a transition polygon at which fade is fully active
-        // P033 — time constant for the per-layer bridge-alpha EMA. ~150ms
-        // gets us roughly two-frames-at-60fps to react, perceived as
-        // "drifts" rather than "snaps" at the polygon edge. Frame-rate
-        // independent via exp(-dt/τ) so 30fps and 144fps clients reach
-        // the same fraction of target after the same wall-clock time.
-        const SMOOTH_TAU_MS = 150;
+        // P033 — time constant for the per-layer bridge-alpha EMA. Higher
+        // values = softer/slower drift toward target; lower = snappier.
+        // Frame-rate independent via exp(-dt/τ) so 30fps and 144fps
+        // clients reach the same fraction of target after the same
+        // wall-clock time.
+        const SMOOTH_TAU_MS = 550;
         // E15 — perspective parallax. Drone-camera model: camera fixed at
         // height H above the track plane (layer 0). An object at layer L
         // is at distance H - L from the camera; perspective makes its
@@ -1237,41 +1249,41 @@ export class WorldRenderer {
             // We still iterate them so mountain rings + trails paint at
             // this layer's parallax factor.
             // Compute geometric inputs once so the debug emit can see them.
+            // P034 — `dL` (legacy distance to ANY chunk at L) kept for
+            // the diagnostic emit but no longer drives the fade gate;
+            // `dBridge` (signed distance to nearest BRIDGE-flagged chunk
+            // at L) is the new driver.
             const dL = (px !== null && py !== null) ? track.distanceToLayerChunks(px, py, L) : Infinity;
-            const isBridgeOverAtXY = (px !== null && py !== null && L > localPlayerLayer)
-                ? track.isUnderRealBridgeCrossing(px, py, localPlayerLayer, L)
-                : false;
-            // P033 — geometric target alpha. When the four-condition gate
-            // is true the bridge wants to fade toward MIN_ALPHA; otherwise
-            // target = 1.0 (solid). The previous code wrote this directly
-            // to `alpha`; now it's the TARGET that the EMA chases.
+            const dBridge = (px !== null && py !== null && L > localPlayerLayer)
+                ? track.signedDistanceToBridgeAt(px, py, L)
+                : Infinity;
+            const isBridgeOverAtXY = dBridge <= 0;
+            // P034 — glow falloff target alpha. Active when the layer is
+            // ABOVE the player AND the player is on their own layer AND
+            // a bridge-flagged chunk exists within glow range. No more
+            // hard inside-polygon gate; the fade kicks in as the car
+            // approaches the polygon.
             let target = 1.0;
             if (
                 L > localPlayerLayer
                 && playerInOwnLayer
-                && dL <= 0
-                && isBridgeOverAtXY
+                && dBridge < GLOW_APPROACH_RADIUS
             ) {
-                // E14.6 — Combine TWO geometric factors:
-                //   tDepth:  how deep the car is inside L's chunk polygon
-                //            (smooths the polygon edge so entering doesn't snap)
-                //   tRamp:   how far the car is from the nearest transition
-                //            polygon involving L (suppresses fade in the
-                //            ramp area, where the L chunk extends past the
-                //            transition seam but the visual is "on the
-                //            ramp going up", not "under a bridge")
-                // Both must be ~1 for a full MIN_ALPHA fade. Either being
-                // low keeps the bridge solid.
-                const tDepth = Math.min(1, -dL / FADE_DEPTH);
+                // Map dBridge ∈ [-GLOW_FULL_FADE_DEPTH, +GLOW_APPROACH_RADIUS]
+                // → tRaw ∈ [1, 0]. Clamp at the ends.
+                const denom = GLOW_APPROACH_RADIUS + GLOW_FULL_FADE_DEPTH;
+                const tRaw = Math.max(0, Math.min(1, (GLOW_APPROACH_RADIUS - dBridge) / denom));
+                // Ramp-suppress: don't fade the bridge while the car is on
+                // (or near) a ramp polygon that connects to this layer.
+                // The car is "going up to the bridge", not "under" it.
                 const dRamp = layerTransitions
                     ? layerTransitions.distanceToNearestTransitionInvolving(px!, py!, L)
                     : Infinity;
                 const tRamp = Math.min(1, dRamp / RAMP_SUPPRESS_RADIUS);
-                // P033 — smoothstep on the geometric blend so the curve
-                // has zero derivative at the clamp boundaries (t=0/t=1).
-                // Removes the kink the linear product had at both ends.
-                const tRaw = tDepth * tRamp;
-                const t = tRaw * tRaw * (3 - 2 * tRaw);
+                // Smoothstep on the combined blend so the curve has zero
+                // derivative at the t=0 and t=1 clamp boundaries.
+                const tCombined = tRaw * tRamp;
+                const t = tCombined * tCombined * (3 - 2 * tCombined);
                 target = 1.0 + (MIN_ALPHA - 1.0) * t;
             }
             // P033 — per-layer EMA toward `target`. Seeds at 1.0 (solid)
