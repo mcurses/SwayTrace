@@ -243,16 +243,18 @@ export class WorldRenderer {
                     const scale = layer.tileScale ?? 1;
                     const tileW = img.naturalWidth * scale;
                     const tileH = img.naturalHeight * scale;
-                    // Camera-relative offset modulo tile size, so the
-                    // pattern parallaxes with the world but tiles seam-
-                    // lessly across the visible rect.
-                    const mod = (n: number, m: number) => ((n % m) + m) % m;
-                    const offX = mod(-pivotX, tileW);
-                    const offY = mod(-pivotY, tileH);
-                    const startX = pivotX - halfW - offX - tileW;
-                    const startY = pivotY - halfH - offY - tileH;
-                    const endX = pivotX + halfW + tileW;
-                    const endY = pivotY + halfH + tileH;
+                    // Anchor tiles at fixed multiples of tileW in world
+                    // coords. The per-layer `setTransform` above already
+                    // applies the parallax — drawing at world coords gives
+                    // the correct factor-scaled motion automatically.
+                    // (The legacy Background.drawParallaxLayer baked the
+                    // parallax INTO the tile offset because it ran without
+                    // a per-layer transform; copying that pattern here
+                    // would double-apply the motion.)
+                    const startX = Math.floor((pivotX - halfW) / tileW) * tileW;
+                    const startY = Math.floor((pivotY - halfH) / tileH) * tileH;
+                    const endX = pivotX + halfW;
+                    const endY = pivotY + halfH;
                     for (let x = startX; x < endX; x += tileW) {
                         for (let y = startY; y < endY; y += tileH) {
                             ctx.drawImage(img, x, y, tileW, tileH);
