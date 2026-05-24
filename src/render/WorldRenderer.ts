@@ -145,28 +145,6 @@ export class WorldRenderer {
     // P024 — diagnostic snapshot of the last frame's per-layer shadow
     // state for the debug HUD. Reset at the top of every compositeTrack.
     private lastShadowStats: ShadowStat[] = [];
-    /**
-     * E21.2 — cache of the static-caster silhouette Path2D per
-     * (receiver-layer, quantized-light-angle, quantized-light-elev).
-     * The path lives in world coords (built under the L-perspective
-     * setTransform, but the geometry is positioned in world units),
-     * so it survives camera motion. Light buckets pick the granularity
-     * of cache invalidation: with the 5-min day cycle the sun moves
-     * ~1.2°/s, so a 2° bucket keeps the same cache for ~1.7s ≈ 100
-     * frames before rebuild. Cars are NOT cached — they move every
-     * frame; they get added fresh to a per-frame Path2D and filled
-     * separately. Invalidated wholesale by clearShadowCache() when the
-     * track / caster set changes.
-     */
-    /**
-     * P031 — Static shadow paths cached as TWO Path2Ds per cache key:
-     * ellipses (mountains) and polygons (bridges). Filled separately
-     * so each fill has internally-consistent winding direction — when
-     * mountain ellipses and bridge polygons share a Path2D with
-     * mismatched windings, nonzero fill cancels at their overlap and
-     * produces a visible "hole punch" in the shadow.
-     */
-    private staticShadowPathCache: Map<string, { ellipses: Path2D; polygons: Path2D; nonEmpty: boolean }> = new Map();
     private miniMap: MiniMap;
     private ui: WorldRendererDeps['ui'];
     private canvasSizeRef: Dimensions;
@@ -199,9 +177,6 @@ export class WorldRenderer {
 
     setLayerCanvases(map: Map<number, HTMLCanvasElement> | null): void {
         this.layerCanvases = map;
-        // Track / caster set may have changed; invalidate the
-        // static-shadow Path2D cache so it's rebuilt next frame.
-        this.staticShadowPathCache.clear();
     }
 
     /**
@@ -460,81 +435,83 @@ export class WorldRenderer {
         const viewMinY = pivotY - halfHView;
         const viewMaxY = pivotY + halfHView;
 
-        // E21.2 — static-caster path cache. Key on receiver L plus a
-        // quantized light angle/elevation; the sun moves slowly enough
-        // (5-min day = 1.2°/s) that a 2° bucket reuses the same Path2D
-        // for ~100 frames between rebuilds. Big GPU savings — the
-        // sub-paths (moveTo + ellipse + closePath × N mountains × M
-        // rings) are the bulk of per-frame shadow CPU work.
-        const angleBucket = Math.round(light.angle / 2);
-        const elevBucket = Math.round(lightElevation * 50);
-        const cacheKey = `${L}_${angleBucket}_${elevBucket}`;
-        let cached = this.staticShadowPathCache.get(cacheKey);
-        const cacheHit = cached !== undefined;
-        if (!cached) cached = { ellipses: new Path2D(), polygons: new Path2D(), nonEmpty: false };
-
-        // 4. Build per-shape paths. ELLIPSES (mountain silhouettes) and
-        //    POLYGONS (bridge silhouettes) go into separate cached
-        //    Path2Ds so each fill has internally-consistent winding —
-        //    no nonzero-rule cancellation at overlapping mountain ↔
-        //    bridge shadows. Cars go into a fresh per-frame Path2D
-        //    (also polygons, but dynamic).
-        let added = false;
+        // P032 — Build fresh paths every frame, with per-caster
+        // viewport AABB culling. The earlier (E21.2) cache bucketed
+        // light angle to 2°, which snapped shadow position every
+        // ~1.7s under the 5-min day cycle (visible as clock-hand
+        // ticking). Dropping the cache restores smooth motion; the
+        // cull keeps per-frame cost down by skipping casters whose
+        // projected silhouettes can't reach the visible viewport.
+        const ellipsesPath = new Path2D();
+        const polygonsPath = new Path2D();
         const dynamicPath = new Path2D();
+        let staticAdded = false;
+        let added = false;
 
-        if (cacheHit) {
-            added = cached.nonEmpty;
-        } else {
-            // Mountains: frustum base + above-receiver rings → ellipses.
-            for (const f of track.getTerrainFeatures()) {
-                if (f.kind !== 'mountain') continue;
-                const peakL = Math.max(f.baseLayer, f.peakLayer);
-                const baseL = Math.min(f.baseLayer, f.peakLayer);
-                if (peakL <= L) continue;
-                const featureSpan = peakL - baseL;
-                if (featureSpan <= 0) continue;
-                const tCut = Math.max(0, Math.min(1, (L - baseL) / featureSpan));
-                const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
-                if (cutRadius > 0) {
-                    cached.ellipses.moveTo(f.x + cutRadius, f.y);
-                    cached.ellipses.ellipse(f.x, f.y, cutRadius, cutRadius * 0.7, 0, 0, Math.PI * 2);
-                    cached.nonEmpty = true;
-                }
-                const rings = expandMountainRings(f);
-                for (const r of rings) {
-                    const h = r.layer - L;
-                    if (h <= 0) continue;
-                    const cx = r.x + sx * h * HEIGHT_PER_LAYER;
-                    const cy = r.y + sy * h * HEIGHT_PER_LAYER;
-                    cached.ellipses.moveTo(cx + r.radius, cy);
-                    cached.ellipses.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
-                    cached.nonEmpty = true;
-                }
+        // Mountains: frustum base + above-receiver rings → ellipses.
+        // Per-mountain bbox cull: pad by f.baseRadius + maxHeight ×
+        // |lightDir|, which bounds the projected silhouette extent
+        // from the cone's frustum + the tallest ring's projection.
+        for (const f of track.getTerrainFeatures()) {
+            if (f.kind !== 'mountain') continue;
+            const peakL = Math.max(f.baseLayer, f.peakLayer);
+            const baseL = Math.min(f.baseLayer, f.peakLayer);
+            if (peakL <= L) continue;
+            const featureSpan = peakL - baseL;
+            if (featureSpan <= 0) continue;
+            const maxHeight = peakL - L;
+            const padX = f.baseRadius + Math.abs(sx) * maxHeight * HEIGHT_PER_LAYER;
+            const padY = f.baseRadius + Math.abs(sy) * maxHeight * HEIGHT_PER_LAYER;
+            if (f.x + padX < viewMinX || f.x - padX > viewMaxX) continue;
+            if (f.y + padY < viewMinY || f.y - padY > viewMaxY) continue;
+
+            const tCut = Math.max(0, Math.min(1, (L - baseL) / featureSpan));
+            const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
+            if (cutRadius > 0) {
+                ellipsesPath.moveTo(f.x + cutRadius, f.y);
+                ellipsesPath.ellipse(f.x, f.y, cutRadius, cutRadius * 0.7, 0, 0, Math.PI * 2);
+                staticAdded = true;
             }
-            // Bridge chunks at layer > L → polygons.
-            const extras = track.getExtraBoundariesForRender();
-            const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
-            for (let i = 0; i < extras.length; i++) {
-                const cLayer = extraLayers?.[i] ?? 0;
-                if (cLayer <= L) continue;
-                const offX = sx * (cLayer - L) * HEIGHT_PER_LAYER;
-                const offY = sy * (cLayer - L) * HEIGHT_PER_LAYER;
-                for (const ring of extras[i]) {
-                    if (ring.length < 3) continue;
-                    cached.polygons.moveTo(ring[0][0] + offX, ring[0][1] + offY);
-                    for (let j = 1; j < ring.length; j++) {
-                        cached.polygons.lineTo(ring[j][0] + offX, ring[j][1] + offY);
-                    }
-                    cached.polygons.closePath();
-                    cached.nonEmpty = true;
-                }
+            const rings = expandMountainRings(f);
+            for (const r of rings) {
+                const h = r.layer - L;
+                if (h <= 0) continue;
+                const cx = r.x + sx * h * HEIGHT_PER_LAYER;
+                const cy = r.y + sy * h * HEIGHT_PER_LAYER;
+                ellipsesPath.moveTo(cx + r.radius, cy);
+                ellipsesPath.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
+                staticAdded = true;
             }
-            if (cached.nonEmpty) added = true;
-            this.staticShadowPathCache.set(cacheKey, cached);
         }
-        // Suppress unused warnings — the inner cull bounds are still
-        // used by the dynamic car path below.
-        void viewMinX; void viewMaxX; void viewMinY; void viewMaxY;
+        // Bridge chunks at layer > L → polygons. Per-ring AABB cull
+        // (computed inline so we don't iterate the ring twice).
+        const extras = track.getExtraBoundariesForRender();
+        const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
+        for (let i = 0; i < extras.length; i++) {
+            const cLayer = extraLayers?.[i] ?? 0;
+            if (cLayer <= L) continue;
+            const offX = sx * (cLayer - L) * HEIGHT_PER_LAYER;
+            const offY = sy * (cLayer - L) * HEIGHT_PER_LAYER;
+            for (const ring of extras[i]) {
+                if (ring.length < 3) continue;
+                let rMinX = Infinity, rMinY = Infinity, rMaxX = -Infinity, rMaxY = -Infinity;
+                for (let j = 0; j < ring.length; j++) {
+                    const x = ring[j][0] + offX;
+                    const y = ring[j][1] + offY;
+                    if (x < rMinX) rMinX = x; if (x > rMaxX) rMaxX = x;
+                    if (y < rMinY) rMinY = y; if (y > rMaxY) rMaxY = y;
+                }
+                if (rMaxX < viewMinX || rMinX > viewMaxX) continue;
+                if (rMaxY < viewMinY || rMinY > viewMaxY) continue;
+                polygonsPath.moveTo(ring[0][0] + offX, ring[0][1] + offY);
+                for (let j = 1; j < ring.length; j++) {
+                    polygonsPath.lineTo(ring[j][0] + offX, ring[j][1] + offY);
+                }
+                polygonsPath.closePath();
+                staticAdded = true;
+            }
+        }
+        if (staticAdded) added = true;
 
         // Car shadows — connect wheels to projected roof.
         //
@@ -603,8 +580,8 @@ export class WorldRenderer {
             // nonzero fill — opposite windings cancelled at their
             // overlap, leaving visible "hole punch" gaps in the shadow.
             sctx.globalCompositeOperation = 'source-over';
-            sctx.fill(cached.ellipses);
-            sctx.fill(cached.polygons);
+            sctx.fill(ellipsesPath);
+            sctx.fill(polygonsPath);
             sctx.fill(dynamicPath);
             // 5. Clip the shadow union to the road shape. destination-in
             //    keeps the existing destination only where the new shape
