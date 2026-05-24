@@ -449,7 +449,12 @@ export class WorldRenderer {
         // roof. Stamping N+1 rotated rectangles between offset 0 and
         // the full projection unions into that stretched silhouette
         // attached to the wheels — no detached floating ellipse.
-        const CAR_HEIGHT = 6;
+        // E19.3 — physical car-roof height in world units. With
+        // HEIGHT_PER_LAYER = 10, 1.5 puts the car at ~15% of a layer,
+        // so a 4-layer mountain (40 units) is ~26× taller than the
+        // car — gives a car-shadow length of ~15 units at elev=0.1
+        // (about 1/5 of car length), anchored near the wheels.
+        const CAR_HEIGHT = 1.5;
         const CAR_STAMP_STEPS = 6;
         if (players) {
             for (const id in players) {
