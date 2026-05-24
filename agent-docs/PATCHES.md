@@ -32,4 +32,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P030 | editor: full layer-aware compositing — single per-layer walk interleaves chunk regions + mountain rings matching runtime compositeTrack order. Supersedes P029. | Done | 4ba192f |
 | P031 | flat-layer shadows: hole-punch at mountain ↔ bridge overlap. Split static path into ellipses + polygons, fill separately source-over, clip via destination-in. | Done | df0efa1 |
 | P032 | shadows tick like a clock under day cycle. Drop 2°-bucket static path cache, restore per-caster viewport AABB cull, build fresh paths every frame. | Done | 3d824e2 |
-| P033 | smooth bridge fade on approach: per-layer EMA toward target (τ=150ms) + smoothstep easing on the geometric blend | WIP | — |
+| P033 | smooth bridge fade on approach: per-layer EMA toward target (τ=150ms) + smoothstep easing on the geometric blend | Done | 5386cb1 |
