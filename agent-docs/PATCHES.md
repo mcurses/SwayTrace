@@ -34,3 +34,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P032 | shadows tick like a clock under day cycle. Drop 2°-bucket static path cache, restore per-caster viewport AABB cull, build fresh paths every frame. | Done | 3d824e2 |
 | P033 | smooth bridge fade on approach: per-layer EMA toward target (τ=150ms) + smoothstep easing on the geometric blend | Done | 5386cb1 |
 | P034 | bridge fade: radial "glow" falloff using signed distance to nearest bridge chunk — fade starts before the car enters the polygon | Done | d4e1f84 |
+| P035 | editable mountain color gradient: baseColor + peakColor pickers per mountain (and in the brush) | WIP | — |

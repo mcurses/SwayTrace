@@ -11,6 +11,7 @@ import {
     Button,
     Checkbox,
     Collapse,
+    ColorInput,
     Divider,
     Group,
     NumberInput,
@@ -94,6 +95,9 @@ interface MountainBrushSettingsLocal {
     baseRadius: number;
     spacing: number;
     layerGap: number;
+    // P035 — brush color gradient (applied to new mountain stamps).
+    baseColor: string;
+    peakColor: string;
 }
 
 const MOUNTAIN_BRUSH_DEFAULTS: MountainBrushSettingsLocal = {
@@ -102,6 +106,8 @@ const MOUNTAIN_BRUSH_DEFAULTS: MountainBrushSettingsLocal = {
     baseRadius: 240,
     spacing: 280,
     layerGap: 1,
+    baseColor: '#3f5e3d',
+    peakColor: '#cfb7a8',
 };
 
 interface MountainBrushPanelProps {
@@ -118,7 +124,10 @@ function MountainBrushPanel({ settings, setSettings, callbacks }: MountainBrushP
         callbacks.onMountainSettingsChange({ ...settings });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-    const update = <K extends keyof MountainBrushSettingsLocal>(key: K, value: number) => {
+    const update = <K extends keyof MountainBrushSettingsLocal>(
+        key: K,
+        value: MountainBrushSettingsLocal[K],
+    ) => {
         const next = { ...settings, [key]: value };
         setSettings(next);
         callbacks.onMountainSettingsChange({ ...next });
@@ -136,6 +145,10 @@ function MountainBrushPanel({ settings, setSettings, callbacks }: MountainBrushP
                 onChange={(v) => update('baseRadius', v)} />
             <LabeledSlider label="Spacing" value={settings.spacing} min={60} max={800} step={10}
                 onChange={(v) => update('spacing', v)} />
+            <ColorInput label="Base color" value={settings.baseColor} format="hex"
+                onChange={(v) => update('baseColor', v)} size="xs" />
+            <ColorInput label="Peak color" value={settings.peakColor} format="hex"
+                onChange={(v) => update('peakColor', v)} size="xs" />
         </Stack>
     );
 }
@@ -175,6 +188,22 @@ function MountainStatsPanel({ state, callbacks }: InspectorProps): React.ReactEl
             {numField('Layer gap', 'layerGap', 1, 20, 1)}
             {numField('Base radius', 'baseRadius', 20, 2000, 10)}
             {numField('Seed', 'seed', 0, 2147483647, 1)}
+            <ColorInput
+                label="Base color"
+                value={stats.baseColor ?? ''}
+                placeholder={stats.baseColor === null ? 'mixed' : ''}
+                format="hex"
+                onChange={(v) => callbacks.onSelectedMountainsColorEdit('baseColor', v)}
+                size="xs"
+            />
+            <ColorInput
+                label="Peak color"
+                value={stats.peakColor ?? ''}
+                placeholder={stats.peakColor === null ? 'mixed' : ''}
+                format="hex"
+                onChange={(v) => callbacks.onSelectedMountainsColorEdit('peakColor', v)}
+                size="xs"
+            />
         </Stack>
     );
 }

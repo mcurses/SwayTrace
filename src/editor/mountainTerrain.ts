@@ -78,12 +78,20 @@ export function expandMountainRings(feature: TerrainFeature): MountainRing[] {
         const wobble = 0.92 + 0.16 * hash01(feature.seed, L * 7919);
         const radius = feature.baseRadius * shrink * wobble;
 
-        // Fill: darker earth at base, lighter / snow at peak.
-        // HSL: hue 110 (mossy green) → 30 (warm rock) → 0 (snow desat).
-        const hue = 110 - 80 * t;
-        const sat = 32 - 25 * t;        // less saturated near peak
-        const light = 26 + 50 * t;      // base ~26%, peak ~76%
-        const fillCss = `hsl(${hue.toFixed(0)}, ${sat.toFixed(0)}%, ${light.toFixed(0)}%)`;
+        // Fill: prefer the user's per-mountain color gradient when both
+        // baseColor and peakColor are set (P035). Otherwise fall back
+        // to the procedural HSL ramp so existing tracks render
+        // unchanged. HSL fallback: hue 110 (mossy green) → 30 (warm
+        // rock) → 0 (snow desat), saturation drops, lightness rises.
+        let fillCss: string;
+        if (feature.baseColor && feature.peakColor) {
+            fillCss = lerpHexColor(feature.baseColor, feature.peakColor, t);
+        } else {
+            const hue = 110 - 80 * t;
+            const sat = 32 - 25 * t;        // less saturated near peak
+            const light = 26 + 50 * t;      // base ~26%, peak ~76%
+            fillCss = `hsl(${hue.toFixed(0)}, ${sat.toFixed(0)}%, ${light.toFixed(0)}%)`;
+        }
         const strokeCss = `hsla(0, 0%, 0%, 0.35)`;
 
         rings.push({
@@ -105,4 +113,44 @@ export function mountainLayers(feature: TerrainFeature): number[] {
     // Returning every integer layer when the rings are sparse would
     // make the composite pass iterate empty layers for nothing.
     return expandMountainRings(feature).map(r => r.layer);
+}
+
+/**
+ * P035 — lerp two CSS hex colors in sRGB space at parameter t ∈ [0,1].
+ * Accepts "#rrggbb" or "#rgb"; returns "#rrggbb". Unparseable inputs
+ * fall back to the `a` color (safer than throwing in the render path).
+ */
+function lerpHexColor(a: string, b: string, t: number): string {
+    const A = parseHex(a);
+    const B = parseHex(b);
+    if (!A || !B) return a;
+    const tt = Math.max(0, Math.min(1, t));
+    const r = Math.round(A.r + (B.r - A.r) * tt);
+    const g = Math.round(A.g + (B.g - A.g) * tt);
+    const bl = Math.round(A.b + (B.b - A.b) * tt);
+    return `#${toHex(r)}${toHex(g)}${toHex(bl)}`;
+}
+
+function parseHex(s: string): { r: number; g: number; b: number } | null {
+    const m = s.trim().replace(/^#/, '');
+    if (m.length === 3) {
+        const r = parseInt(m[0] + m[0], 16);
+        const g = parseInt(m[1] + m[1], 16);
+        const b = parseInt(m[2] + m[2], 16);
+        if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null;
+        return { r, g, b };
+    }
+    if (m.length === 6) {
+        const r = parseInt(m.slice(0, 2), 16);
+        const g = parseInt(m.slice(2, 4), 16);
+        const b = parseInt(m.slice(4, 6), 16);
+        if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null;
+        return { r, g, b };
+    }
+    return null;
+}
+
+function toHex(n: number): string {
+    const clamped = Math.max(0, Math.min(255, n | 0));
+    return clamped.toString(16).padStart(2, '0');
 }

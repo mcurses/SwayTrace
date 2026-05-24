@@ -20,6 +20,9 @@ export interface MountainSettings {
     spacing: number;
     // E21.1 — vertical step between rings, in layers. Default 1.
     layerGap: number;
+    // P035 — color gradient hex strings stamped onto new mountains.
+    baseColor: string;
+    peakColor: string;
 }
 
 export interface SelectedMountainStats {
@@ -30,6 +33,9 @@ export interface SelectedMountainStats {
     seed: number | null;
     // E21.1 — null = values differ across selection.
     layerGap: number | null;
+    // P035 — null = values differ across selection.
+    baseColor: string | null;
+    peakColor: string | null;
 }
 
 // 16.1 — public surface the EditorManager calls into. Both the legacy
@@ -130,4 +136,8 @@ export interface EditorUICallbacks {
     // bulk). The EditorManager applies the change to every selected
     // mountain and commits one history entry per edit.
     onSelectedMountainsEdit: (field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap', value: number) => void;
+    // P035 — color gradient edits on selected mountains. Hex string
+    // (e.g. "#3f5e3d"). EditorManager mirrors the per-field path:
+    // walks the selection, sets the field, commits one history entry.
+    onSelectedMountainsColorEdit: (field: 'baseColor' | 'peakColor', value: string) => void;
 }

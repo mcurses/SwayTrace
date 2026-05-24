@@ -122,6 +122,11 @@ export class EditorManager {
     // factor 2× under perspective parallax H=20 — dramatic peak).
     private mountainSettings: MountainSettings = {
         baseLayer: 0, peakLayer: 10, baseRadius: 240, spacing: 280, layerGap: 1,
+        // P035 — defaults approximate the procedural HSL ramp so new
+        // brush stamps look like legacy mountains until the user picks
+        // their own gradient.
+        baseColor: '#3f5e3d',  // mossy green earth
+        peakColor: '#cfb7a8',  // warm pale rock
     };
     private mountainDragPath: { x: number; y: number }[] | null = null;
     // Set by stroke handlers when the underlying game render needs to
@@ -271,6 +276,7 @@ export class EditorManager {
             onRedo: () => this.restoreFromHistory(this.history?.redo() ?? null),
             onMountainSettingsChange: (s) => { this.mountainSettings = { ...s }; },
             onSelectedMountainsEdit: (field, value) => this.applySelectedMountainsEdit(field, value),
+            onSelectedMountainsColorEdit: (field, value) => this.applySelectedMountainsColorEdit(field, value),
             onLightChange: (light) => {
                 if (!this.editorState) return;
                 this.editorState.light = light ? { ...light } : undefined;
@@ -332,6 +338,29 @@ export class EditorManager {
 
     // 15.5 — write `field=value` to every selected mountain (single or
     // bulk), then commit one history entry tagged with the field name.
+    // P035 — Color gradient edit on selected mountains. Mirrors
+    // applySelectedMountainsEdit but for the optional hex-string color
+    // fields; commits one history entry per edit.
+    private applySelectedMountainsColorEdit(
+        field: 'baseColor' | 'peakColor',
+        value: string,
+    ): void {
+        if (!this.editorState || this.selectedTerrainFeatureIds.size === 0) return;
+        let changed = 0;
+        for (const id of this.selectedTerrainFeatureIds) {
+            const f = this.editorState.terrainFeatures.find(t => t.id === id);
+            if (!f) continue;
+            if (f[field] === value) continue;
+            f[field] = value;
+            changed++;
+        }
+        if (changed === 0) return;
+        this.editorState.markDirty();
+        this.commitHistory(`edit-mountain-${field}`);
+        this.rerenderRequested = true;
+        this.updateMountainEditUI();
+    }
+
     // Re-renders track layers since base/peak/radius affect rendering.
     private applySelectedMountainsEdit(
         field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap',
@@ -380,6 +409,12 @@ export class EditorManager {
             const v = selected[0].layerGap ?? 1;
             return selected.every(f => (f.layerGap ?? 1) === v) ? v : null;
         };
+        // P035 — aggregate per-mountain color; null = mixed across selection.
+        const agreeColor = (key: 'baseColor' | 'peakColor'): string | null => {
+            const v = selected[0][key];
+            if (v === undefined) return null;
+            return selected.every(f => f[key] === v) ? v : null;
+        };
         this.editorUI.updateMountainSelection({
             count: selected.length,
             baseLayer: agree('baseLayer'),
@@ -387,6 +422,8 @@ export class EditorManager {
             baseRadius: agree('baseRadius'),
             seed: agree('seed'),
             layerGap: agreeGap(),
+            baseColor: agreeColor('baseColor'),
+            peakColor: agreeColor('peakColor'),
         });
     }
 
@@ -841,6 +878,10 @@ export class EditorManager {
             baseRadius: s.baseRadius,
             seed: now + i,
             layerGap: s.layerGap,
+            // P035 — stamp brush colors onto new mountains so the user
+            // sees their picked gradient immediately.
+            baseColor: s.baseColor,
+            peakColor: s.peakColor,
         }));
     }
 

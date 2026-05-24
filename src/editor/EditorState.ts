@@ -93,6 +93,16 @@ export interface TerrainFeature {
      * silhouette shape, ~4× cheaper to render + shadow.
      */
     layerGap?: number;
+    /**
+     * P035 — optional per-mountain color gradient. CSS hex strings
+     * (e.g. "#3f5e3d"). When both are present, expandMountainRings
+     * interpolates between baseColor (base ring) and peakColor (peak)
+     * linearly in sRGB instead of using the procedural HSL formula.
+     * Either absent → fall back to the procedural default so existing
+     * tracks render unchanged.
+     */
+    baseColor?: string;
+    peakColor?: string;
 }
 
 /**
