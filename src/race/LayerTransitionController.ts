@@ -1,4 +1,5 @@
 import { LayerTransition } from "../editor/EditorState";
+import { pointInPolygon } from "../utils/GeometryUtils";
 
 /**
  * Runtime evaluator for E07.3 layer transitions. Each frame, call
@@ -144,18 +145,7 @@ function pointToSegmentDistance(px: number, py: number, ax: number, ay: number, 
     return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-/**
- * Ray-cast point-in-polygon test. Polygon is given as an array of [x,y]
- * vertices, implicitly closed (last → first edge).
- */
-export function pointInPolygon(x: number, y: number, polygon: number[][]): boolean {
-    let inside = false;
-    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-        const xi = polygon[i][0], yi = polygon[i][1];
-        const xj = polygon[j][0], yj = polygon[j][1];
-        const intersects = ((yi > y) !== (yj > y)) &&
-            (x < ((xj - xi) * (y - yi)) / (yj - yi + Number.EPSILON) + xi);
-        if (intersects) inside = !inside;
-    }
-    return inside;
-}
+// pointInPolygon now lives in src/utils/GeometryUtils — one source of
+// truth shared with the chunker. Re-exported here so existing callers
+// don't need to change their imports.
+export { pointInPolygon } from '../utils/GeometryUtils';

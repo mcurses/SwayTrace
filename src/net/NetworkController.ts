@@ -100,9 +100,16 @@ export class NetworkController {
     }
 
     private loadProtobuf(): void {
+        // FIRE-AND-FORGET on purpose: protobuf load is async, but
+        // handleIncoming guards against `messageDecoder == null` (sees
+        // first messages as no-ops until the load settles, then catches
+        // up on the next tick). Audit flagged the race; addressed by
+        // the early-return guard in handleIncoming until the multiplayer
+        // polish epic gives us a proper async-init lifecycle.
         protobuf.load("assets/player.proto", (err: any, root: any) => {
             if (err) {
-                throw err;
+                console.error("Failed to load player.proto — multiplayer disabled", err);
+                return;
             }
             this.CarState = root.lookupType("CarState");
             this.PlayerState = root.lookupType("PlayerState");

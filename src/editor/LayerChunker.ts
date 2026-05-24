@@ -61,17 +61,10 @@ export interface ChunkResult {
     sampleAnnotations: SampleAnnotation[];
 }
 
-function pointInPolygonChunker(x: number, y: number, polygon: number[][]): boolean {
-    let inside = false;
-    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-        const xi = polygon[i][0], yi = polygon[i][1];
-        const xj = polygon[j][0], yj = polygon[j][1];
-        const intersects = ((yi > y) !== (yj > y)) &&
-            (x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi);
-        if (intersects) inside = !inside;
-    }
-    return inside;
-}
+// pointInPolygon moved to src/utils/GeometryUtils — one source of truth
+// for the editor + runtime point-in-polygon test. Old local copy
+// removed; alias the import name to keep the call sites readable.
+import { pointInPolygon as pointInPolygonChunker } from '../utils/GeometryUtils';
 
 function sampleToNodeIndex(sFrac: number, nodeCount: number, nodeFracs?: number[]): number {
     if (nodeFracs && nodeFracs.length === nodeCount) {
