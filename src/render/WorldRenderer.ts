@@ -724,8 +724,7 @@ export class WorldRenderer {
         light: { angle: number; elevation: number },
         players: { [key: string]: Player } | undefined,
     ): void {
-        const layerSpan = hi - lo;
-        if (layerSpan <= 0) return;
+        if (hi - lo <= 0) return;
         const kLo = worldScale * factorForLayer(lo);
         const kHi = worldScale * factorForLayer(hi);
         const fromIsLo = ramp.fromLayer === lo;
@@ -746,176 +745,236 @@ export class WorldRenderer {
         const s0 = project(0); const s1 = project(1);
         const s2 = project(2); const s3 = project(3);
 
-        // Identify which screen corners are on the LOW side (painted at
-        // kLo) vs the HIGH side (kHi). v0/v3 = fromLayer side, v1/v2 =
-        // toLayer side per buildSeamPolygon.
-        const lowSidePlus  = fromIsLo ? s0 : s1; // +n side, low
-        const lowSideMinus = fromIsLo ? s3 : s2; // -n side, low
-        const hiSidePlus   = fromIsLo ? s1 : s0;
-        const hiSideMinus  = fromIsLo ? s2 : s3;
-
         // KEEP IN SYNC with drawShadowsForReceiver.
         const HEIGHT_PER_LAYER = 10;
         const lightAngle = light.angle * Math.PI / 180;
         const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
-        const sx = Math.sin(lightAngle) / lightElevation;
-        const sy = -Math.cos(lightAngle) / lightElevation;
+        const lightDirX = Math.sin(lightAngle) / lightElevation;
+        const lightDirY = -Math.cos(lightAngle) / lightElevation;
 
         const CAR_HEIGHT = 1.5;
         const CAR_STAMP_STEPS = 6;
+        const ELLIPSE_SAMPLES = 32; // smooth enough for an unbanded shadow edge
 
-        const N = Math.max(1, Math.round(layerSpan));
-        for (let i = 0; i < N; i++) {
-            const tLow = i / N;
-            const tHigh = (i + 1) / N;
-            const tMid = (tLow + tHigh) * 0.5;
-            const receiverLayer = lo + tMid * layerSpan;
-            const kMid = kLo + (kHi - kLo) * tMid;
-            const factorMid = kMid / worldScale;
+        // Linear-algebra setup for per-vertex shadow projection.
+        //
+        // We treat the warp polygon as a parallelogram in world (v0 + t·A
+        // + s·B = P) and find each world point P's (t, s) parameters by
+        // inverting the 2x2 matrix [A B]. Then we use the SAME (t, s) to
+        // bilinearly interpolate the four screen corners, which matches
+        // the warp's own two-triangle tessellation closely enough that
+        // shadows sit on the ramp without sliding off.
+        //
+        // (t, s) convention:
+        //   v0 → (0, 0)   v1 → (1, 0)   v2 → (1, 1)   v3 → (0, 1)
+        // so t increases LOW-to-HIGH along the ramp's tangent and s
+        // increases +n to −n across the road's width.
+        const ax = poly[1][0] - poly[0][0];
+        const ay = poly[1][1] - poly[0][1];
+        const bx = poly[3][0] - poly[0][0];
+        const by = poly[3][1] - poly[0][1];
+        const det = ax * by - ay * bx;
+        if (Math.abs(det) < 1e-6) return;
+        const invDet = 1 / det;
 
-            // Strip quad in screen space (lerp warp corners).
-            const lerp2 = (a: [number, number], b: [number, number], t: number): [number, number] =>
-                [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-            const stripCorners: Array<[number, number]> = [
-                lerp2(lowSidePlus, hiSidePlus, tLow),    // strip's low-side +n
-                lerp2(lowSidePlus, hiSidePlus, tHigh),   // strip's hi-side +n
-                lerp2(lowSideMinus, hiSideMinus, tHigh), // strip's hi-side -n
-                lerp2(lowSideMinus, hiSideMinus, tLow),  // strip's low-side -n
-            ];
+        // receiver layer along the warp: t=0 ⇒ fromLayer, t=1 ⇒ toLayer.
+        // (Handles up-ramps and down-ramps identically because we follow
+        // the polygon's intrinsic v0→v1 axis, not the lo/hi labels.)
+        const fromLayer = ramp.fromLayer;
+        const toLayer = ramp.toLayer;
+        const layerDelta = toLayer - fromLayer;
+        const recvLayer = (t: number): number => fromLayer + t * layerDelta;
 
-            ctx.save();
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-            // Clip to the strip quad — every shadow silhouette painted
-            // inside this save/restore is masked to this slice of the
-            // warp.
-            ctx.beginPath();
-            ctx.moveTo(stripCorners[0][0], stripCorners[0][1]);
-            ctx.lineTo(stripCorners[1][0], stripCorners[1][1]);
-            ctx.lineTo(stripCorners[2][0], stripCorners[2][1]);
-            ctx.lineTo(stripCorners[3][0], stripCorners[3][1]);
-            ctx.closePath();
-            ctx.clip();
+        // tFor: project a world point onto the warp's tangent axis to
+        // get its t parameter. Used to read the receiver layer "above"
+        // each caster vertex (the shadow ground height is whatever
+        // the warp's surface layer is at that XY).
+        const tFor = (Px: number, Py: number): number => {
+            const cx = Px - poly[0][0];
+            const cy = Py - poly[0][1];
+            return (cx * by - cy * bx) * invDet;
+        };
 
-            // Single Path2D union of every caster's silhouette in SCREEN
-            // coords (we manually project each vertex by `kMid`). Then
-            // fill once with multiply blend so overlapping shadows
-            // don't double-darken.
-            ctx.beginPath();
-            let added = false;
-            const worldToScreen = (wx: number, wy: number): [number, number] => [
-                canvasCenterX + (wx - pivotX) * kMid,
-                canvasCenterY + (wy - pivotY) * kMid,
-            ];
+        // warpScreen: given a world point P, find its (t, s) on the
+        // warp and bilinearly interpolate the four screen corners. The
+        // returned screen position sits on the warp's tilted surface
+        // exactly where the renderer would have painted P.
+        const warpScreen = (Px: number, Py: number): [number, number] => {
+            const cx = Px - poly[0][0];
+            const cy = Py - poly[0][1];
+            const t = (cx * by - cy * bx) * invDet;
+            const s = (ax * cy - ay * cx) * invDet;
+            const sxOut = s0[0]
+                + t * (s1[0] - s0[0])
+                + s * (s3[0] - s0[0])
+                + t * s * ((s2[0] - s3[0]) - (s1[0] - s0[0]));
+            const syOut = s0[1]
+                + t * (s1[1] - s0[1])
+                + s * (s3[1] - s0[1])
+                + t * s * ((s2[1] - s3[1]) - (s1[1] - s0[1]));
+            return [sxOut, syOut];
+        };
 
-            // 1. Mountain shadows (same physics as drawShadowsForReceiver:
-            //    base-cut frustum + above-receiver rings, both projected
-            //    in the light direction by the receiver-relative height).
-            for (const f of track.getTerrainFeatures()) {
-                if (f.kind !== 'mountain') continue;
-                const peakL = Math.max(f.baseLayer, f.peakLayer);
-                const baseL = Math.min(f.baseLayer, f.peakLayer);
-                if (peakL <= receiverLayer) continue;
-                const featureLayerSpan = peakL - baseL;
-                if (featureLayerSpan <= 0) continue;
-                const tCut = Math.max(0, Math.min(1, (receiverLayer - baseL) / featureLayerSpan));
-                const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
-                if (cutRadius > 0) {
-                    const center = worldToScreen(f.x, f.y);
-                    ctx.moveTo(center[0] + cutRadius * kMid, center[1]);
-                    ctx.ellipse(center[0], center[1], cutRadius * kMid, cutRadius * kMid * 0.7, 0, 0, Math.PI * 2);
-                    added = true;
-                }
-                const rings = expandMountainRings(f);
-                for (const r of rings) {
-                    const h = r.layer - receiverLayer;
-                    if (h <= 0) continue;
-                    const cx = r.x + sx * h * HEIGHT_PER_LAYER;
-                    const cy = r.y + sy * h * HEIGHT_PER_LAYER;
-                    const center = worldToScreen(cx, cy);
-                    ctx.moveTo(center[0] + r.radius * kMid, center[1]);
-                    ctx.ellipse(center[0], center[1], r.radius * kMid, r.radius * kMid * 0.7, 0, 0, Math.PI * 2);
-                    added = true;
-                }
+        // Tracing helper: walk a world-space ring of vertices, project
+        // each one via the per-vertex shadow physics, and add the
+        // resulting screen polygon to the current path. Vertices whose
+        // local cast height is non-positive (caster at-or-below the
+        // ramp at that XY) get pinned to their original position via
+        // h=0 — keeps the polygon valid instead of leaving holes that
+        // confuse Canvas2D's even-odd fill.
+        const tracePolygon = (
+            ctxLocal: CanvasRenderingContext2D,
+            vertsWorld: (i: number) => [number, number],
+            count: number,
+            casterLayer: number,
+        ): boolean => {
+            if (count < 3) return false;
+            for (let i = 0; i < count; i++) {
+                const v = vertsWorld(i);
+                const t_v = tFor(v[0], v[1]);
+                const h = Math.max(0, casterLayer - recvLayer(t_v));
+                const off = h * HEIGHT_PER_LAYER;
+                const wx = v[0] + lightDirX * off;
+                const wy = v[1] + lightDirY * off;
+                const sc = warpScreen(wx, wy);
+                if (i === 0) ctxLocal.moveTo(sc[0], sc[1]);
+                else ctxLocal.lineTo(sc[0], sc[1]);
+            }
+            ctxLocal.closePath();
+            return true;
+        };
+
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        // Clip to the WHOLE warp polygon (no strips, no boundaries).
+        ctx.beginPath();
+        ctx.moveTo(s0[0], s0[1]);
+        ctx.lineTo(s1[0], s1[1]);
+        ctx.lineTo(s2[0], s2[1]);
+        ctx.lineTo(s3[0], s3[1]);
+        ctx.closePath();
+        ctx.clip();
+
+        ctx.beginPath();
+        let added = false;
+
+        // ── 1. Mountains ──
+        for (const f of track.getTerrainFeatures()) {
+            if (f.kind !== 'mountain') continue;
+            const peakL = Math.max(f.baseLayer, f.peakLayer);
+            const baseL = Math.min(f.baseLayer, f.peakLayer);
+            // Skip mountains whose peak sits below the entire ramp range.
+            if (peakL <= Math.min(fromLayer, toLayer)) continue;
+            const featureSpan = peakL - baseL;
+            if (featureSpan <= 0) continue;
+
+            // Frustum-base disk. The cut radius depends on receiver
+            // layer, which varies across the warp — use the receiver at
+            // the mountain centre as a representative value (the disk
+            // is anchored at the centre, so this is the right reference
+            // height for the conic-section reading).
+            const t_center = tFor(f.x, f.y);
+            const L_recv_center = recvLayer(t_center);
+            const tCut = Math.max(0, Math.min(1, (L_recv_center - baseL) / featureSpan));
+            const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
+            if (cutRadius > 0) {
+                if (tracePolygon(
+                    ctx,
+                    (i) => {
+                        const theta = (i / ELLIPSE_SAMPLES) * Math.PI * 2;
+                        return [f.x + cutRadius * Math.cos(theta), f.y + cutRadius * Math.sin(theta) * 0.7];
+                    },
+                    ELLIPSE_SAMPLES,
+                    baseL,
+                )) added = true;
             }
 
-            // 2. Bridge / road chunks at integer layer > receiverLayer.
-            //    Each chunk polygon shifted by (cLayer − receiverLayer) ×
-            //    HEIGHT × light_dir in WORLD, then projected to SCREEN.
-            const extras = track.getExtraBoundariesForRender();
-            const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
-            for (let ci = 0; ci < extras.length; ci++) {
-                const cLayer = extraLayers?.[ci] ?? 0;
-                if (cLayer <= receiverLayer) continue;
-                const offX = sx * (cLayer - receiverLayer) * HEIGHT_PER_LAYER;
-                const offY = sy * (cLayer - receiverLayer) * HEIGHT_PER_LAYER;
-                for (const ring of extras[ci]) {
-                    if (ring.length < 3) continue;
-                    const first = worldToScreen(ring[0][0] + offX, ring[0][1] + offY);
-                    ctx.moveTo(first[0], first[1]);
-                    for (let j = 1; j < ring.length; j++) {
-                        const p = worldToScreen(ring[j][0] + offX, ring[j][1] + offY);
-                        ctx.lineTo(p[0], p[1]);
-                    }
-                    ctx.closePath();
-                    added = true;
-                }
+            // Above-receiver rings. Each ring is an ellipse caster at
+            // its own layer; sample the ellipse boundary and let
+            // tracePolygon apply the per-vertex offset.
+            const rings = expandMountainRings(f);
+            for (const r of rings) {
+                if (r.layer <= Math.min(fromLayer, toLayer)) continue;
+                if (tracePolygon(
+                    ctx,
+                    (i) => {
+                        const theta = (i / ELLIPSE_SAMPLES) * Math.PI * 2;
+                        return [r.x + r.radius * Math.cos(theta), r.y + r.radius * Math.sin(theta) * 0.7];
+                    },
+                    ELLIPSE_SAMPLES,
+                    r.layer,
+                )) added = true;
             }
-
-            // 3. Car shadows (same wheel-to-roof stamp sweep as the
-            //    per-layer shadow pass — anchored at the wheels so the
-            //    silhouette doesn't float off the warp surface).
-            if (players) {
-                for (const id in players) {
-                    const car = players[id]?.car;
-                    if (!car) continue;
-                    const carLayer = car.layer ?? 0;
-                    const carZ = Math.max(0, car.z ?? 0);
-                    const heightUnits = (carLayer - receiverLayer) * HEIGHT_PER_LAYER + CAR_HEIGHT + carZ;
-                    if (heightUnits <= 0) continue;
-                    const maxOffX = sx * heightUnits;
-                    const maxOffY = sy * heightUnits;
-                    const w = car.carType.dimensions.width / 2;
-                    const len = car.carType.dimensions.length / 2;
-                    const cosA = Math.cos(car.angle);
-                    const sinA = Math.sin(car.angle);
-                    const baseX = car.position.x;
-                    const baseY = car.position.y;
-                    const corners: Array<[number, number]> = [
-                        [-w, -len], [w, -len], [w, len], [-w, len],
-                    ];
-                    for (let s = 0; s <= CAR_STAMP_STEPS; s++) {
-                        const t = s / CAR_STAMP_STEPS;
-                        const cx = baseX + maxOffX * t;
-                        const cy = baseY + maxOffY * t;
-                        const p0 = worldToScreen(
-                            cx + corners[0][0] * cosA - corners[0][1] * sinA,
-                            cy + corners[0][0] * sinA + corners[0][1] * cosA,
-                        );
-                        ctx.moveTo(p0[0], p0[1]);
-                        for (let j = 1; j < 4; j++) {
-                            const p = worldToScreen(
-                                cx + corners[j][0] * cosA - corners[j][1] * sinA,
-                                cy + corners[j][0] * sinA + corners[j][1] * cosA,
-                            );
-                            ctx.lineTo(p[0], p[1]);
-                        }
-                        ctx.closePath();
-                    }
-                    added = true;
-                }
-            }
-
-            if (added) {
-                ctx.globalCompositeOperation = 'multiply';
-                // Same shadow strength as drawShadowsForReceiver (0.45)
-                // scaled by the current layer alpha (carries any bridge
-                // fade applied to the HIGH chunk's pass).
-                ctx.globalAlpha = 0.45 * layerAlpha;
-                ctx.fillStyle = 'rgba(0, 0, 0, 1)';
-                ctx.fill();
-            }
-            ctx.restore();
         }
+
+        // ── 2. Bridge / road chunks at integer layer > the lowest end
+        // of the ramp. Per-vertex projection sheers the silhouette to
+        // match the warp's tilt without strip seams.
+        const extras = track.getExtraBoundariesForRender();
+        const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
+        const minRampLayer = Math.min(fromLayer, toLayer);
+        for (let ci = 0; ci < extras.length; ci++) {
+            const cLayer = extraLayers?.[ci] ?? 0;
+            if (cLayer <= minRampLayer) continue;
+            for (const ring of extras[ci]) {
+                if (tracePolygon(ctx, (i) => [ring[i][0], ring[i][1]], ring.length, cLayer)) added = true;
+            }
+        }
+
+        // ── 3. Cars ──
+        if (players) {
+            for (const id in players) {
+                const car = players[id]?.car;
+                if (!car) continue;
+                const carLayer = car.layer ?? 0;
+                const carZ = Math.max(0, car.z ?? 0);
+                // Use the receiver at the car's position to size the
+                // stamp sweep length (per-vertex h still varies along
+                // the sweep through tracePolygon).
+                const t_car = tFor(car.position.x, car.position.y);
+                const L_recv_car = recvLayer(t_car);
+                const headHeight = (carLayer - L_recv_car) * HEIGHT_PER_LAYER + CAR_HEIGHT + carZ;
+                if (headHeight <= 0) continue;
+                const maxOffX = lightDirX * headHeight;
+                const maxOffY = lightDirY * headHeight;
+                const w = car.carType.dimensions.width / 2;
+                const len = car.carType.dimensions.length / 2;
+                const cosA = Math.cos(car.angle);
+                const sinA = Math.sin(car.angle);
+                const corners: Array<[number, number]> = [
+                    [-w, -len], [w, -len], [w, len], [-w, len],
+                ];
+                for (let s = 0; s <= CAR_STAMP_STEPS; s++) {
+                    const tau = s / CAR_STAMP_STEPS;
+                    const cx = car.position.x + maxOffX * tau;
+                    const cy = car.position.y + maxOffY * tau;
+                    // The stamp is already at its projected world
+                    // position (we apply the light offset HERE rather
+                    // than letting tracePolygon do it), so cast at the
+                    // ramp's surface layer (height 0 ⇒ no extra shift).
+                    if (tracePolygon(
+                        ctx,
+                        (i) => [
+                            cx + corners[i][0] * cosA - corners[i][1] * sinA,
+                            cy + corners[i][0] * sinA + corners[i][1] * cosA,
+                        ],
+                        4,
+                        recvLayer(tFor(cx, cy)),
+                    )) added = true;
+                }
+            }
+        }
+
+        if (added) {
+            ctx.globalCompositeOperation = 'multiply';
+            // Same shadow strength as drawShadowsForReceiver (0.45)
+            // scaled by the current layer alpha (carries any bridge
+            // fade applied to the HIGH chunk's pass).
+            ctx.globalAlpha = 0.45 * layerAlpha;
+            ctx.fillStyle = 'rgba(0, 0, 0, 1)';
+            ctx.fill();
+        }
+        ctx.restore();
     }
 
     private ensureBgSpriteLoaded(src: string): HTMLImageElement | undefined {
