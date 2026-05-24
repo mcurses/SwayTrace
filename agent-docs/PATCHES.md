@@ -24,4 +24,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P022 | DayCycleHUD: live light readout (angle/elev/shadow) + window.__SWAYTRACE_LIGHT__ for diagnosing missing-shadow bug | Done | 42de316 |
 | P023 | TEMP: bypass static shadow path cache + DUMP_SHADOWS diagnostic | WIP | 97b37c6 + e57cb54 |
 | P024 | shadow diagnostics moved from console.log to debug HUD (per-layer L/skip/casters/alpha block) | Done | c0801a3 |
-| P025 | shadow stats also emitted to live-debug session log (kind: shadowStats, 4Hz) so I can read them server-side | WIP | — |
+| P025 | shadow stats also emitted to live-debug session log (kind: shadowStats, 4Hz) so I can read them server-side | Done | 3a8b7c1 |
