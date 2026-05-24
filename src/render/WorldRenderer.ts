@@ -604,10 +604,25 @@ export class WorldRenderer {
 
         let pixelProbe: { center: number; players: Record<string, number> } | null = null;
         if (added) {
-            // Two source-in fills: cached static path + fresh dynamic
-            // (car) path. Both clip to the road mask stamped at step 2.
-            sctx.fill(staticPath);
-            sctx.fill(dynamicPath);
+            // P027 — single source-in fill of (static + dynamic) combined.
+            //
+            // The previous "two fills with source-in" was wrong: source-in
+            // clips the new shape to the EXISTING canvas content, which
+            // after the first fill is just (road ∩ staticPath). So the
+            // dynamic (car) fill got clipped to wherever a static shadow
+            // happened to land — not the road. Cars far from any
+            // mountain/bridge shadow rendered no shadow at all on flat
+            // ground (visible only on ramps, where shadows take a
+            // different code path that paints directly on ctx with
+            // multiply).
+            //
+            // Combining into one Path2D restores the original "fill the
+            // union once → source-in clips once to road" semantics that
+            // existed before the 045d135 perf split.
+            const combined = new Path2D();
+            combined.addPath(staticPath);
+            combined.addPath(dynamicPath);
+            sctx.fill(combined);
             // P026 — readback diagnostic: sample shadow canvas alpha at
             // screen center and under each car. Tells us whether the
             // source-in fill actually produced black-pixels (>0 alpha)
