@@ -577,18 +577,15 @@ class Track {
                 drawPolylineShape(ctx, this.boundaries, 1);
             }
         }
-        const shadowOffset = 14;
+        // E18.4 — legacy drop-shadow under layer>0 chunks (offset 14,14
+        // black silhouette) retired. Its (+14,+14) halo poked out past
+        // the carve at every ramp seam — visible as dark blobs at the
+        // HIGH-road corners of the warp. The proper E19 shadow pass
+        // already projects per-layer height to a real ground shadow on
+        // the LOW road, so this legacy cue is redundant cruft now.
         for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
             if ((this.extraLayerForRender[i] ?? 0) !== targetLayer) continue;
             const path = drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension);
-            if (targetLayer > 0) {
-                ctx.save();
-                ctx.translate(shadowOffset, shadowOffset);
-                ctx.fillStyle = 'rgba(0,0,0,0.45)';
-                ctx.fill(path, 'evenodd');
-                ctx.restore();
-                ctx.fillStyle = 'rgb(60,60,60)';
-            }
             ctx.fill(path, 'evenodd');
         }
 

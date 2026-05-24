@@ -66,6 +66,10 @@ export async function run({ page, outDir }) {
     const setup = await page.evaluate((trackId) => {
         const a = window.__SWAYTRACE_AGENT__;
         const g = a.game;
+        // Set window.__SWAYTRACE_RAMP_DEBUG__ = true before running this
+        // probe (e.g. from devtools, or inside the page.evaluate) to swap
+        // the warp fill to magenta + walls to cyan — useful when chasing
+        // "what is painting in the seam area" artifacts.
         g.loadTrack(trackId);
         a.enterPlayMode();
         a.suspendRemoteInterp(true);

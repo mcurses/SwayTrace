@@ -602,16 +602,24 @@ export class WorldRenderer {
                 ctx.save();
                 ctx.setTransform(1, 0, 0, 1, 0, 0);
                 ctx.globalAlpha = layerAlpha;
-                ctx.fillStyle = 'rgb(60,60,60)';
-                ctx.strokeStyle = 'rgb(0,0,0)';
-                // Match drawLayer's wall lineWidth (20) scaled by the
-                // average factor so walls stay roughly proportional. We're
-                // in screen space so use a fixed visual width; 4 reads as
-                // a road wall without dominating.
-                ctx.lineWidth = 4;
+                // Debug-toggle: window.__SWAYTRACE_RAMP_DEBUG__ === true
+                // makes the warp magenta so the harness can see exactly
+                // which pixels the warp covers vs. anything else painting
+                // in the seam area.
+                const debugColor = (typeof window !== 'undefined' && (window as any).__SWAYTRACE_RAMP_DEBUG__);
+                ctx.fillStyle = debugColor ? 'rgb(255,0,255)' : 'rgb(60,60,60)';
+                ctx.strokeStyle = debugColor ? 'rgb(0,255,255)' : 'rgb(0,0,0)';
                 ctx.lineJoin = 'round';
                 ctx.lineCap = 'round';
             }
+            // Match the screen-space thickness of the adjacent road walls
+            // (drawLayer uses lineWidth=20 in world units, so the LOW road's
+            // wall reads as ~20·kLo screen pixels and the HIGH road's as
+            // ~20·kHi). Without this the warp wall is a thin 4-pixel line
+            // and the road walls meet it at a fat ~14-pixel terminus, which
+            // visually reads as dark "blobs" sticking off the warp corners.
+            // Average of the two factors → close enough match at both ends.
+            ctx.lineWidth = 20 * (kLo + kHi) * 0.5;
 
             // Trapezoid as two triangles.
             ctx.beginPath();

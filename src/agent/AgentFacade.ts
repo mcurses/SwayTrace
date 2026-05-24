@@ -505,6 +505,13 @@ export class AgentFacade {
         return { r: d[0], g: d[1], b: d[2], a: d[3] };
     }
 
+    /** Read a single pixel from the main composite canvas at exact SCREEN x,y. */
+    samplePixelScreen(sx: number, sy: number): { r: number; g: number; b: number; a: number } {
+        const ctx = this.game['ctx'];
+        const d = ctx.getImageData(Math.round(sx), Math.round(sy), 1, 1).data;
+        return { r: d[0], g: d[1], b: d[2], a: d[3] };
+    }
+
     /**
      * E15 follow-up — parallax-aware composite sample for a specific
      * layer. Layer canvases are rendered with a per-layer parallax
