@@ -113,6 +113,9 @@ export class WorldRenderer {
     private readonly deepBackgroundRenderer = new DeepBackgroundRenderer();
     // E20 — sprite cache for editable background pattern layers.
     private readonly bgLayerSprites = new Map<string, HTMLImageElement>();
+    // E19.3 — off-screen scratch canvas reused per layer for the
+    // shadow union pass. Allocated lazily at the main canvas size.
+    private shadowCanvas: HTMLCanvasElement | null = null;
     private performanceMode: 'normal' | 'fast' = 'normal';
 
     constructor(deps: WorldRendererDeps) {
@@ -269,6 +272,157 @@ export class WorldRenderer {
         ctx.globalAlpha = 1;
     }
 
+    /**
+     * E19.3 — render shadows received by road layer `L`.
+     *
+     * Steps:
+     *   1. Lazy-allocate / clear the off-screen `shadowCanvas`.
+     *   2. drawImage(surface) at identity so the shadow canvas now
+     *      holds the road's shape (its alpha channel = road mask).
+     *   3. Switch to `source-in` + the L perspective transform.
+     *   4. Add every caster silhouette (mountain rings at layer > L,
+     *      bridge chunks at layer > L) to one Path2D, fill once with
+     *      opaque black. `source-in` clips fills to the existing road
+     *      mask, and the union of subpaths in one fill avoids the
+     *      per-caster double-darken.
+     *   5. drawImage the shadow canvas back onto the main ctx with
+     *      `multiply` + a single global alpha — one alpha contribution
+     *      per shadowed pixel regardless of how many casters covered it.
+     *   6. Restore main ctx state so the rest of the per-layer
+     *      composite (rings, trails) continues at the correct
+     *      transform + alpha.
+     */
+    private drawShadowsForReceiver(
+        ctx: CanvasRenderingContext2D,
+        L: number,
+        k: number,
+        canvasCenterX: number,
+        canvasCenterY: number,
+        pivotX: number,
+        pivotY: number,
+        layerAlpha: number,
+        surface: HTMLCanvasElement,
+        track: Track,
+        light: { angle: number; elevation: number },
+    ): void {
+        if (!this.shadowCanvas
+            || this.shadowCanvas.width !== this.canvasSizeRef.width
+            || this.shadowCanvas.height !== this.canvasSizeRef.height
+        ) {
+            this.shadowCanvas = document.createElement('canvas');
+            this.shadowCanvas.width = this.canvasSizeRef.width;
+            this.shadowCanvas.height = this.canvasSizeRef.height;
+        }
+        const sctx = this.shadowCanvas.getContext('2d');
+        if (!sctx) return;
+
+        const HEIGHT_PER_LAYER = 4;
+        const lightAngle = light.angle * Math.PI / 180;
+        const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
+        const sx = Math.sin(lightAngle) / lightElevation;
+        const sy = -Math.cos(lightAngle) / lightElevation;
+
+        // 1+2. Clear and stamp the road shape (its alpha = receive mask).
+        sctx.setTransform(1, 0, 0, 1, 0, 0);
+        sctx.globalCompositeOperation = 'source-over';
+        sctx.globalAlpha = 1;
+        sctx.clearRect(0, 0, this.shadowCanvas.width, this.shadowCanvas.height);
+        sctx.drawImage(surface, 0, 0);
+
+        // 3. Switch to source-in + the L perspective transform so
+        //    subsequent fills are clipped to road mask and drawn in
+        //    world coords with correct parallax.
+        sctx.globalCompositeOperation = 'source-in';
+        sctx.setTransform(
+            k, 0, 0, k,
+            Math.floor(canvasCenterX - pivotX * k),
+            Math.floor(canvasCenterY - pivotY * k),
+        );
+        sctx.fillStyle = 'rgba(0, 0, 0, 1)';
+
+        // Visible-rect bounds for cheap culling.
+        const halfWView = this.canvasSizeRef.width / (2 * k);
+        const halfHView = this.canvasSizeRef.height / (2 * k);
+        const viewMinX = pivotX - halfWView;
+        const viewMaxX = pivotX + halfWView;
+        const viewMinY = pivotY - halfHView;
+        const viewMaxY = pivotY + halfHView;
+
+        // 4. Build one path with EVERY shadow silhouette.
+        sctx.beginPath();
+        let added = false;
+
+        // Mountain rings whose layer > L. Each ring contributes one
+        // ellipse offset by its own (ring.layer − L) height. Adding all
+        // rings as subpaths of one fill gives the union (Canvas2D's
+        // non-zero winding handles it) → no per-mountain or per-ring
+        // double-darken.
+        for (const f of track.getTerrainFeatures()) {
+            if (f.kind !== 'mountain') continue;
+            const peak = Math.max(f.baseLayer, f.peakLayer);
+            if (peak <= L) continue;            // entire mountain at or below receiver
+            const rings = expandMountainRings(f);
+            if (rings.length === 0) continue;
+            const maxHeight = peak - L;
+            const padX = f.baseRadius + Math.abs(sx) * maxHeight * HEIGHT_PER_LAYER;
+            const padY = f.baseRadius + Math.abs(sy) * maxHeight * HEIGHT_PER_LAYER;
+            if (f.x + padX < viewMinX || f.x - padX > viewMaxX) continue;
+            if (f.y + padY < viewMinY || f.y - padY > viewMaxY) continue;
+            for (const r of rings) {
+                const h = r.layer - L;
+                if (h <= 0) continue;
+                const cx = r.x + sx * h * HEIGHT_PER_LAYER;
+                const cy = r.y + sy * h * HEIGHT_PER_LAYER;
+                sctx.moveTo(cx + r.radius, cy);
+                sctx.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
+                added = true;
+            }
+        }
+
+        // Bridge polygons at layer > L. Offset by (chunkLayer − L) ×
+        // HEIGHT_PER_LAYER. Added to the SAME path so they union with
+        // mountain shadows globally.
+        const extras = track.getExtraBoundariesForRender();
+        const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
+        for (let i = 0; i < extras.length; i++) {
+            const cLayer = extraLayers?.[i] ?? 0;
+            if (cLayer <= L) continue;
+            const offX = sx * (cLayer - L) * HEIGHT_PER_LAYER;
+            const offY = sy * (cLayer - L) * HEIGHT_PER_LAYER;
+            for (const ring of extras[i]) {
+                if (ring.length < 3) continue;
+                sctx.moveTo(ring[0][0] + offX, ring[0][1] + offY);
+                for (let j = 1; j < ring.length; j++) {
+                    sctx.lineTo(ring[j][0] + offX, ring[j][1] + offY);
+                }
+                sctx.closePath();
+                added = true;
+            }
+        }
+
+        if (added) {
+            sctx.fill();
+            // 5. Composite shadow mask back to main ctx with multiply
+            //    + a single global alpha (= shadow strength). Reset
+            //    transform on main ctx briefly so the drawImage is 1:1.
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.globalCompositeOperation = 'multiply';
+            ctx.globalAlpha = 0.45;
+            ctx.drawImage(this.shadowCanvas, 0, 0);
+            ctx.restore();
+        }
+
+        // 6. Restore main ctx to the per-layer state the loop expects.
+        ctx.setTransform(
+            k, 0, 0, k,
+            Math.floor(canvasCenterX - pivotX * k),
+            Math.floor(canvasCenterY - pivotY * k),
+        );
+        ctx.globalAlpha = layerAlpha;
+        ctx.globalCompositeOperation = 'source-over';
+    }
+
     private ensureBgSpriteLoaded(src: string): HTMLImageElement | undefined {
         const existing = this.bgLayerSprites.get(src);
         if (existing) return existing;
@@ -309,11 +463,11 @@ export class WorldRenderer {
         }
 
         const layers = track.getUsedRenderLayers();
-        // E19.3 — "ground" for shadow projection = lowest layer in use.
-        // For most tracks that's 0, but layouts that put the whole
-        // road at L=+1 or higher need the shadow pass anchored there
-        // instead of at the hard-coded 0.
-        const groundLayer = layers.length > 0 ? Math.min(...layers) : 0;
+        // E19.3 — road layers (= those that have a per-layer canvas)
+        // are physical surfaces and can RECEIVE shadows. Background
+        // layers and terrain-only layers don't receive — there's no
+        // physical surface there.
+        const roadLayerSet = new Set<number>(track.getRoadLayers());
         const px = localPlayer?.car?.position?.x ?? null;
         const py = localPlayer?.car?.position?.y ?? null;
         const playerInOwnLayer = px !== null && py !== null
@@ -413,87 +567,29 @@ export class WorldRenderer {
             );
             ctx.globalAlpha = alpha;
             if (surface) ctx.drawImage(surface, 0, 0);
-            // E19.3 — terrain + bridge shadows on the ground layer
-            // (= min(renderLayers)). ONE shadow per caster (mountain or
-            // bridge chunk) — drawing per-ring would double-darken on
-            // overlap, which isn't how shadows work in the real world.
-            // Each mountain projects its base ring offset by its full
-            // height (peakLayer − baseLayer) × HEIGHT_PER_LAYER. Each
-            // bridge chunk projects its polygon offset by (chunkLayer −
-            // groundLayer) × HEIGHT_PER_LAYER.
-            if (L === groundLayer && light) {
-                const lightAngle = light.angle * Math.PI / 180;
-                const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
-                const sx = Math.sin(lightAngle) / lightElevation;
-                const sy = -Math.cos(lightAngle) / lightElevation;
-                const HEIGHT_PER_LAYER = 4;
-                const halfWView = this.canvasSizeRef.width / (2 * k);
-                const halfHView = this.canvasSizeRef.height / (2 * k);
-                const viewMinX = pivotX - halfWView;
-                const viewMaxX = pivotX + halfWView;
-                const viewMinY = pivotY - halfHView;
-                const viewMaxY = pivotY + halfHView;
-                ctx.globalCompositeOperation = 'multiply';
 
-                // Mountain shadows — physically: each ring of the cone
-                // would cast its own ellipse offset by its own height,
-                // and those ellipses UNION on the ground (the light
-                // either reaches a ground pixel or doesn't — overlapping
-                // ring shadows don't double-block). We approximate the
-                // union by adding every ring as a subpath of ONE path
-                // and filling once per mountain — Canvas2D's non-zero
-                // winding gives one alpha contribution per mountain even
-                // when rings overlap. Two separate mountains still
-                // double-darken on overlap (small acceptable cost).
-                ctx.fillStyle = 'rgba(0,0,0,0.28)';
-                for (const f of track.getTerrainFeatures()) {
-                    if (f.kind !== 'mountain') continue;
-                    const rings = expandMountainRings(f);
-                    if (rings.length === 0) continue;
-                    // Cull off-screen: if the mountain's full footprint
-                    // (base radius around its center, padded by max
-                    // projection offset) misses the view, skip entirely.
-                    const maxH = Math.abs(f.peakLayer - f.baseLayer) * HEIGHT_PER_LAYER;
-                    const padX = f.baseRadius + Math.abs(sx) * maxH;
-                    const padY = f.baseRadius + Math.abs(sy) * maxH;
-                    if (f.x + padX < viewMinX || f.x - padX > viewMaxX) continue;
-                    if (f.y + padY < viewMinY || f.y - padY > viewMaxY) continue;
-                    ctx.beginPath();
-                    for (const r of rings) {
-                        const heightAboveBase = Math.abs(r.layer - r.featureBaseLayer);
-                        if (heightAboveBase <= 0) continue;
-                        const cx = r.x + sx * heightAboveBase * HEIGHT_PER_LAYER;
-                        const cy = r.y + sy * heightAboveBase * HEIGHT_PER_LAYER;
-                        ctx.moveTo(cx + r.radius, cy);
-                        ctx.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
-                    }
-                    ctx.fill();
-                }
-
-                // Bridge shadows — road chunks above the ground layer
-                // project their polygon onto the ground. One fill per
-                // chunk so two overlapping bridges don't double-darken.
-                ctx.fillStyle = 'rgba(0,0,0,0.25)';
-                const extras = track.getExtraBoundariesForRender();
-                const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
-                for (let i = 0; i < extras.length; i++) {
-                    const chunkLayer = extraLayers?.[i] ?? 0;
-                    if (chunkLayer <= groundLayer) continue;
-                    const offX = sx * (chunkLayer - groundLayer) * HEIGHT_PER_LAYER;
-                    const offY = sy * (chunkLayer - groundLayer) * HEIGHT_PER_LAYER;
-                    const rings = extras[i];
-                    ctx.beginPath();
-                    for (const ring of rings) {
-                        if (ring.length < 3) continue;
-                        ctx.moveTo(ring[0][0] + offX, ring[0][1] + offY);
-                        for (let j = 1; j < ring.length; j++) {
-                            ctx.lineTo(ring[j][0] + offX, ring[j][1] + offY);
-                        }
-                        ctx.closePath();
-                    }
-                    ctx.fill('evenodd');
-                }
-                ctx.globalCompositeOperation = 'source-over';
+            // E19.3 — proper per-receiving-layer shadow pass.
+            //
+            // Each road layer is a physical surface that receives
+            // shadows from anything with greater layer (= height). For
+            // receiver R, every caster at C > R projects its silhouette
+            // offset by (C − R) × HEIGHT_PER_LAYER × light_dir.
+            //
+            // ALL silhouettes (across every mountain + every bridge
+            // chunk) are added to ONE Path2D, filled once into an
+            // off-screen "shadow mask" canvas with `source-in` against
+            // the road shape → the canvas ends up with alpha=1 wherever
+            // ANY shadow falls on this road, else alpha=0. drawImage
+            // that with multiply + a single global alpha gives one
+            // alpha contribution per pixel regardless of how many
+            // casters covered it — no double-darken anywhere, and
+            // shadows are clipped to the road surface (not landing on
+            // empty bg space).
+            if (surface && light && roadLayerSet.has(L)) {
+                this.drawShadowsForReceiver(
+                    ctx, L, k, canvasCenterX, canvasCenterY, pivotX, pivotY,
+                    alpha, surface, track, light,
+                );
             }
             // E15 — paint mountain rings whose ring-layer matches L
             // directly in the composite. NOT baked into a per-layer
