@@ -1,4 +1,5 @@
 import { lightForTime, atmosphereForTime, shadowStrengthForTime, advanceTime } from "./lighting/DayCycle";
+import { mountDayCycleHUDIfDebug } from "./runtime/ui/DayCycleHUD";
 import Car from "./components/Car/Car";
 import {Dimensions, gaussianRandom, loadImage, lerp, clamp} from "./utils/Utils";
 import {InputController, InputType} from "./InputController";
@@ -707,6 +708,17 @@ class Game {
         this.modeCoordinator.initialize();
         this.editorManager = this.modeCoordinator.getEditorManager();
         this.modeManager = this.modeCoordinator.getModeManager();
+
+        // E21 — runtime day-cycle HUD. Mounted only when ?debug=1 is in
+        // the URL (or window.__SWAYTRACE_DEBUG__ is set). Lives in play
+        // mode so you can actually see the sky change as you drag.
+        mountDayCycleHUDIfDebug({
+            getTimeOfDay: () => ({
+                t: this.getActiveTimeOfDay(),
+                auto: this.isDayCycleAuto(),
+            }),
+            setTimeOfDay: (t) => this.setTimeOfDayOverride(t),
+        });
     }
 
     private handleEditorExport(bundle: ReturnType<EditorManager['toBundleAndNormalize']>['bundle'], scaledMapSize: Dimensions, finishSpawn: { x: number; y: number; angle: number } | null): void {

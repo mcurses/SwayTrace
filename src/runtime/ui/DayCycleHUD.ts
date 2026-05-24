@@ -1,0 +1,169 @@
+/**
+ * E21 — runtime day-cycle debug widget. Mounted onto document.body when
+ * `?debug=1` is in the URL (or `window.__SWAYTRACE_DEBUG__ === true`).
+ *
+ * Lives in play mode (where you can actually see the sky change). Polls
+ * Game.getActiveTimeOfDay() via rAF and pushes Game.setTimeOfDayOverride
+ * on slider drag. "Resume auto" releases the override.
+ *
+ * Plain DOM — avoids spinning up another React root + MantineProvider
+ * just for one slider. Styled to match the in-game HUD aesthetic.
+ */
+
+interface DayCycleHooks {
+    getTimeOfDay: () => { t: number; auto: boolean };
+    setTimeOfDay: (t: number | null) => void;
+}
+
+const RESOLUTION = 1000; // slider integer range; t = value / RESOLUTION
+
+export class DayCycleHUD {
+    private container: HTMLDivElement;
+    private slider: HTMLInputElement;
+    private clockLabel: HTMLSpanElement;
+    private statusLabel: HTMLSpanElement;
+    private resumeBtn: HTMLButtonElement;
+    private rafHandle: number | null = null;
+    private destroyed = false;
+
+    constructor(private hooks: DayCycleHooks) {
+        this.container = document.createElement('div');
+        this.container.id = 'daycycle-hud';
+        Object.assign(this.container.style, {
+            position: 'fixed',
+            right: '12px',
+            bottom: '60px',
+            zIndex: '900',
+            padding: '8px 10px',
+            background: 'rgba(20, 20, 24, 0.78)',
+            border: '1px solid rgba(255, 255, 255, 0.12)',
+            borderRadius: '6px',
+            color: '#ddd',
+            font: '11px / 1.2 monospace',
+            minWidth: '220px',
+            pointerEvents: 'auto',
+            backdropFilter: 'blur(4px)',
+        });
+
+        // Header line: title + clock
+        const header = document.createElement('div');
+        Object.assign(header.style, {
+            display: 'flex',
+            justifyContent: 'space-between',
+            marginBottom: '4px',
+        });
+        const title = document.createElement('span');
+        title.textContent = 'Day cycle';
+        title.style.color = '#ffd43b';
+        title.style.fontWeight = '600';
+        this.clockLabel = document.createElement('span');
+        this.clockLabel.textContent = '--:--';
+        this.clockLabel.style.fontVariantNumeric = 'tabular-nums';
+        header.appendChild(title);
+        header.appendChild(this.clockLabel);
+        this.container.appendChild(header);
+
+        // Slider
+        this.slider = document.createElement('input');
+        this.slider.type = 'range';
+        this.slider.min = '0';
+        this.slider.max = String(RESOLUTION);
+        this.slider.step = '1';
+        this.slider.value = '500';
+        this.slider.style.width = '100%';
+        this.slider.style.margin = '4px 0';
+        this.slider.addEventListener('input', () => {
+            // Slider drag → pin time-of-day (releases on Resume).
+            const t = parseInt(this.slider.value, 10) / RESOLUTION;
+            this.hooks.setTimeOfDay(t);
+        });
+        this.container.appendChild(this.slider);
+
+        // Footer line: status + resume button
+        const footer = document.createElement('div');
+        Object.assign(footer.style, {
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginTop: '2px',
+        });
+        this.statusLabel = document.createElement('span');
+        this.statusLabel.textContent = 'auto (2-min day)';
+        this.statusLabel.style.color = '#888';
+        this.resumeBtn = document.createElement('button');
+        this.resumeBtn.textContent = 'Resume auto';
+        Object.assign(this.resumeBtn.style, {
+            background: 'transparent',
+            border: '1px solid rgba(255, 255, 255, 0.25)',
+            color: '#ddd',
+            padding: '2px 6px',
+            font: '10px monospace',
+            cursor: 'pointer',
+            borderRadius: '3px',
+        });
+        this.resumeBtn.addEventListener('click', () => {
+            this.hooks.setTimeOfDay(null);
+        });
+        footer.appendChild(this.statusLabel);
+        footer.appendChild(this.resumeBtn);
+        this.container.appendChild(footer);
+
+        document.body.appendChild(this.container);
+        this.tick();
+    }
+
+    private tick = (): void => {
+        if (this.destroyed) return;
+        const { t, auto } = this.hooks.getTimeOfDay();
+        const value = Math.round(t * RESOLUTION);
+        // Don't fight a user drag — only update slider value when auto.
+        if (auto && document.activeElement !== this.slider) {
+            this.slider.value = String(value);
+        }
+        // Always update the clock + status (cheap text writes).
+        const totalMin = Math.round(t * 1440);
+        const h = Math.floor(totalMin / 60) % 24;
+        const m = totalMin % 60;
+        this.clockLabel.textContent =
+            `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
+        if (auto) {
+            this.statusLabel.textContent = 'auto (2-min day)';
+            this.statusLabel.style.color = '#888';
+            this.resumeBtn.disabled = true;
+            this.resumeBtn.style.opacity = '0.4';
+            this.resumeBtn.style.cursor = 'default';
+        } else {
+            this.statusLabel.textContent = 'paused — slider';
+            this.statusLabel.style.color = '#ffa94d';
+            this.resumeBtn.disabled = false;
+            this.resumeBtn.style.opacity = '1';
+            this.resumeBtn.style.cursor = 'pointer';
+        }
+        this.rafHandle = requestAnimationFrame(this.tick);
+    };
+
+    destroy(): void {
+        this.destroyed = true;
+        if (this.rafHandle !== null) cancelAnimationFrame(this.rafHandle);
+        this.container.remove();
+    }
+}
+
+/**
+ * Mount the day-cycle HUD if the debug flag is set. Idempotent — calling
+ * twice returns the existing instance.
+ */
+let mounted: DayCycleHUD | null = null;
+export function mountDayCycleHUDIfDebug(hooks: DayCycleHooks): DayCycleHUD | null {
+    if (mounted) return mounted;
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const enabled = params.get('debug') === '1'
+            || (window as unknown as { __SWAYTRACE_DEBUG__?: boolean }).__SWAYTRACE_DEBUG__ === true;
+        if (!enabled) return null;
+    } catch {
+        return null;
+    }
+    mounted = new DayCycleHUD(hooks);
+    return mounted;
+}
