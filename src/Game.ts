@@ -36,6 +36,7 @@ import type { TrackDecoration, LayerTransition, TrackRegion } from "./editor/Edi
 import { LayerTransitionController } from "./race/LayerTransitionController";
 import { chunkByLayer, generateCheckpointsFromCenterline } from "./editor/LayerChunker";
 import { resolveLight } from "./editor/lightStore";
+import { presetToLayers } from "./editor/backgroundPresets";
 import {EDITOR_GRID_SIZE, EDITOR_TO_WORLD_SCALE} from "./config/Scale";
 import { mountUI } from "./ui/mount";
 import { GameLoop } from "./core/GameLoop";
@@ -108,6 +109,9 @@ class Game {
     // E19.1 — resolved light vector for shadow rendering. Re-read on
     // track load (bundle.light or localStorage global default).
     private currentLight: { angle: number; elevation: number } = { angle: 135, elevation: 0.6 };
+    // E20 — editable background layers for this track. Re-read on
+    // track load; empty ⇒ renderer falls back to legacy preset bg.
+    private currentBackgroundLayers: import('./editor/EditorState').BackgroundLayer[] = [];
     // Spawn point captured by loadTrack — applied to the local car on the
     // first simStep tick after creation (the local player doesn't exist yet
     // during the initial loadTrack call).
@@ -593,6 +597,7 @@ class Game {
             deepBackground: this.deepBackgroundConfig,
             layerTransitions: this.layerTransitions,
             light: this.currentLight,
+            backgroundLayers: this.currentBackgroundLayers,
         });
 
         // Update UI with scores
@@ -766,6 +771,9 @@ class Game {
             // E19.1: resolve light (per-track override falling back to
             // localStorage global default).
             this.currentLight = this.loadLightForTrack(name);
+            // E20: load editable background layers (auto-migrated from
+            // legacy preset string by EditorState.fromBundle).
+            this.currentBackgroundLayers = this.loadBackgroundLayersForTrack(name);
         } catch (error) {
             console.error('Failed to load track:', name, error);
         }
@@ -780,6 +788,17 @@ class Game {
     private loadLightForTrack(name: string): { angle: number; elevation: number } {
         const bundle = Integrations.isCustomTrack(name) ? Integrations.getCustomTrackBundle(name) : undefined;
         return resolveLight(bundle?.light);
+    }
+
+    private loadBackgroundLayersForTrack(name: string): import('./editor/EditorState').BackgroundLayer[] {
+        if (!Integrations.isCustomTrack(name)) return [];
+        const bundle = Integrations.getCustomTrackBundle(name);
+        if (!bundle) return [];
+        if (bundle.backgroundLayers && bundle.backgroundLayers.length > 0) {
+            return bundle.backgroundLayers.map(b => ({ ...b }));
+        }
+        // Fall back to the preset migration (matches EditorState.fromBundle).
+        return presetToLayers(bundle.background);
     }
 
     private loadDecorationsForTrack(name: string): TrackDecoration[] {

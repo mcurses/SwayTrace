@@ -87,18 +87,25 @@ User picks (5/24):
 
 ## Story 20.2 — Renderer integration
 
-- [ ] `WorldRenderer` reads `track.backgroundLayers` (forwarded via
-  Game) and, in the per-layer composite pass, treats each
-  `BackgroundLayer` as another layer to paint at its declared
-  `layer`. Negative-layer factors are < 1, so backgrounds
-  naturally sit "behind".
-- [ ] `'solid'` rendering: at the per-layer transform,
-  `fillRect(visible-world-rect, color)` — that's it.
-- [ ] `'pattern'` rendering: reuse the tiled `drawImage` loop from
-  the legacy `Background.drawParallaxLayer`, but at the per-layer
-  factor instead of the legacy `z`. Sprite resolution flows
-  through the existing sprite cache.
-- [ ] Hidden layers (`visible: false`) skip the paint.
+- [x] `WorldRenderer.drawBackgroundLayers` paints visible entries
+  before the road composite. Each entry sits at its declared layer
+  via the same perspective formula `factor = H / (H − L)` the road
+  uses. Sorted by layer ascending so the deepest paints first.
+- [x] `'solid'` rendering: at the per-layer transform,
+  `fillRect(visible-world-rect, color)` covers the camera view.
+- [x] `'pattern'` rendering: tiled `drawImage` of the sprite at
+  `tileScale` over the visible rect, with positive-modulo offset
+  so the pattern parallaxes seamlessly. Sprite cache lives on the
+  renderer (`bgLayerSprites: Map<src, HTMLImageElement>`).
+- [x] Hidden layers (`visible: false`) skip the paint via the
+  initial filter.
+- [x] When `backgroundLayers` is empty, falls back to the legacy
+  `this.background.draw()` — preserves behaviour for brand-new
+  tracks that haven't authored anything yet.
+- [x] Per-layer `alpha` applied via `globalAlpha`.
+- [x] Game.ts loads `bundle.backgroundLayers` at track-load
+  (auto-migrates from preset string via `presetToLayers`) and
+  passes via `DrawFrameArgs.backgroundLayers`.
 
 ## Story 20.3 — Editor: Background Layers panel
 

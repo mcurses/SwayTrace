@@ -74,6 +74,8 @@ export interface DrawFrameArgs {
     layerTransitions?: LayerTransitionController;
     /** E19.1 — resolved light vector for shadow rendering. */
     light?: { angle: number; elevation: number };
+    /** E20 — editable parallax background layers. When present, replaces legacy preset BG. */
+    backgroundLayers?: import('../editor/EditorState').BackgroundLayer[];
 }
 
 export class WorldRenderer {
@@ -108,6 +110,8 @@ export class WorldRenderer {
     private popups: TimeDeltaPopup[] = [];
     private readonly decorationRenderer = new DecorationRenderer();
     private readonly deepBackgroundRenderer = new DeepBackgroundRenderer();
+    // E20 — sprite cache for editable background pattern layers.
+    private readonly bgLayerSprites = new Map<string, HTMLImageElement>();
     private performanceMode: 'normal' | 'fast' = 'normal';
 
     constructor(deps: WorldRendererDeps) {
@@ -186,6 +190,91 @@ export class WorldRenderer {
      * Falls back to the legacy single full canvas when no per-layer
      * canvases are set (older paths / spectator).
      */
+    /**
+     * E20 — paint editable background layers. Each entry sits at its
+     * declared perspective layer (negative integer ⇒ factor < 1 ⇒
+     * scrolls slower than world motion). `solid` fills the visible
+     * world rect with a colour; `pattern` tiles a sprite. Painted
+     * deepest-first so a foreground bg layer overlays the deeper one.
+     */
+    private drawBackgroundLayers(
+        ctx: CanvasRenderingContext2D,
+        layers: import('../editor/EditorState').BackgroundLayer[],
+        worldScale: number,
+    ): void {
+        // Sort ascending by layer so the most-negative (farthest) paints first.
+        const visible = layers.filter(l => l.visible).slice().sort((a, b) => a.layer - b.layer);
+        if (visible.length === 0) return;
+
+        const CAMERA_HEIGHT = 20;
+        const MAX_FACTOR = 10;
+        const factorForLayer = (L: number) => {
+            const distance = CAMERA_HEIGHT - L;
+            const minDistance = CAMERA_HEIGHT / MAX_FACTOR;
+            return distance < minDistance ? MAX_FACTOR : CAMERA_HEIGHT / distance;
+        };
+
+        const cs = this.canvasSizeRef;
+        const cam = this.camera.position;
+        const pivotX = cs.width / (2 * worldScale) - cam.x;
+        const pivotY = cs.height / (2 * worldScale) - cam.y;
+        const canvasCenterX = cs.width / 2;
+        const canvasCenterY = cs.height / 2;
+
+        for (const layer of visible) {
+            const factor = factorForLayer(layer.layer);
+            const k = worldScale * factor;
+            const halfW = cs.width / (2 * k);
+            const halfH = cs.height / (2 * k);
+            ctx.save();
+            ctx.setTransform(
+                k, 0, 0, k,
+                Math.floor(canvasCenterX - pivotX * k),
+                Math.floor(canvasCenterY - pivotY * k),
+            );
+            ctx.globalAlpha = layer.alpha ?? 1;
+
+            if (layer.kind === 'solid' && layer.color) {
+                ctx.fillStyle = layer.color;
+                ctx.fillRect(pivotX - halfW, pivotY - halfH, halfW * 2, halfH * 2);
+            } else if (layer.kind === 'pattern' && layer.sprite) {
+                const img = this.ensureBgSpriteLoaded(layer.sprite);
+                if (img && img.complete && img.naturalWidth > 0) {
+                    const scale = layer.tileScale ?? 1;
+                    const tileW = img.naturalWidth * scale;
+                    const tileH = img.naturalHeight * scale;
+                    // Camera-relative offset modulo tile size, so the
+                    // pattern parallaxes with the world but tiles seam-
+                    // lessly across the visible rect.
+                    const mod = (n: number, m: number) => ((n % m) + m) % m;
+                    const offX = mod(-pivotX, tileW);
+                    const offY = mod(-pivotY, tileH);
+                    const startX = pivotX - halfW - offX - tileW;
+                    const startY = pivotY - halfH - offY - tileH;
+                    const endX = pivotX + halfW + tileW;
+                    const endY = pivotY + halfH + tileH;
+                    for (let x = startX; x < endX; x += tileW) {
+                        for (let y = startY; y < endY; y += tileH) {
+                            ctx.drawImage(img, x, y, tileW, tileH);
+                        }
+                    }
+                }
+            }
+
+            ctx.restore();
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    private ensureBgSpriteLoaded(src: string): HTMLImageElement | undefined {
+        const existing = this.bgLayerSprites.get(src);
+        if (existing) return existing;
+        const img = new Image();
+        img.src = src;
+        this.bgLayerSprites.set(src, img);
+        return img;
+    }
+
     private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, _frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }): void {
         const MIN_ALPHA = 0.35;
         const FADE_DEPTH = 60;           // polygon depth (world units) for the inner depth gradient
@@ -469,7 +558,7 @@ export class WorldRenderer {
     }
 
     drawFrame(ctx: CanvasRenderingContext2D, args: DrawFrameArgs): void {
-        const { localPlayer, players, showCheckpoints, lapCounter, track, worldScale, frameStepMs, trailRenderTimeMs, light } = args;
+        const { localPlayer, players, showCheckpoints, lapCounter, track, worldScale, frameStepMs, trailRenderTimeMs, light, backgroundLayers } = args;
         const decorations = args.decorations ?? [];
         const localPlayerLayer = args.localPlayerLayer ?? 0;
         const deepBackground = args.deepBackground;
@@ -499,7 +588,12 @@ export class WorldRenderer {
             deepBackground, localPlayerLayer,
         );
 
-        if (this.background) {
+        // E20 — editable per-track background layers. When present
+        // they replace the legacy preset background; otherwise fall
+        // back to whatever preset was wired at construction.
+        if (backgroundLayers && backgroundLayers.length > 0) {
+            this.drawBackgroundLayers(ctx, backgroundLayers, worldScale);
+        } else if (this.background) {
             this.background.draw(ctx, this.camera.position, {
                 width: this.canvasSizeRef.width / worldScale,
                 height: this.canvasSizeRef.height / worldScale
