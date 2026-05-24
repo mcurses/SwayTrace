@@ -26,4 +26,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P024 | shadow diagnostics moved from console.log to debug HUD (per-layer L/skip/casters/alpha block) | Done | c0801a3 |
 | P025 | shadow stats also emitted to live-debug session log (kind: shadowStats, 4Hz) so I can read them server-side | Done | 3a8b7c1 |
 | P026 | shadowStats: pixel-readback alpha from shadow canvas (center + per-car) to distinguish empty path vs lost composite | Done | 9f21abd |
-| P027 | FIX: flat-layer shadow source-in only clipped the FIRST fill to road; second (car) fill was clipped to staticPath. Combine into one Path2D. | WIP | — |
+| P027 | FIX: flat-layer shadow source-in only clipped the FIRST fill to road; second (car) fill was clipped to staticPath. Combine into one Path2D. | Done | a4e196e |
