@@ -21,4 +21,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P019 | Geo-layer snap was too aggressive: cars driving on the layer-0 road UNDER a bridge XY got promoted to the bridge layer (since `geoLayerAt` returns the HIGHEST containing layer) and then bonked the bridge's edge wall mid-loop. Fix: new `Track.geoLayerSnapTarget(x, y, currentLayer)` returns null if the car's current layer's chunk still contains it. Bridge promotion stays the job of `LayerTransitionController` polygons (P012); the snap only fires when the current layer's chunk no longer contains the car. | Done | 504b05c |
 | P020 | day-cycle: lower noon elevation so shadows stay visible at midday (0.15..0.9 → 0.12..0.62) | Done | 9e289e2 |
 | P021 | ramp self-shadow: skip a ramp's own from/to-layer chunks when casting onto its warp | Done | 94b89d3 |
-| P022 | DayCycleHUD: live light readout (angle/elev/shadow) + window.__SWAYTRACE_LIGHT__ for diagnosing missing-shadow bug | WIP | — |
+| P022 | DayCycleHUD: live light readout (angle/elev/shadow) + window.__SWAYTRACE_LIGHT__ for diagnosing missing-shadow bug | Done | 42de316 |
