@@ -410,6 +410,77 @@ export class AgentFacade {
         return { r: d[0], g: d[1], b: d[2], a: d[3] };
     }
 
+    /**
+     * E18.4 — diagnostics for every active ramp transition. Returns the
+     * gameplay polygon (world units), the renderExtension scalar, and
+     * the four screen-space corner positions the renderer will project
+     * for the tilted warp at the current camera/canvas state. Lets the
+     * ramp-eval probe inspect geometry numerically (no screenshot
+     * needed for "is the warp where I think it is").
+     */
+    getRampDiagnostics(): Array<{
+        id: string;
+        fromLayer: number;
+        toLayer: number;
+        polygon: number[][];
+        renderExtension: number;
+        warpScreen: { v0: [number, number]; v1: [number, number]; v2: [number, number]; v3: [number, number] };
+        factorLo: number;
+        factorHi: number;
+    }> {
+        const lt: any = this.game['layerTransitions'];
+        const transitions: any[] = lt?.getTransitions?.() ?? [];
+        if (transitions.length === 0) return [];
+        const cs = this.game['canvasSize'];
+        const ws = this.game['worldScale'] ?? 1;
+        const cam = this.game['camera'];
+        if (!cs || !cam) return [];
+        const canvasCenterX = cs.width / 2;
+        const canvasCenterY = cs.height / 2;
+        const pivotX = canvasCenterX / ws - cam.position.x;
+        const pivotY = canvasCenterY / ws - cam.position.y;
+        // KEEP IN SYNC with WorldRenderer.compositeTrack's perspective constants.
+        const CAMERA_HEIGHT = 20;
+        const MAX_FACTOR = 10;
+        const factor = (L: number): number => {
+            const distance = CAMERA_HEIGHT - L;
+            const minDistance = CAMERA_HEIGHT / MAX_FACTOR;
+            return distance < minDistance ? MAX_FACTOR : CAMERA_HEIGHT / distance;
+        };
+        const out: Array<any> = [];
+        for (const t of transitions) {
+            if (t.fromLayer === t.toLayer || !t.polygon || t.polygon.length < 4) continue;
+            const lo = Math.min(t.fromLayer, t.toLayer);
+            const hi = Math.max(t.fromLayer, t.toLayer);
+            const fromIsLo = t.fromLayer === lo;
+            const kLo = ws * factor(lo);
+            const kHi = ws * factor(hi);
+            const kFor = (idx: number): number => {
+                const isFromSide = idx === 0 || idx === 3;
+                const onLow = isFromSide ? fromIsLo : !fromIsLo;
+                return onLow ? kLo : kHi;
+            };
+            const screen = (idx: number): [number, number] => {
+                const k = kFor(idx);
+                return [
+                    canvasCenterX + (t.polygon[idx][0] - pivotX) * k,
+                    canvasCenterY + (t.polygon[idx][1] - pivotY) * k,
+                ];
+            };
+            out.push({
+                id: t.id,
+                fromLayer: t.fromLayer,
+                toLayer: t.toLayer,
+                polygon: t.polygon.map((p: number[]) => [p[0], p[1]]),
+                renderExtension: t.renderExtension ?? 0,
+                warpScreen: { v0: screen(0), v1: screen(1), v2: screen(2), v3: screen(3) },
+                factorLo: factor(lo),
+                factorHi: factor(hi),
+            });
+        }
+        return out;
+    }
+
     /** Read pixel from per-layer trails canvas at WORLD XY. */
     samplePixelTrails(layer: number, wx: number, wy: number): { r: number; g: number; b: number; a: number } | null {
         const trails = this.game['trailsByLayer']?.get(layer);

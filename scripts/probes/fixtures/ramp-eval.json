@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "custom_rampeval",
+  "name": "RampEval",
+  "createdAt": 1779576000000,
+  "updatedAt": 1779576000000,
+  "mapSize": { "width": 1200, "height": 800 },
+  "defaultWidth": 120,
+  "resampleN": 256,
+  "applyAutoShrink": true,
+  "background": "starField",
+  "decorations": [],
+  "widthProfile": [],
+  "derived": {},
+  "centerPath": [
+    { "id": "n0", "x": 200, "y": 400, "type": "smooth", "layer": 0, "widthScale": 1 },
+    { "id": "n1", "x": 200, "y": 200, "type": "smooth", "layer": 0, "widthScale": 1 },
+    { "id": "n2", "x": 500, "y": 200, "type": "smooth", "layer": 0, "widthScale": 1 },
+    { "id": "n3", "x": 700, "y": 200, "type": "smooth", "layer": 2, "widthScale": 1 },
+    { "id": "n4", "x": 1000, "y": 200, "type": "smooth", "layer": 2, "widthScale": 1 },
+    { "id": "n5", "x": 1000, "y": 600, "type": "smooth", "layer": 2, "widthScale": 1 },
+    { "id": "n6", "x": 700, "y": 600, "type": "smooth", "layer": 2, "widthScale": 1 },
+    { "id": "n7", "x": 500, "y": 600, "type": "smooth", "layer": 0, "widthScale": 1 },
+    { "id": "n8", "x": 200, "y": 600, "type": "smooth", "layer": 0, "widthScale": 1 }
+  ],
+  "finishLine": {
+    "a": { "x": 160, "y": 400 },
+    "b": { "x": 240, "y": 400 }
+  }
+}
