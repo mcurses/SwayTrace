@@ -125,9 +125,14 @@ export class WorldRenderer {
     // geometrically under a real bridge crossing.
     private layerCanvases: Map<number, HTMLCanvasElement> | null = null;
     // E14.3 — last per-frame computed alpha per layer. Diagnostic
-    // surface for AgentFacade.getLayerAlphas; the actual gate is
-    // stateless (computed fresh each frame).
+    // surface for AgentFacade.getLayerAlphas. Stores the SMOOTHED
+    // alpha (the value actually rendered after the P033 EMA).
     private lastFrameAlpha: Map<number, number> = new Map();
+    // P033 — per-layer smoothed bridge alpha. EMA toward the per-frame
+    // geometric target so the bridge eases in/out instead of snapping
+    // at polygon edges and gate-flip boundaries. Persisted across
+    // frames; cleared on track change via setLayerCanvases.
+    private smoothedBridgeAlpha: Map<number, number> = new Map();
     // Live-debug: prev alpha per layer, for change detection. Throttle
     // for frameSnapshot heartbeat (~4Hz).
     private debugPrevAlpha: Map<number, number> = new Map();
@@ -177,6 +182,9 @@ export class WorldRenderer {
 
     setLayerCanvases(map: Map<number, HTMLCanvasElement> | null): void {
         this.layerCanvases = map;
+        // P033 — track / chunk set changed, prior fade state is for
+        // different geometry. Drop it so the next frame seeds fresh.
+        this.smoothedBridgeAlpha.clear();
     }
 
     /**
@@ -1155,12 +1163,18 @@ export class WorldRenderer {
         return this.lastShadowStats;
     }
 
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, _frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }): void {
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }): void {
         // P024 — reset diagnostics; drawShadowsForReceiver appends per call.
         this.lastShadowStats = [];
         const MIN_ALPHA = 0.35;
         const FADE_DEPTH = 60;           // polygon depth (world units) for the inner depth gradient
         const RAMP_SUPPRESS_RADIUS = 500; // distance from a transition polygon at which fade is fully active
+        // P033 — time constant for the per-layer bridge-alpha EMA. ~150ms
+        // gets us roughly two-frames-at-60fps to react, perceived as
+        // "drifts" rather than "snaps" at the polygon edge. Frame-rate
+        // independent via exp(-dt/τ) so 30fps and 144fps clients reach
+        // the same fraction of target after the same wall-clock time.
+        const SMOOTH_TAU_MS = 150;
         // E15 — perspective parallax. Drone-camera model: camera fixed at
         // height H above the track plane (layer 0). An object at layer L
         // is at distance H - L from the camera; perspective makes its
@@ -1212,19 +1226,26 @@ export class WorldRenderer {
         const debugOn = liveDebug.enabled();
         const tNow = debugOn ? performance.now() : 0;
         const wantSnapshot = debugOn && (tNow - this.debugLastSnapshotMs) >= 250;
-        const snapshotLayers: Array<{ L: number; alpha: number; d: number; bridgeOver: boolean }> = [];
+        const snapshotLayers: Array<{ L: number; alpha: number; target: number; d: number; bridgeOver: boolean }> = [];
+        // P033 — EMA blend factor: k = 1 - exp(-dt / τ). Same per frame
+        // for every layer; hoist outside the loop.
+        const emaK = 1 - Math.exp(-frameStepMs / SMOOTH_TAU_MS);
 
         for (const L of layers) {
             const surface = this.layerCanvases.get(L);
             // surface may be null for TERRAIN-ONLY layers (no road chunks).
             // We still iterate them so mountain rings + trails paint at
             // this layer's parallax factor.
-            let alpha = 1.0;
             // Compute geometric inputs once so the debug emit can see them.
             const dL = (px !== null && py !== null) ? track.distanceToLayerChunks(px, py, L) : Infinity;
             const isBridgeOverAtXY = (px !== null && py !== null && L > localPlayerLayer)
                 ? track.isUnderRealBridgeCrossing(px, py, localPlayerLayer, L)
                 : false;
+            // P033 — geometric target alpha. When the four-condition gate
+            // is true the bridge wants to fade toward MIN_ALPHA; otherwise
+            // target = 1.0 (solid). The previous code wrote this directly
+            // to `alpha`; now it's the TARGET that the EMA chases.
+            let target = 1.0;
             if (
                 L > localPlayerLayer
                 && playerInOwnLayer
@@ -1246,9 +1267,20 @@ export class WorldRenderer {
                     ? layerTransitions.distanceToNearestTransitionInvolving(px!, py!, L)
                     : Infinity;
                 const tRamp = Math.min(1, dRamp / RAMP_SUPPRESS_RADIUS);
-                const t = tDepth * tRamp;
-                alpha = 1.0 + (MIN_ALPHA - 1.0) * t;
+                // P033 — smoothstep on the geometric blend so the curve
+                // has zero derivative at the clamp boundaries (t=0/t=1).
+                // Removes the kink the linear product had at both ends.
+                const tRaw = tDepth * tRamp;
+                const t = tRaw * tRaw * (3 - 2 * tRaw);
+                target = 1.0 + (MIN_ALPHA - 1.0) * t;
             }
+            // P033 — per-layer EMA toward `target`. Seeds at 1.0 (solid)
+            // the first time a layer is touched, so initial frames don't
+            // pop in from 0. Applies to BOTH gate branches so the exit
+            // transition (target → 1.0) is also smoothed.
+            const prevAlpha = this.smoothedBridgeAlpha.get(L) ?? 1.0;
+            const alpha = prevAlpha + (target - prevAlpha) * emaK;
+            this.smoothedBridgeAlpha.set(L, alpha);
             this.lastFrameAlpha.set(L, alpha);
 
             if (debugOn) {
@@ -1273,7 +1305,7 @@ export class WorldRenderer {
                     this.debugPrevAlpha.set(L, alpha);
                 }
                 if (wantSnapshot) {
-                    snapshotLayers.push({ L, alpha, d: Number.isFinite(dL) ? +dL.toFixed(1) : Infinity, bridgeOver: isBridgeOverAtXY });
+                    snapshotLayers.push({ L, alpha, target, d: Number.isFinite(dL) ? +dL.toFixed(1) : Infinity, bridgeOver: isBridgeOverAtXY });
                 }
             }
 
