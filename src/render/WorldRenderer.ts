@@ -32,7 +32,7 @@ const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
  */
 const HEIGHT_PER_LAYER = 30;
 
-/** P024/P026 — per-layer shadow stat exposed to the debug HUD + session log. */
+/** P024 — per-layer shadow stat exposed to the debug HUD + session log. */
 export interface ShadowStat {
     L: number;
     skipped: boolean;            // true = early-exited (no caster above L)
@@ -40,13 +40,6 @@ export interface ShadowStat {
     hasDynamicCaster: boolean;
     added: boolean;              // true = path had geometry to fill
     alpha: number;               // final composite alpha (0 when skipped)
-    // P026 readback: alpha of one pixel from the shadow canvas after
-    // the source-in fill, at screen center + each car position. Lets us
-    // distinguish "path was empty" from "fill clipped to nothing" from
-    // "fill produced black pixels but multiply didn't show up". null =
-    // probe didn't run (skipped path, or canvas readback denied).
-    probeCenterAlpha?: number | null;
-    probePlayerAlphas?: Record<string, number> | null;
 }
 
 interface TimeDeltaPopup {
@@ -470,14 +463,9 @@ export class WorldRenderer {
         const angleBucket = Math.round(light.angle / 2);
         const elevBucket = Math.round(lightElevation * 50);
         const cacheKey = `${L}_${angleBucket}_${elevBucket}`;
-        // P023 — TEMPORARY: force cache miss every frame to isolate
-        // whether the cache is the cause of "shadows only visible on
-        // ramps" (playtest after audit-refactor). If shadows return,
-        // the perf cache from 045d135 has a bug; if not, look elsewhere.
-        // void cache fetch to avoid lint complaint about unused vars.
-        void this.staticShadowPathCache.get(cacheKey);
-        const staticPath = new Path2D();
-        const cacheHit = false;
+        let staticPath = this.staticShadowPathCache.get(cacheKey);
+        const cacheHit = staticPath !== undefined;
+        if (!staticPath) staticPath = new Path2D();
 
         // 4. Build one path with EVERY shadow silhouette. Static
         //    silhouettes go into `staticPath` (cached); dynamic car
@@ -602,52 +590,17 @@ export class WorldRenderer {
             }
         }
 
-        let pixelProbe: { center: number; players: Record<string, number> } | null = null;
         if (added) {
             // P027 — single source-in fill of (static + dynamic) combined.
-            //
-            // The previous "two fills with source-in" was wrong: source-in
-            // clips the new shape to the EXISTING canvas content, which
-            // after the first fill is just (road ∩ staticPath). So the
-            // dynamic (car) fill got clipped to wherever a static shadow
-            // happened to land — not the road. Cars far from any
-            // mountain/bridge shadow rendered no shadow at all on flat
-            // ground (visible only on ramps, where shadows take a
-            // different code path that paints directly on ctx with
-            // multiply).
-            //
-            // Combining into one Path2D restores the original "fill the
-            // union once → source-in clips once to road" semantics that
-            // existed before the 045d135 perf split.
+            // The earlier two-fill version was wrong: source-in clips the
+            // new shape to existing canvas content, so the second fill
+            // got clipped to (road ∩ staticPath) instead of just the
+            // road. Combining via addPath() restores the original
+            // "fill the union → source-in clips once to road" semantics.
             const combined = new Path2D();
             combined.addPath(staticPath);
             combined.addPath(dynamicPath);
             sctx.fill(combined);
-            // P026 — readback diagnostic: sample shadow canvas alpha at
-            // screen center and under each car. Tells us whether the
-            // source-in fill actually produced black-pixels (>0 alpha)
-            // or silently came out empty. Cheap (O(1) per layer).
-            try {
-                pixelProbe = { center: 0, players: {} };
-                const ctrPx = sctx.getImageData(this.shadowCanvas.width >> 1, this.shadowCanvas.height >> 1, 1, 1).data;
-                pixelProbe.center = ctrPx[3];
-                if (players) {
-                    for (const id in players) {
-                        const car = players[id]?.car;
-                        if (!car) continue;
-                        const sxCar = Math.floor(canvasCenterX + (car.position.x - pivotX) * k);
-                        const syCar = Math.floor(canvasCenterY + (car.position.y - pivotY) * k);
-                        if (sxCar >= 0 && sxCar < this.shadowCanvas.width && syCar >= 0 && syCar < this.shadowCanvas.height) {
-                            const p = sctx.getImageData(sxCar, syCar, 1, 1).data;
-                            pixelProbe.players[id] = p[3];
-                        } else {
-                            pixelProbe.players[id] = -1; // off-canvas
-                        }
-                    }
-                }
-            } catch (_e) {
-                pixelProbe = null; // tainted canvas or readback denied
-            }
             // 5. Composite shadow mask back to main ctx with multiply
             //    + a single global alpha (= shadow strength). Reset
             //    transform on main ctx briefly so the drawImage is 1:1.
@@ -658,15 +611,10 @@ export class WorldRenderer {
             ctx.drawImage(this.shadowCanvas, 0, 0);
             ctx.restore();
         }
-        // P024/P026 — per-layer shadow diagnostics for the debug HUD +
-        // session-log readback (alpha sampled from shadow canvas after
-        // the source-in fill, to distinguish "path empty" from
-        // "compositing dropped it").
+        // P024 — per-layer shadow diagnostics for the debug HUD.
         this.lastShadowStats.push({
             L, skipped: false, hasStaticCaster, hasDynamicCaster, added,
             alpha: 0.45 * this.frameShadowStrength,
-            probeCenterAlpha: pixelProbe?.center ?? null,
-            probePlayerAlphas: pixelProbe?.players ?? null,
         });
 
         // 6. Restore main ctx to the per-layer state the loop expects.
@@ -1482,9 +1430,6 @@ export class WorldRenderer {
                     s: s.hasStaticCaster ? 1 : 0,
                     d: s.hasDynamicCaster ? 1 : 0,
                     a: +s.alpha.toFixed(3),
-                    // P026 — shadow-canvas pixel alpha after source-in fill.
-                    pCtr: s.probeCenterAlpha ?? null,
-                    pCars: s.probePlayerAlphas ?? null,
                 })),
             });
         }
