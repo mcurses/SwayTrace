@@ -359,27 +359,50 @@ export class WorldRenderer {
         sctx.beginPath();
         let added = false;
 
-        // Mountain shadows — strict receiver-relative physics
-        // (shadow-physics doc §5a). Only rings at layer > L cast.
-        // Rings at or below the receiver are "underground from the
-        // receiver's point of view" and contribute nothing. Visible
-        // shadow extent is therefore proportional to how much of the
-        // mountain pokes above the road, NOT to its total layer range.
+        // Mountain shadows — strict receiver-relative physics with
+        // explicit frustum-base (shadow-physics doc §5a). Two parts
+        // per mountain:
+        //
+        //  1. The frustum's BASE cross-section: a disk at the
+        //     mountain's (x, y) with radius = the cone's interpolated
+        //     radius at the receiver's height. This is the "shadow
+        //     sitting on the road right under the mountain" — without
+        //     it the visible shadow only contains the projected tip
+        //     ellipses and looks detached.
+        //  2. The above-receiver rings: every ring at layer > L
+        //     projected by (i − L) * HEIGHT_PER_LAYER in light dir.
+        //
+        // Their union forms a teardrop anchored at the mountain that
+        // extends in the light direction up to the peak's projection.
         for (const f of track.getTerrainFeatures()) {
             if (f.kind !== 'mountain') continue;
-            const peak = Math.max(f.baseLayer, f.peakLayer);
-            if (peak <= L) continue;
-            const totalRings = Math.abs(f.peakLayer - f.baseLayer) + 1;
-            if (totalRings <= 1) continue;
-            const maxHeight = peak - L;
+            const peakL = Math.max(f.baseLayer, f.peakLayer);
+            const baseL = Math.min(f.baseLayer, f.peakLayer);
+            if (peakL <= L) continue;                    // entirely at/below receiver
+            const layerSpan = peakL - baseL;
+            if (layerSpan <= 0) continue;
+            const maxHeight = peakL - L;
             const padX = f.baseRadius + Math.abs(sx) * maxHeight * HEIGHT_PER_LAYER;
             const padY = f.baseRadius + Math.abs(sy) * maxHeight * HEIGHT_PER_LAYER;
             if (f.x + padX < viewMinX || f.x - padX > viewMaxX) continue;
             if (f.y + padY < viewMinY || f.y - padY > viewMaxY) continue;
+
+            // 1. Frustum base at the cut. tCut clamped to [0, 1]; when
+            //    the receiver is BELOW the mountain's baseLayer, tCut=0
+            //    ⇒ cut radius = full baseRadius (whole mountain casts).
+            const tCut = Math.max(0, Math.min(1, (L - baseL) / layerSpan));
+            const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
+            if (cutRadius > 0) {
+                sctx.moveTo(f.x + cutRadius, f.y);
+                sctx.ellipse(f.x, f.y, cutRadius, cutRadius * 0.7, 0, 0, Math.PI * 2);
+                added = true;
+            }
+
+            // 2. Above-receiver rings (strict layer > L filter).
             const rings = expandMountainRings(f);
             for (const r of rings) {
                 const h = r.layer - L;
-                if (h <= 0) continue;          // ring at or below receiver
+                if (h <= 0) continue;
                 const cx = r.x + sx * h * HEIGHT_PER_LAYER;
                 const cy = r.y + sy * h * HEIGHT_PER_LAYER;
                 sctx.moveTo(cx + r.radius, cy);

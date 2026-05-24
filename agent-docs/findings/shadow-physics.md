@@ -172,13 +172,31 @@ For each contributing ring at layer `i`:
 - Projected ring center = `(mountain.x + offset.x, mountain.y + offset.y)`
 - Radius from §5a formula
 
+**Frustum cross-section at the cut.** A cone whose top portion pokes
+above the receiver is a FRUSTUM. The frustum's base disk sits ON the
+receiver, at the mountain's `(x, y)`, with the cone's interpolated
+radius at height `R` — i.e. `radius_at_cut = baseRadius * (1 − 0.75 *
+tCut)` where `tCut = (R − baseLayer) / (peakLayer − baseLayer)`
+clamped to `[0, 1]`.
+
+This frustum-base disk MUST be included in the shadow path as an
+additional ellipse at offset 0. Without it, the shadow only shows the
+projected ring tips — detached from the mountain — and looks like
+"floating ellipses near the mountain" rather than "shadow extending
+from the mountain". With it, the union forms a teardrop anchored at
+the mountain and extending in the light direction.
+
+When the receiver is BELOW the mountain's baseLayer (`R < baseLayer`),
+`tCut = 0` and the cut radius is the full `baseRadius` — the whole
+mountain projects (the receiver sees the entire mountain above it).
+
 **Implication the author should know:** A mountain whose `peakLayer`
-is only slightly above the road's layer contributes only a few rings
-(those few peak rings near `peakLayer`), and those rings are small
-(taper to ~25% of `baseRadius`). The resulting shadow IS small —
-that's physically correct. For dramatic shadows, raise the mountain's
+is only slightly above the road's layer contributes a small frustum
+(a small disk at the mountain center + a few small ring projections
+in the light direction). The resulting shadow IS small — that's
+physically correct. For dramatic shadows, raise the mountain's
 `baseLayer` toward the road's layer (more of the mountain above
-ground = more rings cast = bigger shadow) or push `peakLayer` higher.
+ground = bigger frustum = bigger shadow) or push `peakLayer` higher.
 
 Edge cases:
 - `peakLayer == baseLayer` → no height, casts nothing.
