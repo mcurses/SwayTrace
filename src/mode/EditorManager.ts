@@ -1537,23 +1537,29 @@ export class EditorManager {
 
         // Draw grid
         this.drawGrid();
-        
+
         // Draw ghost preview
         this.drawGhostPreview();
-        
+
+        // P029 — layer-aware editor compositing. Mountain rings with
+        // negative layers sit BELOW the track in-game, so paint them
+        // first (before centerline / transitions / decorations). Rings
+        // with layer ≥ 0 stay in the foreground pass below.
+        this.drawTerrainPreview('below');
+
         // Draw centerline nodes
         this.drawCenterlineNodes();
-        
+
         // Draw finish line
         this.drawFinishLine();
 
         // Draw decoration markers (E07.1)
         this.drawDecorations();
 
-        // E15 — draw terrain (mountains) so the user sees what they've
-        // painted with the Mountain brush. Drawn before the scale anchor
-        // / marquee so those stay on top.
-        this.drawTerrainPreview();
+        // E15 — foreground mountain rings (layer ≥ 0). These sit visually
+        // ON TOP of the track surface in-game, so paint them last.
+        // Drawn before the scale anchor / marquee so those stay on top.
+        this.drawTerrainPreview('above');
 
         // 8.4 — scale anchor: a 1:1 car silhouette at the cursor.
         if (this.showScaleAnchor && this.cursorWorld) {
@@ -1588,13 +1594,27 @@ export class EditorManager {
         if (this.previewMode) this.drawPreviewHint();
     }
 
-    private drawTerrainPreview(): void {
+    /**
+     * P029 — Mountain ring preview, optionally restricted by layer to
+     * support layer-aware editor compositing.
+     *
+     * In-game, terrain rings at layer L paint during that layer's pass —
+     * so rings with negative layers (the mountain BASE) sit visually
+     * BELOW the track (layer 0), and rings with layer ≥ 0 sit ABOVE.
+     * The editor preview now mirrors this by calling this method twice:
+     * `below` rings BEFORE the centerline / transitions / decorations,
+     * `above` rings AFTER them. The selection halo always rides with
+     * the `above` pass so the user can always see it.
+     */
+    private drawTerrainPreview(pass: 'below' | 'above' = 'above'): void {
         if (!this.editorCtx || !this.editorState) return;
         if (this.editorState.terrainFeatures.length === 0) return;
         const ctx = this.editorCtx;
         for (const f of this.editorState.terrainFeatures) {
             const rings = expandMountainRings(f);
             for (const r of rings) {
+                if (pass === 'below' && r.layer >= 0) continue;
+                if (pass === 'above' && r.layer < 0) continue;
                 ctx.beginPath();
                 ctx.ellipse(r.x, r.y, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
                 ctx.fillStyle = r.fillCss;
@@ -1605,8 +1625,9 @@ export class EditorManager {
             }
             // Selection halo on the base ring. Primary draws solid; other
             // selected mountains get a thinner dashed ring so the user can
-            // tell which one is the drag anchor.
-            if (this.selectedTerrainFeatureIds.has(f.id)) {
+            // tell which one is the drag anchor. Always part of the
+            // `above` pass so the halo stays visible.
+            if (pass === 'above' && this.selectedTerrainFeatureIds.has(f.id)) {
                 const isPrimary = f.id === this.selectedTerrainFeatureId;
                 ctx.beginPath();
                 ctx.ellipse(f.x, f.y, f.baseRadius * 1.05, f.baseRadius * 0.7 * 1.05, 0, 0, Math.PI * 2);
