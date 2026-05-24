@@ -30,4 +30,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P028 | PERF: revert P023 cache bypass + P026 per-frame getImageData. Composite went 1.5ms → 14ms; now restored. | Done | ebc8660 |
 | P029 | editor: layer-aware mountain compositing — rings at layer<0 (base) paint BEFORE centerline/transitions so they sit under the track like in-game | Done | 146232d |
 | P030 | editor: full layer-aware compositing — single per-layer walk interleaves chunk regions + mountain rings matching runtime compositeTrack order. Supersedes P029. | Done | 4ba192f |
-| P031 | flat-layer shadows: hole-punch at mountain ↔ bridge overlap. Split static path into ellipses + polygons, fill separately source-over, clip via destination-in. | WIP | — |
+| P031 | flat-layer shadows: hole-punch at mountain ↔ bridge overlap. Split static path into ellipses + polygons, fill separately source-over, clip via destination-in. | Done | df0efa1 |
