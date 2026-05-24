@@ -160,51 +160,34 @@ cone) whose footprint on the ground is the base disk and whose apex
 is at `peakLayer`. The visible rings render the SILHOUETTE of this
 solid from a top-down view.
 
-**Shadow casting — convention chosen 2026-05-24.** In this game,
-`layer` does double duty: it determines parallax depth (perspective
-factor for rendering) AND notionally encodes height. For mountains
-specifically, users author `baseLayer` and `peakLayer` to control how
-the rings render visually (their parallax depth + their taper). The
-user's mental model is "the mountain sits on the road and rises
-upward"; the user does NOT think of `baseLayer = -40` as "the
-mountain extends 40 layers underground".
+**Shadow casting — strict physics (chosen 2026-05-24 after user
+correction).** Layer is treated as ABSOLUTE world height. A ring at
+layer `i` casts on a receiver at layer R if and only if `i > R`.
+Rings at `i ≤ R` are "underground from the receiver's point of view"
+(quoting the user) and contribute nothing.
 
-Therefore the mountain shadow convention is:
-
-> A mountain's shadow is always anchored at its base position
-> `(mountain.x, mountain.y)` on the receiver. The mountain's
-> physical height for shadow purposes is `(peakLayer − baseLayer) ×
-> HEIGHT_PER_LAYER`, regardless of where the receiver sits in the
-> layer system. Each ring contributes a silhouette offset by its
-> rank-from-base, not by its absolute layer minus the receiver.
-
-Concretely, for ring `i` in `[0, totalRings − 1]` (rank 0 = base,
-rank `totalRings − 1` = peak):
-- Height above receiver = `i × HEIGHT_PER_LAYER`
+For each contributing ring at layer `i`:
+- Height above receiver = `(i − R) × HEIGHT_PER_LAYER`
 - Offset = `(sx × height, sy × height)`
 - Projected ring center = `(mountain.x + offset.x, mountain.y + offset.y)`
 - Radius from §5a formula
 
-**Why this convention** (and not the strict-physics "only layers > R
-cast"):
-- Matches user intent (mountains are 3D shapes sitting on the road).
-- Decouples mountain visuals (controlled by parallax-layer choice)
-  from shadow extent (controlled by layer range, a proxy for
-  physical height).
-- Gives consistent shadows on every receiver — a bridge at L=+2
-  gets the same mountain shadow as the road at L=0. (Bridges /
-  cars still cast receiver-relative; only MOUNTAINS use this
-  base-anchored convention.)
+**Implication the author should know:** A mountain whose `peakLayer`
+is only slightly above the road's layer contributes only a few rings
+(those few peak rings near `peakLayer`), and those rings are small
+(taper to ~25% of `baseRadius`). The resulting shadow IS small —
+that's physically correct. For dramatic shadows, raise the mountain's
+`baseLayer` toward the road's layer (more of the mountain above
+ground = more rings cast = bigger shadow) or push `peakLayer` higher.
 
-The base ring (rank 0, height 0) casts no shadow (offset = 0,
-redundant). Rank 1 and up contribute.
-
-If `peakLayer == baseLayer` the mountain has no height; casts
-nothing.
-
-If `peakLayer < baseLayer` use `Math.abs(peakLayer − baseLayer)` as
-the height count and walk in the sign direction (matches how
-`expandMountainRings` already iterates).
+Edge cases:
+- `peakLayer == baseLayer` → no height, casts nothing.
+- `peakLayer ≤ R` → entire mountain at or below receiver, casts nothing.
+- `peakLayer < baseLayer` → walk in negative direction; rings exist
+  at layers between them; only those at layer `> R` cast.
+- Ring exactly at `i == R` → height 0, contributes a zero-offset ring
+  (effectively a self-overlap with the layer at R, no visible shadow).
+  Skipped by `i > R` filter.
 
 ### 5b. Bridge / road chunks
 
@@ -339,14 +322,15 @@ const sx           = sin(lightAngleRad) / lightElev;   // x throw per unit heigh
 const sy          = -cos(lightAngleRad) / lightElev;   // y throw per unit height
 
 // For each road layer R:
-//   For each mountain m (anchored at base, NOT receiver-relative):
+//   For each mountain m (strict receiver-relative):
 //     totalRings = |m.peakLayer - m.baseLayer| + 1
-//     for rank in 1..totalRings-1:                          // skip base (rank 0)
-//       height  = rank * HEIGHT_PER_LAYER
-//       t       = rank / (totalRings - 1)
-//       radius  = m.baseRadius * (1 - 0.75 * t)
-//       cx      = m.x + sx * height
-//       cy      = m.y + sy * height
+//     for each ring at layer i ∈ (R, peakLayer]:
+//       rankFromBase = i - baseLayer    // (handles base > peak via sign)
+//       height       = (i - R) * HEIGHT_PER_LAYER
+//       t            = rankFromBase / (totalRings - 1)
+//       radius       = m.baseRadius * (1 - 0.75 * t)
+//       cx           = m.x + sx * height
+//       cy           = m.y + sy * height
 //       addEllipse(cx, cy, radius, radius * 0.7)
 //   For each bridge chunk c with c.layer > R (receiver-relative):
 //     offsetX = (c.layer - R) * HEIGHT_PER_LAYER * sx

@@ -359,35 +359,31 @@ export class WorldRenderer {
         sctx.beginPath();
         let added = false;
 
-        // Mountain shadows — base-anchored convention (shadow-physics
-        // doc §5a). The mountain's footprint sits at its (x, y) on
-        // every receiver; each ring contributes a silhouette offset
-        // by its RANK-FROM-BASE × HEIGHT_PER_LAYER, NOT by its layer
-        // minus the receiver. This decouples the mountain's parallax-
-        // layer authoring (baseLayer / peakLayer pick how the rings
-        // render) from shadow extent (always proportional to the
-        // mountain's full layer range).
+        // Mountain shadows — strict receiver-relative physics
+        // (shadow-physics doc §5a). Only rings at layer > L cast.
+        // Rings at or below the receiver are "underground from the
+        // receiver's point of view" and contribute nothing. Visible
+        // shadow extent is therefore proportional to how much of the
+        // mountain pokes above the road, NOT to its total layer range.
         for (const f of track.getTerrainFeatures()) {
             if (f.kind !== 'mountain') continue;
+            const peak = Math.max(f.baseLayer, f.peakLayer);
+            if (peak <= L) continue;
             const totalRings = Math.abs(f.peakLayer - f.baseLayer) + 1;
             if (totalRings <= 1) continue;
-            const heightLayers = totalRings - 1;
-            const maxOffset = heightLayers * HEIGHT_PER_LAYER;
-            const padX = f.baseRadius + Math.abs(sx) * maxOffset;
-            const padY = f.baseRadius + Math.abs(sy) * maxOffset;
+            const maxHeight = peak - L;
+            const padX = f.baseRadius + Math.abs(sx) * maxHeight * HEIGHT_PER_LAYER;
+            const padY = f.baseRadius + Math.abs(sy) * maxHeight * HEIGHT_PER_LAYER;
             if (f.x + padX < viewMinX || f.x - padX > viewMaxX) continue;
             if (f.y + padY < viewMinY || f.y - padY > viewMaxY) continue;
-            // Walk ranks 1..totalRings-1 (skip the base ring; rank 0
-            // is at offset 0 and contributes nothing useful). Radius
-            // formula mirrors expandMountainRings: shrink = 1 − 0.75t.
-            for (let rank = 1; rank < totalRings; rank++) {
-                const height = rank * HEIGHT_PER_LAYER;
-                const t = rank / heightLayers;
-                const radius = f.baseRadius * (1 - 0.75 * t);
-                const cx = f.x + sx * height;
-                const cy = f.y + sy * height;
-                sctx.moveTo(cx + radius, cy);
-                sctx.ellipse(cx, cy, radius, radius * 0.7, 0, 0, Math.PI * 2);
+            const rings = expandMountainRings(f);
+            for (const r of rings) {
+                const h = r.layer - L;
+                if (h <= 0) continue;          // ring at or below receiver
+                const cx = r.x + sx * h * HEIGHT_PER_LAYER;
+                const cy = r.y + sy * h * HEIGHT_PER_LAYER;
+                sctx.moveTo(cx + r.radius, cy);
+                sctx.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
                 added = true;
             }
         }
