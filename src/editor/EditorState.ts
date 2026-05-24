@@ -85,6 +85,14 @@ export interface TerrainFeature {
     peakLayer: number;     // top ring layer (e.g. 3) — must be >= baseLayer
     baseRadius: number;    // bottom ring radius in world units
     seed: number;          // determines ring wobble; same seed = same shape
+    /**
+     * E21.1 — vertical step between rings, in layers. Default 1 (one
+     * ring per integer layer, the legacy behaviour). Increase to skip
+     * intermediate rings: a [-20, 5] mountain with layerGap=5 emits
+     * just 6 rings (-20, -15, -10, -5, 0, 5) instead of 26 — same
+     * silhouette shape, ~4× cheaper to render + shadow.
+     */
+    layerGap?: number;
 }
 
 /**

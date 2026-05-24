@@ -48,13 +48,28 @@ export function expandMountainRings(feature: TerrainFeature): MountainRing[] {
     if (feature.kind !== 'mountain') return [];
     const baseL = feature.baseLayer;
     const peakL = feature.peakLayer;
-    const totalRings = Math.abs(peakL - baseL) + 1;
-    if (totalRings <= 0 || feature.baseRadius <= 0) return [];
-    const step = peakL === baseL ? 0 : (peakL > baseL ? 1 : -1);
+    // E21.1 — layerGap controls how many layers to skip between rings.
+    // Default 1 = one ring per integer layer (legacy). Larger gaps drop
+    // intermediate rings, which is critical for tall mountains: a
+    // baseLayer=-20, peakLayer=5 mountain at gap=1 emits 26 rings →
+    // 26 path-fills per frame + 26 shadow contributions; at gap=5 it
+    // emits ~6 rings. Always include the peak so the silhouette stays
+    // crisp at the top.
+    const gap = Math.max(1, Math.round(feature.layerGap ?? 1));
+    const span = Math.abs(peakL - baseL);
+    if (span < 0 || feature.baseRadius <= 0) return [];
+    const dir = peakL === baseL ? 0 : (peakL > baseL ? 1 : -1);
+    // Number of ring positions (inclusive of base, plus the peak even
+    // if it's mid-gap). Always at least 1 (the base ring).
+    const intermediate = Math.floor(span / gap);
+    const peakInGrid = (span % gap) === 0;
+    const totalRings = 1 + intermediate + (peakInGrid ? 0 : 1);
 
     const rings: MountainRing[] = [];
     for (let i = 0; i < totalRings; i++) {
-        const L = baseL + i * step;
+        // The last ring is always the peak; the rest step by `gap`.
+        const isLastNonGrid = !peakInGrid && i === totalRings - 1;
+        const L = isLastNonGrid ? peakL : baseL + i * gap * dir;
         // rank: 0 at base (biggest), totalRings-1 at peak (smallest)
         const t = totalRings === 1 ? 0.5 : i / (totalRings - 1);
         // Linear shrink from base radius to ~25% at the peak.
@@ -86,9 +101,8 @@ export function expandMountainRings(feature: TerrainFeature): MountainRing[] {
 
 /** Union of layers a feature touches — used by getUsedRenderLayers. */
 export function mountainLayers(feature: TerrainFeature): number[] {
-    const lo = Math.min(feature.baseLayer, feature.peakLayer);
-    const hi = Math.max(feature.baseLayer, feature.peakLayer);
-    const out: number[] = [];
-    for (let L = lo; L <= hi; L++) out.push(L);
-    return out;
+    // E21.1 — only the layers that actually have rings (gap-aware).
+    // Returning every integer layer when the rings are sparse would
+    // make the composite pass iterate empty layers for nothing.
+    return expandMountainRings(feature).map(r => r.layer);
 }

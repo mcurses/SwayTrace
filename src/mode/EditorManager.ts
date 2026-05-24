@@ -121,7 +121,7 @@ export class EditorManager {
     // Defaults: base=0 (at track plane), peak=+10 (rises toward camera,
     // factor 2× under perspective parallax H=20 — dramatic peak).
     private mountainSettings: MountainSettings = {
-        baseLayer: 0, peakLayer: 10, baseRadius: 240, spacing: 280,
+        baseLayer: 0, peakLayer: 10, baseRadius: 240, spacing: 280, layerGap: 1,
     };
     private mountainDragPath: { x: number; y: number }[] | null = null;
     // Set by stroke handlers when the underlying game render needs to
@@ -334,7 +334,7 @@ export class EditorManager {
     // bulk), then commit one history entry tagged with the field name.
     // Re-renders track layers since base/peak/radius affect rendering.
     private applySelectedMountainsEdit(
-        field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed',
+        field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap',
         value: number,
     ): void {
         if (!this.editorState || this.selectedTerrainFeatureIds.size === 0) return;
@@ -342,8 +342,13 @@ export class EditorManager {
         for (const id of this.selectedTerrainFeatureIds) {
             const f = this.editorState.terrainFeatures.find(t => t.id === id);
             if (!f) continue;
-            if (f[field] === value) continue;
-            f[field] = value;
+            if (field === 'layerGap') {
+                if ((f.layerGap ?? 1) === value) continue;
+                f.layerGap = value;
+            } else {
+                if (f[field] === value) continue;
+                f[field] = value;
+            }
             changed++;
         }
         if (changed === 0) return;
@@ -371,12 +376,17 @@ export class EditorManager {
             const v = selected[0][key];
             return selected.every(f => f[key] === v) ? v : null;
         };
+        const agreeGap = (): number | null => {
+            const v = selected[0].layerGap ?? 1;
+            return selected.every(f => (f.layerGap ?? 1) === v) ? v : null;
+        };
         this.editorUI.updateMountainSelection({
             count: selected.length,
             baseLayer: agree('baseLayer'),
             peakLayer: agree('peakLayer'),
             baseRadius: agree('baseRadius'),
             seed: agree('seed'),
+            layerGap: agreeGap(),
         });
     }
 
@@ -830,6 +840,7 @@ export class EditorManager {
             peakLayer: peak,
             baseRadius: s.baseRadius,
             seed: now + i,
+            layerGap: s.layerGap,
         }));
     }
 

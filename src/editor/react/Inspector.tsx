@@ -93,6 +93,7 @@ interface MountainBrushSettingsLocal {
     peakLayer: number;
     baseRadius: number;
     spacing: number;
+    layerGap: number;
 }
 
 const MOUNTAIN_BRUSH_DEFAULTS: MountainBrushSettingsLocal = {
@@ -100,6 +101,7 @@ const MOUNTAIN_BRUSH_DEFAULTS: MountainBrushSettingsLocal = {
     peakLayer: 10,
     baseRadius: 240,
     spacing: 280,
+    layerGap: 1,
 };
 
 interface MountainBrushPanelProps {
@@ -128,6 +130,8 @@ function MountainBrushPanel({ settings, setSettings, callbacks }: MountainBrushP
                 onChange={(v) => update('baseLayer', toNum(v, settings.baseLayer))} size="xs" />
             <NumberInput label="Peak layer" value={settings.peakLayer} min={-100} max={10}
                 onChange={(v) => update('peakLayer', toNum(v, settings.peakLayer))} size="xs" />
+            <NumberInput label="Layer gap" value={settings.layerGap} min={1} max={20} step={1}
+                onChange={(v) => update('layerGap', toNum(v, settings.layerGap))} size="xs" />
             <LabeledSlider label="Base radius" value={settings.baseRadius} min={40} max={800} step={10}
                 onChange={(v) => update('baseRadius', v)} />
             <LabeledSlider label="Spacing" value={settings.spacing} min={60} max={800} step={10}
@@ -138,7 +142,7 @@ function MountainBrushPanel({ settings, setSettings, callbacks }: MountainBrushP
 
 // ---- Mountain stats (one OR many selected) ----
 
-type MountainField = 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed';
+type MountainField = 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap';
 
 function MountainStatsPanel({ state, callbacks }: InspectorProps): React.ReactElement | null {
     const stats = state.mountainSelection;
@@ -168,6 +172,7 @@ function MountainStatsPanel({ state, callbacks }: InspectorProps): React.ReactEl
             <Title order={6} c="yellow.4">{header}</Title>
             {numField('Base layer', 'baseLayer', -100, 10, 1)}
             {numField('Peak layer', 'peakLayer', -100, 10, 1)}
+            {numField('Layer gap', 'layerGap', 1, 20, 1)}
             {numField('Base radius', 'baseRadius', 20, 2000, 10)}
             {numField('Seed', 'seed', 0, 2147483647, 1)}
         </Stack>

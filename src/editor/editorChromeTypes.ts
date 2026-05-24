@@ -18,6 +18,8 @@ export interface MountainSettings {
     peakLayer: number;
     baseRadius: number;
     spacing: number;
+    // E21.1 — vertical step between rings, in layers. Default 1.
+    layerGap: number;
 }
 
 export interface SelectedMountainStats {
@@ -26,6 +28,8 @@ export interface SelectedMountainStats {
     peakLayer: number | null;
     baseRadius: number | null;
     seed: number | null;
+    // E21.1 — null = values differ across selection.
+    layerGap: number | null;
 }
 
 // 16.1 — public surface the EditorManager calls into. Both the legacy
@@ -125,5 +129,5 @@ export interface EditorUICallbacks {
     // 15.5 — edits to a non-empty set of *selected* mountains (single or
     // bulk). The EditorManager applies the change to every selected
     // mountain and commits one history entry per edit.
-    onSelectedMountainsEdit: (field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed', value: number) => void;
+    onSelectedMountainsEdit: (field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap', value: number) => void;
 }
