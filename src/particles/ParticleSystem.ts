@@ -41,6 +41,11 @@ export class ParticleSystem {
     private maxParticles: number = 2000;
     private maxPerPlayer: number = 150;
     private playerParticleCounts: Map<string, number> = new Map();
+    // Incremented when a particle goes active, decremented when it
+    // expires. Replaces the per-burst `particles.filter(p =&gt; p.active)`
+    // scan that the audit flagged — that was 2000 iterations per burst
+    // call (every drift stamp, every collision, every remote sync).
+    private activeCount: number = 0;
 
     constructor(maxParticles: number = 2000, maxPerPlayer: number = 150) {
         this.maxParticles = maxParticles;
@@ -74,9 +79,9 @@ export class ParticleSystem {
             }
         }
 
-        // Check global limits
-        const activeCount = this.particles.filter(p => p.active).length;
-        if (activeCount >= this.maxParticles) {
+        // Check global limits (incremental counter — was a 2000-element
+        // array scan per burst call, audit flagged as a hot path).
+        if (this.activeCount >= this.maxParticles) {
             // Shorten TTL and reduce count
             burst.ttlMs = Math.floor(burst.ttlMs * 0.7);
             burst.count = Math.floor(burst.count * 0.5);
@@ -135,6 +140,7 @@ export class ParticleSystem {
             particle.turbulenceFreq = turbulenceFreq;
             particle.swirlPerSecond = swirlPerSecond;
             particle.noisePhase = rng() * Math.PI * 2;
+            if (!particle.active) this.activeCount++;
             particle.active = true;
         }
 
@@ -159,6 +165,7 @@ export class ParticleSystem {
             particle.ageMs += dtMs;
             if (particle.ageMs >= particle.ttlMs) {
                 particle.active = false;
+                this.activeCount = Math.max(0, this.activeCount - 1);
                 continue;
             }
 
@@ -360,7 +367,7 @@ export class ParticleSystem {
     }
 
     getActiveParticleCount(): number {
-        return this.particles.filter(p => p.active).length;
+        return this.activeCount;
     }
 }
 

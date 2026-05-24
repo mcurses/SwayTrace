@@ -132,6 +132,20 @@ export class WorldRenderer {
     private trailsLayers: () => Iterable<number>;
     private particleSystem: ParticleSystem;
     private frameShadowStrength: number = 1.0;
+    /**
+     * E21.2 — cache of the static-caster silhouette Path2D per
+     * (receiver-layer, quantized-light-angle, quantized-light-elev).
+     * The path lives in world coords (built under the L-perspective
+     * setTransform, but the geometry is positioned in world units),
+     * so it survives camera motion. Light buckets pick the granularity
+     * of cache invalidation: with the 5-min day cycle the sun moves
+     * ~1.2°/s, so a 2° bucket keeps the same cache for ~1.7s ≈ 100
+     * frames before rebuild. Cars are NOT cached — they move every
+     * frame; they get added fresh to a per-frame Path2D and filled
+     * separately. Invalidated wholesale by clearShadowCache() when the
+     * track / caster set changes.
+     */
+    private staticShadowPathCache: Map<string, Path2D> = new Map();
     private miniMap: MiniMap;
     private ui: WorldRendererDeps['ui'];
     private canvasSizeRef: Dimensions;
@@ -164,6 +178,9 @@ export class WorldRenderer {
 
     setLayerCanvases(map: Map<number, HTMLCanvasElement> | null): void {
         this.layerCanvases = map;
+        // Track / caster set may have changed; invalidate the
+        // static-shadow Path2D cache so it's rebuilt next frame.
+        this.staticShadowPathCache.clear();
     }
 
     /**
@@ -333,6 +350,40 @@ export class WorldRenderer {
         light: { angle: number; elevation: number },
         players?: { [key: string]: Player },
     ): void {
+        // E21.2 — early-exit: skip the entire shadow pass if no caster
+        // (mountain / bridge chunk / car) sits above L. For flat tracks
+        // that's every layer, saving a fullscreen drawImage + source-in
+        // fill + multiply-blend back to ctx per layer per frame.
+        let hasStaticCaster = false;
+        for (const f of track.getTerrainFeatures()) {
+            if (f.kind === 'mountain' && Math.max(f.baseLayer, f.peakLayer) > L) {
+                hasStaticCaster = true;
+                break;
+            }
+        }
+        if (!hasStaticCaster) {
+            const extraLayersEarly = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
+            if (extraLayersEarly) {
+                for (const cLayer of extraLayersEarly) {
+                    if (cLayer > L) { hasStaticCaster = true; break; }
+                }
+            }
+        }
+        let hasDynamicCaster = false;
+        if (players) {
+            for (const id in players) {
+                const car = players[id]?.car;
+                if (!car) continue;
+                const carLayer = car.layer ?? 0;
+                const carZ = Math.max(0, car.z ?? 0);
+                if ((carLayer - L) * HEIGHT_PER_LAYER + 1.5 + carZ > 0) {
+                    hasDynamicCaster = true;
+                    break;
+                }
+            }
+        }
+        if (!hasStaticCaster && !hasDynamicCaster) return;
+
         if (!this.shadowCanvas
             || this.shadowCanvas.width !== this.canvasSizeRef.width
             || this.shadowCanvas.height !== this.canvasSizeRef.height
@@ -384,82 +435,84 @@ export class WorldRenderer {
         const viewMinY = pivotY - halfHView;
         const viewMaxY = pivotY + halfHView;
 
-        // 4. Build one path with EVERY shadow silhouette.
-        sctx.beginPath();
+        // E21.2 — static-caster path cache. Key on receiver L plus a
+        // quantized light angle/elevation; the sun moves slowly enough
+        // (5-min day = 1.2°/s) that a 2° bucket reuses the same Path2D
+        // for ~100 frames between rebuilds. Big GPU savings — the
+        // sub-paths (moveTo + ellipse + closePath × N mountains × M
+        // rings) are the bulk of per-frame shadow CPU work.
+        const angleBucket = Math.round(light.angle / 2);
+        const elevBucket = Math.round(lightElevation * 50);
+        const cacheKey = `${L}_${angleBucket}_${elevBucket}`;
+        let staticPath = this.staticShadowPathCache.get(cacheKey);
+        const cacheHit = staticPath !== undefined;
+        if (!staticPath) staticPath = new Path2D();
+
+        // 4. Build one path with EVERY shadow silhouette. Static
+        //    silhouettes go into `staticPath` (cached); dynamic car
+        //    silhouettes go into `dynamicPath` (fresh per frame).
         let added = false;
+        const dynamicPath = new Path2D();
 
-        // Mountain shadows — strict receiver-relative physics with
-        // explicit frustum-base (shadow-physics doc §5a). Two parts
-        // per mountain:
-        //
-        //  1. The frustum's BASE cross-section: a disk at the
-        //     mountain's (x, y) with radius = the cone's interpolated
-        //     radius at the receiver's height. This is the "shadow
-        //     sitting on the road right under the mountain" — without
-        //     it the visible shadow only contains the projected tip
-        //     ellipses and looks detached.
-        //  2. The above-receiver rings: every ring at layer > L
-        //     projected by (i − L) * HEIGHT_PER_LAYER in light dir.
-        //
-        // Their union forms a teardrop anchored at the mountain that
-        // extends in the light direction up to the peak's projection.
-        for (const f of track.getTerrainFeatures()) {
-            if (f.kind !== 'mountain') continue;
-            const peakL = Math.max(f.baseLayer, f.peakLayer);
-            const baseL = Math.min(f.baseLayer, f.peakLayer);
-            if (peakL <= L) continue;                    // entirely at/below receiver
-            const layerSpan = peakL - baseL;
-            if (layerSpan <= 0) continue;
-            const maxHeight = peakL - L;
-            const padX = f.baseRadius + Math.abs(sx) * maxHeight * HEIGHT_PER_LAYER;
-            const padY = f.baseRadius + Math.abs(sy) * maxHeight * HEIGHT_PER_LAYER;
-            if (f.x + padX < viewMinX || f.x - padX > viewMaxX) continue;
-            if (f.y + padY < viewMinY || f.y - padY > viewMaxY) continue;
-
-            // 1. Frustum base at the cut. tCut clamped to [0, 1]; when
-            //    the receiver is BELOW the mountain's baseLayer, tCut=0
-            //    ⇒ cut radius = full baseRadius (whole mountain casts).
-            const tCut = Math.max(0, Math.min(1, (L - baseL) / layerSpan));
-            const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
-            if (cutRadius > 0) {
-                sctx.moveTo(f.x + cutRadius, f.y);
-                sctx.ellipse(f.x, f.y, cutRadius, cutRadius * 0.7, 0, 0, Math.PI * 2);
-                added = true;
-            }
-
-            // 2. Above-receiver rings (strict layer > L filter).
-            const rings = expandMountainRings(f);
-            for (const r of rings) {
-                const h = r.layer - L;
-                if (h <= 0) continue;
-                const cx = r.x + sx * h * HEIGHT_PER_LAYER;
-                const cy = r.y + sy * h * HEIGHT_PER_LAYER;
-                sctx.moveTo(cx + r.radius, cy);
-                sctx.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
-                added = true;
-            }
-        }
-
-        // Bridge polygons at layer > L. Offset by (chunkLayer − L) ×
-        // HEIGHT_PER_LAYER. Added to the SAME path so they union with
-        // mountain shadows globally.
-        const extras = track.getExtraBoundariesForRender();
-        const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
-        for (let i = 0; i < extras.length; i++) {
-            const cLayer = extraLayers?.[i] ?? 0;
-            if (cLayer <= L) continue;
-            const offX = sx * (cLayer - L) * HEIGHT_PER_LAYER;
-            const offY = sy * (cLayer - L) * HEIGHT_PER_LAYER;
-            for (const ring of extras[i]) {
-                if (ring.length < 3) continue;
-                sctx.moveTo(ring[0][0] + offX, ring[0][1] + offY);
-                for (let j = 1; j < ring.length; j++) {
-                    sctx.lineTo(ring[j][0] + offX, ring[j][1] + offY);
+        // Mountain + bridge silhouettes go into the cached static path.
+        // On cache hit, skip the build entirely. On cache miss, build
+        // WITHOUT viewport culling so the cache survives camera moves
+        // (source-in fills clip to the road mask anyway; off-view
+        // silhouettes contribute no extra rendering work).
+        if (cacheHit) {
+            added = true; // we have a cached non-empty path
+        } else {
+            let staticAdded = false;
+            // Mountains: frustum base + above-receiver rings.
+            for (const f of track.getTerrainFeatures()) {
+                if (f.kind !== 'mountain') continue;
+                const peakL = Math.max(f.baseLayer, f.peakLayer);
+                const baseL = Math.min(f.baseLayer, f.peakLayer);
+                if (peakL <= L) continue;
+                const featureSpan = peakL - baseL;
+                if (featureSpan <= 0) continue;
+                const tCut = Math.max(0, Math.min(1, (L - baseL) / featureSpan));
+                const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
+                if (cutRadius > 0) {
+                    staticPath.moveTo(f.x + cutRadius, f.y);
+                    staticPath.ellipse(f.x, f.y, cutRadius, cutRadius * 0.7, 0, 0, Math.PI * 2);
+                    staticAdded = true;
                 }
-                sctx.closePath();
-                added = true;
+                const rings = expandMountainRings(f);
+                for (const r of rings) {
+                    const h = r.layer - L;
+                    if (h <= 0) continue;
+                    const cx = r.x + sx * h * HEIGHT_PER_LAYER;
+                    const cy = r.y + sy * h * HEIGHT_PER_LAYER;
+                    staticPath.moveTo(cx + r.radius, cy);
+                    staticPath.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
+                    staticAdded = true;
+                }
             }
+            // Bridge chunks at layer > L.
+            const extras = track.getExtraBoundariesForRender();
+            const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
+            for (let i = 0; i < extras.length; i++) {
+                const cLayer = extraLayers?.[i] ?? 0;
+                if (cLayer <= L) continue;
+                const offX = sx * (cLayer - L) * HEIGHT_PER_LAYER;
+                const offY = sy * (cLayer - L) * HEIGHT_PER_LAYER;
+                for (const ring of extras[i]) {
+                    if (ring.length < 3) continue;
+                    staticPath.moveTo(ring[0][0] + offX, ring[0][1] + offY);
+                    for (let j = 1; j < ring.length; j++) {
+                        staticPath.lineTo(ring[j][0] + offX, ring[j][1] + offY);
+                    }
+                    staticPath.closePath();
+                    added = true;
+                }
+            }
+            if (staticAdded) added = true;
+            this.staticShadowPathCache.set(cacheKey, staticPath);
         }
+        // Suppress unused warnings — the inner cull bounds are still
+        // used by the dynamic car path below.
+        void viewMinX; void viewMaxX; void viewMinY; void viewMaxY;
 
         // Car shadows — connect wheels to projected roof.
         //
@@ -506,20 +559,23 @@ export class WorldRenderer {
                     const t = s / CAR_STAMP_STEPS;
                     const cx = baseX + maxOffX * t;
                     const cy = baseY + maxOffY * t;
-                    sctx.moveTo(cx + corners[0][0] * cosA - corners[0][1] * sinA,
+                    dynamicPath.moveTo(cx + corners[0][0] * cosA - corners[0][1] * sinA,
                                 cy + corners[0][0] * sinA + corners[0][1] * cosA);
                     for (let j = 1; j < 4; j++) {
-                        sctx.lineTo(cx + corners[j][0] * cosA - corners[j][1] * sinA,
+                        dynamicPath.lineTo(cx + corners[j][0] * cosA - corners[j][1] * sinA,
                                     cy + corners[j][0] * sinA + corners[j][1] * cosA);
                     }
-                    sctx.closePath();
+                    dynamicPath.closePath();
                 }
                 added = true;
             }
         }
 
         if (added) {
-            sctx.fill();
+            // Two source-in fills: cached static path + fresh dynamic
+            // (car) path. Both clip to the road mask stamped at step 2.
+            sctx.fill(staticPath);
+            sctx.fill(dynamicPath);
             // 5. Composite shadow mask back to main ctx with multiply
             //    + a single global alpha (= shadow strength). Reset
             //    transform on main ctx briefly so the drawImage is 1:1.
