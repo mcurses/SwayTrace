@@ -158,7 +158,15 @@ export class WorldRenderer {
      * separately. Invalidated wholesale by clearShadowCache() when the
      * track / caster set changes.
      */
-    private staticShadowPathCache: Map<string, Path2D> = new Map();
+    /**
+     * P031 — Static shadow paths cached as TWO Path2Ds per cache key:
+     * ellipses (mountains) and polygons (bridges). Filled separately
+     * so each fill has internally-consistent winding direction — when
+     * mountain ellipses and bridge polygons share a Path2D with
+     * mismatched windings, nonzero fill cancels at their overlap and
+     * produces a visible "hole punch" in the shadow.
+     */
+    private staticShadowPathCache: Map<string, { ellipses: Path2D; polygons: Path2D; nonEmpty: boolean }> = new Map();
     private miniMap: MiniMap;
     private ui: WorldRendererDeps['ui'];
     private canvasSizeRef: Dimensions;
@@ -423,9 +431,8 @@ export class WorldRenderer {
         const sy = -Math.cos(lightAngle) / lightElevation;
 
         // 1. Clear shadow canvas at identity, then switch to the L
-        //    perspective transform so the road surface (which is
-        //    map-sized in world coords) drawImages into the correct
-        //    visible portion of the screen.
+        //    perspective transform so subsequent fills land at the
+        //    correct screen position in world coords.
         sctx.setTransform(1, 0, 0, 1, 0, 0);
         sctx.globalCompositeOperation = 'source-over';
         sctx.globalAlpha = 1;
@@ -435,15 +442,14 @@ export class WorldRenderer {
             Math.floor(canvasCenterX - pivotX * k),
             Math.floor(canvasCenterY - pivotY * k),
         );
-        // 2. Stamp the road shape via drawImage of the map-sized layer
-        //    canvas — under the L transform, world coord (0, 0) lands at
-        //    the right screen position. The road's alpha = receive mask.
-        sctx.drawImage(surface, 0, 0);
-
-        // 3. Switch to source-in so subsequent fills are clipped to
-        //    the road mask. Transform stays at L's perspective so
-        //    silhouettes can be added in world coords.
-        sctx.globalCompositeOperation = 'source-in';
+        // P031 — order: fill shadow shapes FIRST with source-over (so
+        // overlaps merge to solid black), THEN clip to the road via
+        // destination-in (drawing the road as source). Previously we
+        // stamped the road first and used source-in, which is correct
+        // but forces all shadow shapes to share one Path2D — and a
+        // single Path2D containing both ellipses and polygons with
+        // mismatched windings produces hole punches at their overlap
+        // (nonzero fill rule cancels at overlapping opposite windings).
         sctx.fillStyle = 'rgba(0, 0, 0, 1)';
 
         // Visible-rect bounds for cheap culling.
@@ -463,26 +469,23 @@ export class WorldRenderer {
         const angleBucket = Math.round(light.angle / 2);
         const elevBucket = Math.round(lightElevation * 50);
         const cacheKey = `${L}_${angleBucket}_${elevBucket}`;
-        let staticPath = this.staticShadowPathCache.get(cacheKey);
-        const cacheHit = staticPath !== undefined;
-        if (!staticPath) staticPath = new Path2D();
+        let cached = this.staticShadowPathCache.get(cacheKey);
+        const cacheHit = cached !== undefined;
+        if (!cached) cached = { ellipses: new Path2D(), polygons: new Path2D(), nonEmpty: false };
 
-        // 4. Build one path with EVERY shadow silhouette. Static
-        //    silhouettes go into `staticPath` (cached); dynamic car
-        //    silhouettes go into `dynamicPath` (fresh per frame).
+        // 4. Build per-shape paths. ELLIPSES (mountain silhouettes) and
+        //    POLYGONS (bridge silhouettes) go into separate cached
+        //    Path2Ds so each fill has internally-consistent winding —
+        //    no nonzero-rule cancellation at overlapping mountain ↔
+        //    bridge shadows. Cars go into a fresh per-frame Path2D
+        //    (also polygons, but dynamic).
         let added = false;
         const dynamicPath = new Path2D();
 
-        // Mountain + bridge silhouettes go into the cached static path.
-        // On cache hit, skip the build entirely. On cache miss, build
-        // WITHOUT viewport culling so the cache survives camera moves
-        // (source-in fills clip to the road mask anyway; off-view
-        // silhouettes contribute no extra rendering work).
         if (cacheHit) {
-            added = true; // we have a cached non-empty path
+            added = cached.nonEmpty;
         } else {
-            let staticAdded = false;
-            // Mountains: frustum base + above-receiver rings.
+            // Mountains: frustum base + above-receiver rings → ellipses.
             for (const f of track.getTerrainFeatures()) {
                 if (f.kind !== 'mountain') continue;
                 const peakL = Math.max(f.baseLayer, f.peakLayer);
@@ -493,9 +496,9 @@ export class WorldRenderer {
                 const tCut = Math.max(0, Math.min(1, (L - baseL) / featureSpan));
                 const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
                 if (cutRadius > 0) {
-                    staticPath.moveTo(f.x + cutRadius, f.y);
-                    staticPath.ellipse(f.x, f.y, cutRadius, cutRadius * 0.7, 0, 0, Math.PI * 2);
-                    staticAdded = true;
+                    cached.ellipses.moveTo(f.x + cutRadius, f.y);
+                    cached.ellipses.ellipse(f.x, f.y, cutRadius, cutRadius * 0.7, 0, 0, Math.PI * 2);
+                    cached.nonEmpty = true;
                 }
                 const rings = expandMountainRings(f);
                 for (const r of rings) {
@@ -503,12 +506,12 @@ export class WorldRenderer {
                     if (h <= 0) continue;
                     const cx = r.x + sx * h * HEIGHT_PER_LAYER;
                     const cy = r.y + sy * h * HEIGHT_PER_LAYER;
-                    staticPath.moveTo(cx + r.radius, cy);
-                    staticPath.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
-                    staticAdded = true;
+                    cached.ellipses.moveTo(cx + r.radius, cy);
+                    cached.ellipses.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
+                    cached.nonEmpty = true;
                 }
             }
-            // Bridge chunks at layer > L.
+            // Bridge chunks at layer > L → polygons.
             const extras = track.getExtraBoundariesForRender();
             const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
             for (let i = 0; i < extras.length; i++) {
@@ -518,16 +521,16 @@ export class WorldRenderer {
                 const offY = sy * (cLayer - L) * HEIGHT_PER_LAYER;
                 for (const ring of extras[i]) {
                     if (ring.length < 3) continue;
-                    staticPath.moveTo(ring[0][0] + offX, ring[0][1] + offY);
+                    cached.polygons.moveTo(ring[0][0] + offX, ring[0][1] + offY);
                     for (let j = 1; j < ring.length; j++) {
-                        staticPath.lineTo(ring[j][0] + offX, ring[j][1] + offY);
+                        cached.polygons.lineTo(ring[j][0] + offX, ring[j][1] + offY);
                     }
-                    staticPath.closePath();
-                    added = true;
+                    cached.polygons.closePath();
+                    cached.nonEmpty = true;
                 }
             }
-            if (staticAdded) added = true;
-            this.staticShadowPathCache.set(cacheKey, staticPath);
+            if (cached.nonEmpty) added = true;
+            this.staticShadowPathCache.set(cacheKey, cached);
         }
         // Suppress unused warnings — the inner cull bounds are still
         // used by the dynamic car path below.
@@ -591,17 +594,24 @@ export class WorldRenderer {
         }
 
         if (added) {
-            // P027 — single source-in fill of (static + dynamic) combined.
-            // The earlier two-fill version was wrong: source-in clips the
-            // new shape to existing canvas content, so the second fill
-            // got clipped to (road ∩ staticPath) instead of just the
-            // road. Combining via addPath() restores the original
-            // "fill the union → source-in clips once to road" semantics.
-            const combined = new Path2D();
-            combined.addPath(staticPath);
-            combined.addPath(dynamicPath);
-            sctx.fill(combined);
-            // 5. Composite shadow mask back to main ctx with multiply
+            // P031 — three source-over fills (ellipses, polygons, cars).
+            // Each Path2D has internally consistent winding so nonzero
+            // fill produces solid black per shape; overlapping black
+            // pixels stay black under source-over (idempotent). The
+            // earlier "one combined Path2D" approach (P027) put
+            // mountain ellipses and bridge polygons under the same
+            // nonzero fill — opposite windings cancelled at their
+            // overlap, leaving visible "hole punch" gaps in the shadow.
+            sctx.globalCompositeOperation = 'source-over';
+            sctx.fill(cached.ellipses);
+            sctx.fill(cached.polygons);
+            sctx.fill(dynamicPath);
+            // 5. Clip the shadow union to the road shape. destination-in
+            //    keeps the existing destination only where the new shape
+            //    (the road mask) covers it.
+            sctx.globalCompositeOperation = 'destination-in';
+            sctx.drawImage(surface, 0, 0);
+            // 6. Composite shadow mask back to main ctx with multiply
             //    + a single global alpha (= shadow strength). Reset
             //    transform on main ctx briefly so the drawImage is 1:1.
             ctx.save();
