@@ -30,7 +30,7 @@ const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
  * drawShadowsForOneRamp (warp-surface shadows), so the per-frame
  * shadow physics stays consistent across the two paths.
  */
-const HEIGHT_PER_LAYER = 20;
+const HEIGHT_PER_LAYER = 30;
 
 interface TimeDeltaPopup {
     playerId: string;
@@ -1553,7 +1553,10 @@ export class WorldRenderer {
         // night blue applies to everything you "see in the scene", but
         // BEFORE the HUD (minimap, scores) so UI stays readable.
         const atm = args.atmosphere;
-        if (atm && atm.a > 0.001) {
+        // Skip the fullscreen multiply when the tint is too weak to
+        // visibly affect the scene (saves a 1600×900 GPU blend per
+        // frame across the noon hour where alpha ≈ 0).
+        if (atm && atm.a > 0.02) {
             ctx.save();
             ctx.globalCompositeOperation = 'multiply';
             ctx.globalAlpha = atm.a;

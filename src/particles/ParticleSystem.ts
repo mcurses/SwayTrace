@@ -289,35 +289,56 @@ export class ParticleSystem {
         ctx.restore(); // Restore composite operation
     }
 
+    // Pre-baked unit-alpha smoke sprite cache, keyed by quantized
+    // (h, s, b). Each sprite is a 128×128 canvas with the same 3-stop
+    // radial gradient the old per-frame `createRadialGradient` built —
+    // but built ONCE per colour, never per particle per frame. Draw-time
+    // alpha is applied via ctx.globalAlpha so per-particle fade still
+    // works smoothly. Smoke colours are a small set (drift / boost /
+    // crash), so this map maxes out at a handful of entries.
+    private readonly smokeSpriteCache = new Map<string, HTMLCanvasElement>();
+    private static readonly SMOKE_SPRITE_SIZE = 128;
+
+    private getSmokeSprite(h: number, s: number, b: number): HTMLCanvasElement {
+        // Quantize keys to one decimal so floating-point jitter doesn't
+        // explode the cache (drift smoke can have tiny per-stamp HSL
+        // variations from emitter config).
+        const key = `${h.toFixed(1)}_${s.toFixed(1)}_${b.toFixed(1)}`;
+        const cached = this.smokeSpriteCache.get(key);
+        if (cached) return cached;
+        const SIZE = ParticleSystem.SMOKE_SPRITE_SIZE;
+        const canvas = document.createElement('canvas');
+        canvas.width = SIZE;
+        canvas.height = SIZE;
+        const sctx = canvas.getContext('2d');
+        if (!sctx) return canvas;
+        const cx = SIZE / 2, cy = SIZE / 2, r = SIZE / 2;
+        const grad = sctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+        // Same colour stops as the old per-frame builder, baked at
+        // alpha=1.0 reference; runtime globalAlpha scales uniformly.
+        grad.addColorStop(0.0, new HSLColor(h, s, b, 0.6).toCSS());
+        grad.addColorStop(0.5, new HSLColor(h, s, b, 0.35).toCSS());
+        grad.addColorStop(1.0, new HSLColor(h, s, b, 0).toCSS());
+        sctx.fillStyle = grad;
+        sctx.fillRect(0, 0, SIZE, SIZE);
+        this.smokeSpriteCache.set(key, canvas);
+        return canvas;
+    }
+
     private drawSmokeParticle(ctx: CanvasRenderingContext2D, particle: Particle, alpha: number): void {
-        ctx.save();
-
-        // Calculate velocity angle for anisotropy
+        const sprite = this.getSmokeSprite(particle.h, particle.s, particle.b);
+        const SIZE = ParticleSystem.SMOKE_SPRITE_SIZE;
         const velAngle = Math.atan2(particle.vy, particle.vx);
-        
-        // Create radial gradient
-        const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, particle.size);
-        
-        // Three stops: inner, mid, edge
-        const innerColor = new HSLColor(particle.h, particle.s, particle.b, alpha * 0.6);
-        const midColor = new HSLColor(particle.h, particle.s, particle.b, alpha * 0.35);
-        const edgeColor = new HSLColor(particle.h, particle.s, particle.b, 0);
-        
-        gradient.addColorStop(0.0, innerColor.toCSS());
-        gradient.addColorStop(0.5, midColor.toCSS());
-        gradient.addColorStop(1.0, edgeColor.toCSS());
+        // Map particle.size (= radius in original arc()) onto the sprite
+        // (which has radius SIZE/2 baked at unit scale).
+        const scale = (particle.size * 2) / SIZE;
 
-        // Transform to particle position and orientation
+        ctx.save();
+        ctx.globalAlpha = alpha;
         ctx.translate(particle.x, particle.y);
         ctx.rotate(velAngle);
-        ctx.scale(particle.anisotropy, 1); // Stretch along velocity direction
-
-        // Draw the gradient circle
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        ctx.arc(0, 0, particle.size, 0, Math.PI * 2);
-        ctx.fill();
-
+        ctx.scale(particle.anisotropy * scale, scale);
+        ctx.drawImage(sprite, -SIZE / 2, -SIZE / 2);
         ctx.restore();
     }
 
