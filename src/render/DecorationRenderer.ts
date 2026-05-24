@@ -57,6 +57,49 @@ export class DecorationRenderer {
         }
     }
 
+    /**
+     * E19.4 — paint shadow silhouettes for the given decorations,
+     * offset by the resolved light direction × height / elevation.
+     * Skips entries with `heightHint === 0` (flat ground decorations).
+     * Use multiply-composite so shadows darken the ground without
+     * stamping solid black.
+     */
+    drawShadows(
+        ctx: CanvasRenderingContext2D,
+        decorations: TrackDecoration[],
+        light: { angle: number; elevation: number },
+    ): void {
+        if (decorations.length === 0) return;
+        const lightAngle = light.angle * Math.PI / 180;
+        const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
+        const sx = Math.sin(lightAngle) / lightElevation;
+        const sy = -Math.cos(lightAngle) / lightElevation;
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        // `brightness(0)` renders any drawImage as pure black while
+        // preserving the sprite's alpha channel — exactly what a
+        // silhouette shadow needs. Combined with multiply + a lower
+        // globalAlpha, it darkens the road in the sprite's shape.
+        ctx.filter = 'brightness(0)';
+        ctx.globalAlpha = 0.32;
+        for (const d of decorations) {
+            const img = this.cache.get(d.sprite);
+            if (!img || !img.complete || img.naturalWidth === 0) continue;
+            const scale = d.scale ?? 1;
+            const rotation = d.rotation ?? 0;
+            const naturalH = img.naturalHeight;
+            const h = d.heightHint !== undefined ? d.heightHint : (naturalH * scale * 0.5);
+            if (h <= 0) continue;
+            ctx.save();
+            ctx.translate(d.x + sx * h, d.y + sy * h);
+            if (rotation !== 0) ctx.rotate(rotation);
+            if (scale !== 1) ctx.scale(scale, scale);
+            ctx.drawImage(img, -img.naturalWidth / 2, -naturalH / 2);
+            ctx.restore();
+        }
+        ctx.restore();
+    }
+
     private drawOne(ctx: CanvasRenderingContext2D, camera: Camera, d: TrackDecoration): void {
         const img = this.cache.get(d.sprite);
         const scale = d.scale ?? 1;

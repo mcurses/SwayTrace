@@ -104,12 +104,18 @@ TrackBundle can override.
 
 ## Story 19.4 — Decoration shadows
 
-- [ ] `Decoration` grows `heightHint?: number` (world units;
-  default = sprite height in world units when not set).
-- [ ] `DecorationRenderer` emits a shadow pre-pass per visible
-  decoration with the same offset+multiply primitive.
-- [ ] If `heightHint = 0`, skip (flat-ground decorations like road
-  paint don't cast).
+- [x] `TrackDecoration` grows `heightHint?: number` (world units).
+  Undefined ⇒ derived from `sprite.naturalHeight * scale * 0.5` at
+  render time (close-enough heuristic for unauthored decorations).
+- [x] `DecorationRenderer.drawShadows(ctx, decorations, light)`
+  iterates each decoration, computes the same offset = light × h /
+  elevation, and paints the sprite tinted black via
+  `ctx.filter = 'brightness(0)'` over multiply-composite at 0.32
+  alpha. Sprite alpha drives the silhouette shape — no bbox
+  approximation.
+- [x] `heightHint = 0` (or sprite-not-yet-loaded) skips the entry.
+- [x] WorldRenderer calls `drawShadows` BEFORE `drawBelow` so the
+  decoration sprite overlays its own shadow.
 
 ## Story 19.5 — Performance gate
 

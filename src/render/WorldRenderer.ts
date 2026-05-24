@@ -541,6 +541,11 @@ export class WorldRenderer {
         this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light);
         const tCompositeEnd = mark();
 
+        // E19.4 — decoration shadows. Drawn BEFORE the decoration
+        // itself (drawBelow next) so the sprite overlays its own shadow.
+        if (decorations.length > 0 && light) {
+            this.decorationRenderer.drawShadows(ctx, decorations, light);
+        }
         if (decorations.length > 0) {
             this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);
         }

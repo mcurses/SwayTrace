@@ -30,6 +30,10 @@ export interface TrackDecoration {
     scale?: number;           // default 1
     rotation?: number;        // radians, default 0
     aboveLayer: number;       // decoration draws over cars whose layer is strictly less
+    // E19.4 — height for shadow projection. World units. Undefined ⇒
+    // derived from the sprite's natural pixel height × scale at render
+    // time (close-enough heuristic for unauthored decorations).
+    heightHint?: number;
 }
 
 /**
