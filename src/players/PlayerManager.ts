@@ -81,7 +81,6 @@ export class PlayerManager {
     }
 
     removePlayer(id: string): void {
-        console.log("Remove player", id);
         delete this.players[id];
     }
 
@@ -258,8 +257,6 @@ export class PlayerManager {
             
             localStorage.setItem(msKey, String(ms));
             localStorage.setItem(pathKey, JSON.stringify(pathPoints));
-            
-            console.log(`Saved new best lap: ${ms}ms with ${pathPoints.length} points`);
         } catch (error) {
             console.error('Failed to save best lap:', error);
         }

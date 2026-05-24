@@ -12,8 +12,6 @@ class Weight {
         this.velocity = new Vector(0, 0);
         this.position = new Vector(position.x, position.y);
         this.position.y -= 60
-        console.log(this.position, position)
-
     }
 
     update(deltaTime, tensionVector: Vector, carPosition: Vector) {

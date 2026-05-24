@@ -90,11 +90,6 @@ class Game {
     private trailsByLayer: Map<number, TiledCanvas> = new Map();
     private particleSystem: ParticleSystem;
 
-    private trackBlurInterval: NodeJS.Timeout;
-    private lastUdpate: number;
-    private sendUpdateInterval: NodeJS.Timer;
-    private prevKeys: { [p: string]: boolean } = {};
-    private trackOverpaintInterval: NodeJS.Timer;
     private trailsOverdrawCounter: number;
     private background: Background;
     private session: Session;
@@ -206,8 +201,6 @@ class Game {
         this.camera.setScale(this.worldScale);
 
         this.inputController = new InputController(InputType.KEYBOARD);
-
-        this.lastUdpate = 0;
 
         let backgroundData = new BackgroundData();
         backgroundData.getLayers('jungle').then((layers) => {

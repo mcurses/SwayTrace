@@ -2232,15 +2232,12 @@ export class EditorManager {
             return;
         }
 
-        console.log('Rebuilding derived bounds and checkpoints...');
         const result = this.boundsGenerator.generateBoundsAndCheckpoints(this.editorState);
         this.editorState.setDerivedBounds(result.bounds, result.checkpoints || []);
-        
+
         if (result.usedWidthProfile) {
             this.editorState.widthProfile = result.usedWidthProfile.slice();
         }
-        
-        console.log(`Generated ${result.bounds.length} boundary rings and ${result.checkpoints?.length || 0} checkpoints`);
     }
 
     public rebuildFromCenterline(): void {
