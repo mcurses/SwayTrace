@@ -15,7 +15,7 @@ import { computeBrushStamps, stampsToDecorations, BrushSettings } from '../edito
 import { EditorTool, MountainSettings, IEditorChrome, IEditorChromeCtor } from '../editor/editorChromeTypes';
 import { showToast } from '../editor/toast';
 import { TerrainFeature } from '../editor/EditorState';
-import { expandMountainRings } from '../editor/mountainTerrain';
+import { expandMountainRings, MountainRing } from '../editor/mountainTerrain';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
 import { getGlobalLight, resolveLight, setGlobalLight } from '../editor/lightStore';
@@ -1538,28 +1538,22 @@ export class EditorManager {
         // Draw grid
         this.drawGrid();
 
-        // Draw ghost preview
-        this.drawGhostPreview();
+        // P030 — full layer-aware editor compositing. One walk over the
+        // used layers (low to high) painting CHUNK regions then MOUNTAIN
+        // rings at each L, matching compositeTrack's runtime order. A
+        // ring at L=2 sits on top of a chunk at L=2; rings at L<2 are
+        // covered by the L=2 chunk. Replaces the old "ghost preview +
+        // terrain preview, each painted as a single all-or-nothing
+        // pass" that always put mountains on top regardless of layer.
+        this.drawLayeredScene();
 
-        // P029 — layer-aware editor compositing. Mountain rings with
-        // negative layers sit BELOW the track in-game, so paint them
-        // first (before centerline / transitions / decorations). Rings
-        // with layer ≥ 0 stay in the foreground pass below.
-        this.drawTerrainPreview('below');
-
-        // Draw centerline nodes
+        // Centerline nodes, finish line, decorations — authoring
+        // overlays. Always painted on top so the author can always see
+        // / click them. Mountain selection halos also live here.
         this.drawCenterlineNodes();
-
-        // Draw finish line
         this.drawFinishLine();
-
-        // Draw decoration markers (E07.1)
         this.drawDecorations();
-
-        // E15 — foreground mountain rings (layer ≥ 0). These sit visually
-        // ON TOP of the track surface in-game, so paint them last.
-        // Drawn before the scale anchor / marquee so those stay on top.
-        this.drawTerrainPreview('above');
+        this.drawMountainSelectionHalos();
 
         // 8.4 — scale anchor: a 1:1 car silhouette at the cursor.
         if (this.showScaleAnchor && this.cursorWorld) {
@@ -1595,26 +1589,130 @@ export class EditorManager {
     }
 
     /**
-     * P029 — Mountain ring preview, optionally restricted by layer to
-     * support layer-aware editor compositing.
+     * P030 — full layer-aware editor compositing.
      *
-     * In-game, terrain rings at layer L paint during that layer's pass —
-     * so rings with negative layers (the mountain BASE) sit visually
-     * BELOW the track (layer 0), and rings with layer ≥ 0 sit ABOVE.
-     * The editor preview now mirrors this by calling this method twice:
-     * `below` rings BEFORE the centerline / transitions / decorations,
-     * `above` rings AFTER them. The selection halo always rides with
-     * the `above` pass so the user can always see it.
+     * Walks every used layer from lowest to highest and paints, per L:
+     *   1. Chunk regions whose `region.layer === L` (the purple/blue
+     *      ribbons from chunkByLayer)
+     *   2. Mountain rings whose `r.layer === L`
+     *
+     * Order within a layer matches `WorldRenderer.compositeTrack`: the
+     * road chunk paints first and the terrain ring paints on top — so a
+     * ring at L=2 covers a chunk at L=2, but rings at L<2 are covered
+     * by the L=2 chunk's overpaint. The resulting editor preview
+     * matches what the in-game renderer produces.
+     *
+     * For FLAT tracks (no node has a non-zero layer) there are no
+     * chunks, so the legacy outer/inner bounds preview is painted as a
+     * single L=0 overlay after the per-layer walk.
      */
-    private drawTerrainPreview(pass: 'below' | 'above' = 'above'): void {
-        if (!this.editorCtx || !this.editorState) return;
-        if (this.editorState.terrainFeatures.length === 0) return;
+    private drawLayeredScene(): void {
+        if (!this.editorCtx || !this.editorState || !this.editorViewport) return;
         const ctx = this.editorCtx;
-        for (const f of this.editorState.terrainFeatures) {
-            const rings = expandMountainRings(f);
-            for (const r of rings) {
-                if (pass === 'below' && r.layer >= 0) continue;
-                if (pass === 'above' && r.layer < 0) continue;
+        const state = this.editorState;
+
+        // 1. Compute chunk regions if the track has any layered nodes.
+        const hasLayered = state.centerPath.some(n => (n.layer ?? 0) !== 0);
+        let chunkedRegions: TrackRegion[] = [];
+        if (hasLayered && state.centerPath.length >= 2 && this.editorPath) {
+            this.editorPath.setNodes(state.centerPath);
+            const samples = this.editorPath.resampleWithParams(state.resampleN);
+            if (samples.length >= 2) {
+                const widthSeries = samples.map((_, i) => {
+                    const idx = Math.min(state.widthProfile.length - 1, i);
+                    return state.widthProfile[idx] ?? 1;
+                });
+                const { extraRegions } = chunkByLayer({
+                    centerPath: state.centerPath,
+                    samples,
+                    defaultWidth: state.defaultWidth,
+                    widthProfile: widthSeries,
+                    seamOverrides: state.seamOverrides,
+                    nodeArcLengthFractions: this.editorPath.getNodeArcLengthFractions(),
+                });
+                chunkedRegions = extraRegions;
+            }
+        }
+        // Keep `lastChunkedRegions` in sync so depth HUD + cross-section
+        // diagram + chunked-import wiring (which read it) stay accurate.
+        this.lastChunkedRegions = chunkedRegions;
+
+        // 2. Bucket renderables by layer.
+        const ringsByLayer = new Map<number, MountainRing[]>();
+        for (const f of state.terrainFeatures) {
+            if (f.kind !== 'mountain') continue;
+            for (const r of expandMountainRings(f)) {
+                let arr = ringsByLayer.get(r.layer);
+                if (!arr) { arr = []; ringsByLayer.set(r.layer, arr); }
+                arr.push(r);
+            }
+        }
+        const regionsByLayer = new Map<number, TrackRegion[]>();
+        for (const region of chunkedRegions) {
+            let arr = regionsByLayer.get(region.layer);
+            if (!arr) { arr = []; regionsByLayer.set(region.layer, arr); }
+            arr.push(region);
+        }
+
+        // 3. Sorted layer list (union of ring + region layers).
+        const layerSet = new Set<number>();
+        for (const L of ringsByLayer.keys()) layerSet.add(L);
+        for (const L of regionsByLayer.keys()) layerSet.add(L);
+        const layers = [...layerSet].sort((a, b) => a - b);
+
+        const scale = this.editorViewport.getTransform().scale;
+        const liftWorld = this.previewMode ? EditorManager.LAYER_LIFT_PX / scale : 0;
+
+        // 4. Per-layer walk.
+        for (const L of layers) {
+            // 4a. Chunk regions at L — match drawChunkedRibbonPreview's
+            // styling (preview-mode drop shadow + lift translate, fill
+            // by layerFill, optional open-polyline strokes).
+            for (const region of regionsByLayer.get(L) ?? []) {
+                const eff = this.layerPanel?.getEffectiveState(region.layer);
+                if (eff && !eff.visible) continue;
+                const opacity = eff?.opacity ?? 1;
+                const fill = layerFill(region.layer, 0.18 * opacity);
+                const stroke = layerStroke(region.layer);
+                const ring = region.boundaries[0];
+                if (!ring || ring.length < 3) continue;
+                if (this.previewMode && region.layer > 0) {
+                    ctx.save();
+                    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+                    ctx.beginPath();
+                    ctx.moveTo(ring[0][0], ring[0][1]);
+                    for (let i = 1; i < ring.length; i++) ctx.lineTo(ring[i][0], ring[i][1]);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.restore();
+                }
+                ctx.save();
+                if (this.previewMode) ctx.translate(0, -region.layer * liftWorld);
+                ctx.fillStyle = fill;
+                ctx.beginPath();
+                ctx.moveTo(ring[0][0], ring[0][1]);
+                for (let i = 1; i < ring.length; i++) ctx.lineTo(ring[i][0], ring[i][1]);
+                ctx.closePath();
+                ctx.fill();
+                const strokes = region.strokes;
+                if (strokes) {
+                    ctx.strokeStyle = stroke;
+                    ctx.lineWidth = 1.5;
+                    for (const line of strokes) {
+                        if (line.length < 2) continue;
+                        ctx.beginPath();
+                        ctx.moveTo(line[0][0], line[0][1]);
+                        for (let i = 1; i < line.length; i++) ctx.lineTo(line[i][0], line[i][1]);
+                        ctx.stroke();
+                    }
+                }
+                ctx.restore();
+            }
+
+            // 4b. Mountain rings at L. Paint AFTER chunks at the same L
+            // (matches WorldRenderer.compositeTrack: per L iteration,
+            // surface[L] paints first, then `getTerrainRingsForLayer(L)`).
+            for (const r of ringsByLayer.get(L) ?? []) {
                 ctx.beginPath();
                 ctx.ellipse(r.x, r.y, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
                 ctx.fillStyle = r.fillCss;
@@ -1623,20 +1721,41 @@ export class EditorManager {
                 ctx.strokeStyle = r.strokeCss;
                 ctx.stroke();
             }
-            // Selection halo on the base ring. Primary draws solid; other
-            // selected mountains get a thinner dashed ring so the user can
-            // tell which one is the drag anchor. Always part of the
-            // `above` pass so the halo stays visible.
-            if (pass === 'above' && this.selectedTerrainFeatureIds.has(f.id)) {
-                const isPrimary = f.id === this.selectedTerrainFeatureId;
-                ctx.beginPath();
-                ctx.ellipse(f.x, f.y, f.baseRadius * 1.05, f.baseRadius * 0.7 * 1.05, 0, 0, Math.PI * 2);
-                ctx.lineWidth = isPrimary ? 3 : 2;
-                ctx.strokeStyle = isPrimary ? 'rgba(120, 200, 255, 0.95)' : 'rgba(120, 200, 255, 0.7)';
-                ctx.setLineDash([8, 4]);
-                ctx.stroke();
-                ctx.setLineDash([]);
-            }
+        }
+
+        // 5. Flat-track fallback: paint the segmented centerline + the
+        // legacy outer/inner bounds preview as an L=0 authoring overlay.
+        // (For layered tracks the chunk regions above already replace
+        // this; the segmented centerline only helps when there are no
+        // chunks.)
+        if (!hasLayered && state.centerPath.length >= 2 && this.boundsGenerator) {
+            const preview = this.boundsGenerator.generateGhostPreview(state);
+            this.drawSegmentedCenterline();
+            this.drawBoundsPreview(preview.outer, 'rgba(255, 255, 255, 0.5)');
+            this.drawBoundsPreview(preview.inner, 'rgba(255, 255, 255, 0.5)');
+        }
+    }
+
+    /**
+     * P030 — Mountain selection halos as an authoring overlay. Painted
+     * AFTER everything else in the layered scene so the dashed ring
+     * stays visible regardless of what layer the user selected.
+     */
+    private drawMountainSelectionHalos(): void {
+        if (!this.editorCtx || !this.editorState) return;
+        if (this.selectedTerrainFeatureIds.size === 0) return;
+        const ctx = this.editorCtx;
+        for (const f of this.editorState.terrainFeatures) {
+            if (f.kind !== 'mountain') continue;
+            if (!this.selectedTerrainFeatureIds.has(f.id)) continue;
+            const isPrimary = f.id === this.selectedTerrainFeatureId;
+            ctx.beginPath();
+            ctx.ellipse(f.x, f.y, f.baseRadius * 1.05, f.baseRadius * 0.7 * 1.05, 0, 0, Math.PI * 2);
+            ctx.lineWidth = isPrimary ? 3 : 2;
+            ctx.strokeStyle = isPrimary ? 'rgba(120, 200, 255, 0.95)' : 'rgba(120, 200, 255, 0.7)';
+            ctx.setLineDash([8, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
         }
     }
 
@@ -1906,26 +2025,6 @@ export class EditorManager {
         this.editorCtx.stroke();
     }
 
-    private drawGhostPreview(): void {
-        if (!this.editorCtx || !this.boundsGenerator || !this.editorState) return;
-
-        // 8.5 — when any node carries a non-zero layer, run the same
-        // chunker the runtime does and render its per-chunk ribbons so the
-        // editor preview matches what you'll drive on. Falls back to the
-        // legacy single-loop offset preview for flat (layer 0 only) tracks.
-        const state = this.editorState;
-        const hasLayered = state.centerPath.some(n => (n.layer ?? 0) !== 0);
-        if (hasLayered && state.centerPath.length >= 2) {
-            this.drawChunkedRibbonPreview();
-            return;
-        }
-
-        const preview = this.boundsGenerator.generateGhostPreview(state);
-        this.drawSegmentedCenterline();
-        this.drawBoundsPreview(preview.outer, 'rgba(255, 255, 255, 0.5)');
-        this.drawBoundsPreview(preview.inner, 'rgba(255, 255, 255, 0.5)');
-    }
-
     /**
      * 9.2 — draw the resampled centerline coloured per segment by the
      * source node's layer. Replaces the old single-yellow polyline so the
@@ -1964,73 +2063,6 @@ export class EditorManager {
         }
     }
 
-    private drawChunkedRibbonPreview(): void {
-        if (!this.editorCtx || !this.editorState || !this.editorPath) return;
-        const state = this.editorState;
-        this.editorPath.setNodes(state.centerPath);
-        const samples = this.editorPath.resampleWithParams(state.resampleN);
-        if (samples.length < 2) return;
-        const widthSeries = samples.map((_, i) => {
-            const idx = Math.min(state.widthProfile.length - 1, i);
-            return state.widthProfile[idx] ?? 1;
-        });
-        const { extraRegions } = chunkByLayer({
-            centerPath: state.centerPath,
-            samples,
-            defaultWidth: state.defaultWidth,
-            widthProfile: widthSeries,
-            seamOverrides: state.seamOverrides,
-            nodeArcLengthFractions: this.editorPath.getNodeArcLengthFractions(),
-        });
-        this.lastChunkedRegions = extraRegions;
-        // Sort low-layer first so higher layers render on top — same as runtime.
-        const sorted = [...extraRegions].sort((a, b) => a.layer - b.layer);
-        const scale = this.editorViewport?.getTransform().scale ?? 1;
-        const liftWorld = this.previewMode ? EditorManager.LAYER_LIFT_PX / scale : 0;
-        for (const region of sorted) {
-            const eff = this.layerPanel?.getEffectiveState(region.layer);
-            if (eff && !eff.visible) continue;
-            const opacity = eff?.opacity ?? 1;
-            const fill = layerFill(region.layer, 0.18 * opacity);
-            const stroke = layerStroke(region.layer);
-            const ring = region.boundaries[0];
-            if (!ring || ring.length < 3) continue;
-            // 10.4 — preview mode: paint a soft drop shadow at no-lift first,
-            // then translate up by the layer's Z lift before drawing.
-            if (this.previewMode && region.layer > 0) {
-                this.editorCtx.save();
-                this.editorCtx.fillStyle = 'rgba(0,0,0,0.25)';
-                this.editorCtx.beginPath();
-                this.editorCtx.moveTo(ring[0][0], ring[0][1]);
-                for (let i = 1; i < ring.length; i++) this.editorCtx.lineTo(ring[i][0], ring[i][1]);
-                this.editorCtx.closePath();
-                this.editorCtx.fill();
-                this.editorCtx.restore();
-            }
-            this.editorCtx.save();
-            if (this.previewMode) this.editorCtx.translate(0, -region.layer * liftWorld);
-            this.editorCtx.fillStyle = fill;
-            this.editorCtx.beginPath();
-            this.editorCtx.moveTo(ring[0][0], ring[0][1]);
-            for (let i = 1; i < ring.length; i++) this.editorCtx.lineTo(ring[i][0], ring[i][1]);
-            this.editorCtx.closePath();
-            this.editorCtx.fill();
-            // Stroke open outer + inner polylines if present (skip cap edges).
-            const strokes = region.strokes;
-            if (strokes) {
-                this.editorCtx.strokeStyle = stroke;
-                this.editorCtx.lineWidth = 1.5;
-                for (const line of strokes) {
-                    if (line.length < 2) continue;
-                    this.editorCtx.beginPath();
-                    this.editorCtx.moveTo(line[0][0], line[0][1]);
-                    for (let i = 1; i < line.length; i++) this.editorCtx.lineTo(line[i][0], line[i][1]);
-                    this.editorCtx.stroke();
-                }
-            }
-            this.editorCtx.restore();
-        }
-    }
 
     private drawBoundsPreview(bounds: number[][], color: string): void {
         if (!this.editorCtx || bounds.length < 2) return;
