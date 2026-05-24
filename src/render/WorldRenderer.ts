@@ -1414,6 +1414,23 @@ export class WorldRenderer {
                 layers: snapshotLayers,
                 trailLayers: [...this.trailsLayers()],
             });
+            // P024 — per-layer shadow state, piggybacked on the same
+            // 250ms throttle as frameSnapshot. Lets me grep the session
+            // log to see which receivers PAINT vs SKIP vs empty.
+            liveDebug.emit({
+                t: tNow,
+                kind: 'shadowStats',
+                light: light ? { angle: +light.angle.toFixed(1), elevation: +light.elevation.toFixed(3) } : null,
+                shadowStrength: +this.frameShadowStrength.toFixed(3),
+                heightPerLayer: HEIGHT_PER_LAYER,
+                stats: this.lastShadowStats.map(s => ({
+                    L: s.L,
+                    state: s.skipped ? 'SKIP' : (s.added ? 'PAINT' : 'empty'),
+                    s: s.hasStaticCaster ? 1 : 0,
+                    d: s.hasDynamicCaster ? 1 : 0,
+                    a: +s.alpha.toFixed(3),
+                })),
+            });
         }
     }
 
