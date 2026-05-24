@@ -72,6 +72,8 @@ export interface DrawFrameArgs {
      * the visual is still "on the ramp", not "under the bridge").
      */
     layerTransitions?: LayerTransitionController;
+    /** E19.1 — resolved light vector for shadow rendering. */
+    light?: { angle: number; elevation: number };
 }
 
 export class WorldRenderer {
@@ -424,7 +426,7 @@ export class WorldRenderer {
     }
 
     drawFrame(ctx: CanvasRenderingContext2D, args: DrawFrameArgs): void {
-        const { localPlayer, players, showCheckpoints, lapCounter, track, worldScale, frameStepMs, trailRenderTimeMs } = args;
+        const { localPlayer, players, showCheckpoints, lapCounter, track, worldScale, frameStepMs, trailRenderTimeMs, light } = args;
         const decorations = args.decorations ?? [];
         const localPlayerLayer = args.localPlayerLayer ?? 0;
         const deepBackground = args.deepBackground;
@@ -547,7 +549,7 @@ export class WorldRenderer {
                 Math.floor(cs.width / 2 - carPivotX * k),
                 Math.floor(cs.height / 2 - carPivotY * k),
             );
-            player.car.render(ctx);
+            player.car.render(ctx, light);
             ctx.restore();
         }
         const tCarsEnd = mark();

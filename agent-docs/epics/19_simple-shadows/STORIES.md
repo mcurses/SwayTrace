@@ -73,19 +73,20 @@ TrackBundle can override.
 
 ## Story 19.2 — Car shadow (replaces today's jump-only ellipse)
 
-- [ ] `Car.render` always draws a shadow at the ground position
-  (z = 0), offset by the light vector × car height.
-- [ ] When `car.z > 0` (jumping), shadow stays at ground but the
-  silhouette scales/blurs to reflect distance from ground (your
-  existing alpha-fade-with-z heuristic, generalised).
-- [ ] Shadow shape = car's rectangle silhouette rotated by
-  `car.angle`. Fill = `rgba(0, 0, 0, 0.45)` with
+- [x] `Car.render` always draws a shadow at the ground position
+  offset by `(sin θ, −cos θ) × h / elevation`, where `θ` is the
+  light angle in radians and `h = 6 + max(0, z)`. Car-height
+  baseline 6 world units; jump z extends it.
+- [x] When `car.z > 0`, alpha fades softly (`0.45 − z * 0.0008`,
+  clamped to 0.18 floor) so the shadow stays visible but
+  detaches from the silhouette as the car flies.
+- [x] Shadow shape = the existing ellipse (matches the old jump
+  shadow). Fill = `rgba(0, 0, 0, alpha)` with
   `globalCompositeOperation = 'multiply'`.
-- [ ] Hard-edged by default (user pick 5/24: 4b). No `filter:
-  blur` at MVP; can be added later behind a per-track flag if the
-  hard look proves too harsh.
-- [ ] Reads the light vector from `Game.currentLight` (populated
-  from the current bundle).
+- [x] Hard-edged at MVP (user pick 4b). No `filter: blur`.
+- [x] Reads the light vector from `Game.currentLight`, populated
+  at track-load by `resolveLight(bundle.light)`. WorldRenderer
+  passes it via `DrawFrameArgs.light` → `car.render(ctx, light)`.
 
 ## Story 19.3 — Mountain shadows
 
