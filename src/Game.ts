@@ -716,6 +716,7 @@ class Game {
                 elevation: this.currentLight.elevation,
                 shadowStrength: this.currentShadowStrength,
             }),
+            getShadowStats: () => this.worldRenderer?.getLastShadowStats() ?? [],
         });
 
         // Always expose a one-shot light readout on window so the user can

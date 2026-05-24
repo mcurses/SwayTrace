@@ -10,11 +10,22 @@
  * just for one slider. Styled to match the in-game HUD aesthetic.
  */
 
+interface ShadowStatRow {
+    L: number;
+    skipped: boolean;
+    hasStaticCaster: boolean;
+    hasDynamicCaster: boolean;
+    added: boolean;
+    alpha: number;
+}
+
 interface DayCycleHooks {
     getTimeOfDay: () => { t: number; auto: boolean };
     setTimeOfDay: (t: number | null) => void;
     // Optional live-light readouts for diagnosing shadow bugs.
     getLightReadout?: () => { angle: number; elevation: number; shadowStrength: number };
+    // P024 — per-layer shadow state (last rendered frame).
+    getShadowStats?: () => readonly ShadowStatRow[];
 }
 
 const RESOLUTION = 1000; // slider integer range; t = value / RESOLUTION
@@ -26,6 +37,7 @@ export class DayCycleHUD {
     private statusLabel: HTMLSpanElement;
     private resumeBtn: HTMLButtonElement;
     private readoutLabel: HTMLSpanElement | null = null;
+    private shadowLabel: HTMLPreElement | null = null;
     private rafHandle: number | null = null;
     private destroyed = false;
 
@@ -124,6 +136,21 @@ export class DayCycleHUD {
             this.container.appendChild(this.readoutLabel);
         }
 
+        // P024 — per-layer shadow state. One row per receiver layer:
+        // L=N skip|S|D|A α=0.NN — quickly tells you whether a layer
+        // early-exited, has casters, painted geometry, and at what alpha.
+        if (this.hooks.getShadowStats) {
+            this.shadowLabel = document.createElement('pre');
+            Object.assign(this.shadowLabel.style, {
+                margin: '4px 0 0 0',
+                color: '#bbb',
+                font: '10px / 1.25 monospace',
+                whiteSpace: 'pre',
+                fontVariantNumeric: 'tabular-nums',
+            });
+            this.container.appendChild(this.shadowLabel);
+        }
+
         document.body.appendChild(this.container);
         this.tick();
     }
@@ -159,6 +186,22 @@ export class DayCycleHUD {
             const r = this.hooks.getLightReadout();
             this.readoutLabel.textContent =
                 `angle ${r.angle.toFixed(0)}°  elev ${r.elevation.toFixed(2)}  shadow ${r.shadowStrength.toFixed(2)}`;
+        }
+        if (this.shadowLabel && this.hooks.getShadowStats) {
+            const stats = this.hooks.getShadowStats();
+            if (stats.length === 0) {
+                this.shadowLabel.textContent = 'shadows: (no compositeTrack yet)';
+            } else {
+                const rows = stats.map(s => {
+                    const flag = s.skipped ? 'SKIP'
+                        : s.added ? 'PAINT'
+                        : 'empty';
+                    const sc = s.hasStaticCaster ? 'S' : '·';
+                    const dc = s.hasDynamicCaster ? 'D' : '·';
+                    return `L${s.L.toString().padStart(2)}  ${flag.padEnd(5)} ${sc}${dc}  α=${s.alpha.toFixed(2)}`;
+                });
+                this.shadowLabel.textContent = 'shadows:\n' + rows.join('\n');
+            }
         }
         this.rafHandle = requestAnimationFrame(this.tick);
     };

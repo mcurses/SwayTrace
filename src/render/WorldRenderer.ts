@@ -32,6 +32,16 @@ const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
  */
 const HEIGHT_PER_LAYER = 30;
 
+/** P024 — per-layer shadow stat exposed to the debug HUD. */
+export interface ShadowStat {
+    L: number;
+    skipped: boolean;            // true = early-exited (no caster above L)
+    hasStaticCaster: boolean;
+    hasDynamicCaster: boolean;
+    added: boolean;              // true = path had geometry to fill
+    alpha: number;               // final composite alpha (0 when skipped)
+}
+
 interface TimeDeltaPopup {
     playerId: string;
     offsetY: number;
@@ -132,6 +142,9 @@ export class WorldRenderer {
     private trailsLayers: () => Iterable<number>;
     private particleSystem: ParticleSystem;
     private frameShadowStrength: number = 1.0;
+    // P024 — diagnostic snapshot of the last frame's per-layer shadow
+    // state for the debug HUD. Reset at the top of every compositeTrack.
+    private lastShadowStats: ShadowStat[] = [];
     /**
      * E21.2 — cache of the static-caster silhouette Path2D per
      * (receiver-layer, quantized-light-angle, quantized-light-elev).
@@ -382,7 +395,13 @@ export class WorldRenderer {
                 }
             }
         }
-        if (!hasStaticCaster && !hasDynamicCaster) return;
+        if (!hasStaticCaster && !hasDynamicCaster) {
+            this.lastShadowStats.push({
+                L, skipped: true, hasStaticCaster, hasDynamicCaster,
+                added: false, alpha: 0,
+            });
+            return;
+        }
 
         if (!this.shadowCanvas
             || this.shadowCanvas.width !== this.canvasSizeRef.width
@@ -591,27 +610,11 @@ export class WorldRenderer {
             ctx.drawImage(this.shadowCanvas, 0, 0);
             ctx.restore();
         }
-        // P023 diagnostic — one-shot dump triggered by
-        // window.__SWAYTRACE_DUMP_SHADOWS__ = true. Self-clears after
-        // firing for ALL receiver layers in one frame.
-        const dbg = window as unknown as { __SWAYTRACE_DUMP_SHADOWS__?: boolean | string };
-        if (dbg.__SWAYTRACE_DUMP_SHADOWS__) {
-            if (dbg.__SWAYTRACE_DUMP_SHADOWS__ === true) dbg.__SWAYTRACE_DUMP_SHADOWS__ = 'firing';
-            // eslint-disable-next-line no-console
-            console.log('[shadow]', {
-                L,
-                k,
-                added,
-                hasStaticCaster,
-                hasDynamicCaster,
-                lightElevation,
-                lightAngle: light.angle,
-                frameShadowStrength: this.frameShadowStrength,
-                shadowAlpha: 0.45 * this.frameShadowStrength,
-                surfaceSize: surface ? { w: surface.width, h: surface.height } : null,
-                canvasSize: { w: this.shadowCanvas.width, h: this.shadowCanvas.height },
-            });
-        }
+        // P024 — per-layer shadow diagnostics for the debug HUD.
+        this.lastShadowStats.push({
+            L, skipped: false, hasStaticCaster, hasDynamicCaster, added,
+            alpha: 0.45 * this.frameShadowStrength,
+        });
 
         // 6. Restore main ctx to the per-layer state the loop expects.
         ctx.setTransform(
@@ -1159,7 +1162,14 @@ export class WorldRenderer {
         return img;
     }
 
+    /** P024 — debug HUD reads the prior frame's per-layer shadow state here. */
+    public getLastShadowStats(): readonly ShadowStat[] {
+        return this.lastShadowStats;
+    }
+
     private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, _frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }): void {
+        // P024 — reset diagnostics; drawShadowsForReceiver appends per call.
+        this.lastShadowStats = [];
         const MIN_ALPHA = 0.35;
         const FADE_DEPTH = 60;           // polygon depth (world units) for the inner depth gradient
         const RAMP_SUPPRESS_RADIUS = 500; // distance from a transition polygon at which fade is fully active

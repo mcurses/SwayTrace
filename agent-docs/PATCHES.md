@@ -23,3 +23,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P021 | ramp self-shadow: skip a ramp's own from/to-layer chunks when casting onto its warp | Done | 94b89d3 |
 | P022 | DayCycleHUD: live light readout (angle/elev/shadow) + window.__SWAYTRACE_LIGHT__ for diagnosing missing-shadow bug | Done | 42de316 |
 | P023 | TEMP: bypass static shadow path cache + DUMP_SHADOWS diagnostic | WIP | 97b37c6 + e57cb54 |
+| P024 | shadow diagnostics moved from console.log to debug HUD (per-layer L/skip/casters/alpha block) | WIP | — |
