@@ -38,7 +38,11 @@ export function lightForTime(t: number): Light {
     const u = (sunHeight + TWILIGHT_HALF_WIDTH) / (2 * TWILIGHT_HALF_WIDTH);
     const uClamped = Math.max(0, Math.min(1, u));
     const dayWeight = uClamped * uClamped * (3 - 2 * uClamped); // smoothstep
-    const dayElev = 0.15 + Math.max(0, sunHeight) * 0.75; // 0.15..0.9
+    // Cap noon elevation well below vertical so midday shadows stay
+    // visible — at the artstyle scale a sun directly overhead reads as
+    // "no shadow at all", which feels wrong even at peak day. The floor
+    // (0.12) keeps morning/evening shadows long without going infinite.
+    const dayElev = 0.12 + Math.max(0, sunHeight) * 0.5; // 0.12..0.62
     const moonElev = 0.35;
     const elevation = moonElev + (dayElev - moonElev) * dayWeight;
     return { angle, elevation };
