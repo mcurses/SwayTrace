@@ -591,6 +591,27 @@ export class WorldRenderer {
             ctx.drawImage(this.shadowCanvas, 0, 0);
             ctx.restore();
         }
+        // P023 diagnostic — one-shot dump triggered by
+        // window.__SWAYTRACE_DUMP_SHADOWS__ = true. Self-clears after
+        // firing for ALL receiver layers in one frame.
+        const dbg = window as unknown as { __SWAYTRACE_DUMP_SHADOWS__?: boolean | string };
+        if (dbg.__SWAYTRACE_DUMP_SHADOWS__) {
+            if (dbg.__SWAYTRACE_DUMP_SHADOWS__ === true) dbg.__SWAYTRACE_DUMP_SHADOWS__ = 'firing';
+            // eslint-disable-next-line no-console
+            console.log('[shadow]', {
+                L,
+                k,
+                added,
+                hasStaticCaster,
+                hasDynamicCaster,
+                lightElevation,
+                lightAngle: light.angle,
+                frameShadowStrength: this.frameShadowStrength,
+                shadowAlpha: 0.45 * this.frameShadowStrength,
+                surfaceSize: surface ? { w: surface.width, h: surface.height } : null,
+                canvasSize: { w: this.shadowCanvas.width, h: this.shadowCanvas.height },
+            });
+        }
 
         // 6. Restore main ctx to the per-layer state the loop expects.
         ctx.setTransform(
