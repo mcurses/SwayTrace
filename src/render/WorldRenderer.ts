@@ -75,6 +75,18 @@ export interface DrawFrameArgs {
     layerTransitions?: LayerTransitionController;
     /** E19.1 — resolved light vector for shadow rendering. */
     light?: { angle: number; elevation: number };
+    /**
+     * E21 — atmospheric multiply-tint painted as a fullscreen overlay
+     * AFTER the world is composited but BEFORE UI. Color (r,g,b) is the
+     * multiply colour (white = no-op), alpha is blend strength.
+     */
+    atmosphere?: { r: number; g: number; b: number; a: number };
+    /**
+     * E21 — global shadow strength multiplier (0..1). Day = 1.0,
+     * moonlight = ~0.5, so night shadows don't dominate the cool
+     * atmosphere overlay.
+     */
+    shadowStrength?: number;
     /** E20 — editable parallax background layers. When present, replaces legacy preset BG. */
     backgroundLayers?: import('../editor/EditorState').BackgroundLayer[];
 }
@@ -105,6 +117,7 @@ export class WorldRenderer {
     private trailsForLayerOrNull: (layer: number) => TiledCanvas | null;
     private trailsLayers: () => Iterable<number>;
     private particleSystem: ParticleSystem;
+    private frameShadowStrength: number = 1.0;
     private miniMap: MiniMap;
     private ui: WorldRendererDeps['ui'];
     private canvasSizeRef: Dimensions;
@@ -505,7 +518,7 @@ export class WorldRenderer {
             ctx.save();
             ctx.setTransform(1, 0, 0, 1, 0, 0);
             ctx.globalCompositeOperation = 'multiply';
-            ctx.globalAlpha = 0.45;
+            ctx.globalAlpha = 0.45 * this.frameShadowStrength;
             ctx.drawImage(this.shadowCanvas, 0, 0);
             ctx.restore();
         }
@@ -1031,8 +1044,9 @@ export class WorldRenderer {
             ctx.globalCompositeOperation = 'multiply';
             // Same shadow strength as drawShadowsForReceiver (0.45)
             // scaled by the current layer alpha (carries any bridge
-            // fade applied to the HIGH chunk's pass).
-            ctx.globalAlpha = 0.45 * layerAlpha;
+            // fade applied to the HIGH chunk's pass) and the day-cycle
+            // shadow-strength modifier (E21 — softer night shadows).
+            ctx.globalAlpha = 0.45 * layerAlpha * this.frameShadowStrength;
             ctx.fillStyle = 'rgba(0, 0, 0, 1)';
             ctx.fill();
         }
@@ -1350,6 +1364,11 @@ export class WorldRenderer {
         const decorations = args.decorations ?? [];
         const localPlayerLayer = args.localPlayerLayer ?? 0;
         const deepBackground = args.deepBackground;
+        // E21 — per-frame shadow strength (defaults to 1.0 if the
+        // caller doesn't pass a day-cycle value). Read by both shadow
+        // passes so night shadows can soften without changing their
+        // shape.
+        this.frameShadowStrength = args.shadowStrength ?? 1.0;
         this.deepBackgroundRenderer.preload(deepBackground);
 
         this.updatePopups(frameStepMs);
@@ -1512,14 +1531,28 @@ export class WorldRenderer {
 
         if (showCheckpoints && lapCounter) {
             const lapState = lapCounter.getState();
-            track.drawCheckpoints(ctx, { 
-                showIds: true, 
-                activated: lapState.activated 
+            track.drawCheckpoints(ctx, {
+                showIds: true,
+                activated: lapState.activated
             });
         }
 
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        
+
+        // E21 — atmospheric multiply tint over the world. Paints AFTER
+        // world + cars + decorations + checkpoints so the sunset glow /
+        // night blue applies to everything you "see in the scene", but
+        // BEFORE the HUD (minimap, scores) so UI stays readable.
+        const atm = args.atmosphere;
+        if (atm && atm.a > 0.001) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'multiply';
+            ctx.globalAlpha = atm.a;
+            ctx.fillStyle = `rgb(${atm.r | 0}, ${atm.g | 0}, ${atm.b | 0})`;
+            ctx.fillRect(0, 0, cs.width, cs.height);
+            ctx.restore();
+        }
+
         ctx.drawImage(this.miniMap.ctx.canvas, this.miniMap.position.x, this.miniMap.position.y);
         const lapState = lapCounter?.getState();
         this.miniMap.draw(ctx, Object.values(players).map(player => player.car));

@@ -64,6 +64,14 @@ export interface EditorChromeState {
     seamOverride: SeamOverrideSummary;
     mountainSelection: SelectedMountainStats | null;
     light: { angle: number; elevation: number; usingGlobal: boolean };
+    /**
+     * E21 — day cycle. `t` ∈ [0, 1) is the slider's current value.
+     * `auto = true` means the auto-cycle is running and `t` mirrors
+     * the running cycle (slider read-only); `auto = false` means the
+     * user has dragged the slider, the slider drives `t`, and the
+     * sim's auto-tick is paused.
+     */
+    dayCycle: { t: number; auto: boolean };
     backgroundLayers: BackgroundLayer[];
     helpOpen: boolean;
 }
@@ -85,6 +93,7 @@ const INITIAL_STATE: EditorChromeState = {
     seamOverride: { visible: false },
     mountainSelection: null,
     light: { angle: 135, elevation: 0.6, usingGlobal: true },
+    dayCycle: { t: 0.5, auto: true },
     backgroundLayers: [],
     helpOpen: false,
 };
@@ -186,6 +195,11 @@ export class EditorChromeAdapter implements IEditorChrome {
 
     public setLight(resolved: { angle: number; elevation: number }, usingGlobal: boolean): void {
         this.patch({ light: { angle: resolved.angle, elevation: resolved.elevation, usingGlobal } });
+    }
+
+    /** E21 — push the running day-cycle state (auto-tick reading). */
+    public setDayCycle(t: number, auto: boolean): void {
+        this.patch({ dayCycle: { t, auto } });
     }
 
     public setBackgroundLayers(layers: BackgroundLayer[]): void {

@@ -513,6 +513,19 @@ export class AgentFacade {
     }
 
     /**
+     * E21 — pin time-of-day (0..1, 0=midnight, 0.5=noon). Auto-cycle
+     * pauses while overridden. Pass null to release.
+     */
+    setTimeOfDay(t: number | null): void {
+        this.game.setTimeOfDayOverride(t);
+    }
+
+    /** E21 — current day-cycle state (active value + auto flag). */
+    getTimeOfDay(): { t: number; auto: boolean } {
+        return { t: this.game.getActiveTimeOfDay(), auto: this.game.isDayCycleAuto() };
+    }
+
+    /**
      * E15 follow-up — parallax-aware composite sample for a specific
      * layer. Layer canvases are rendered with a per-layer parallax
      * transform (factor depends on layer-distance from player); a naive

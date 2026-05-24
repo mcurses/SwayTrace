@@ -1,3 +1,4 @@
+import { lightForTime, atmosphereForTime, shadowStrengthForTime, advanceTime } from "./lighting/DayCycle";
 import Car from "./components/Car/Car";
 import {Dimensions, gaussianRandom, loadImage, lerp, clamp} from "./utils/Utils";
 import {InputController, InputType} from "./InputController";
@@ -109,6 +110,16 @@ class Game {
     // E19.1 — resolved light vector for shadow rendering. Re-read on
     // track load (bundle.light or localStorage global default).
     private currentLight: { angle: number; elevation: number } = { angle: 135, elevation: 0.6 };
+    // E21 — day cycle. timeOfDay ∈ [0, 1); 0=midnight, 0.5=noon. When
+    // dayCycleEnabled is true the sim tick advances timeOfDay by
+    // dtMs/DAY_DURATION_MS and overwrites currentLight with the sun
+    // position for that t. When timeOfDayOverride is set, the slider
+    // pins time-of-day to a fixed value (auto-tick paused).
+    private timeOfDay: number = 0.5;
+    private timeOfDayOverride: number | null = null;
+    private dayCycleEnabled: boolean = true;
+    private currentAtmosphere: { r: number; g: number; b: number; a: number } = { r: 255, g: 255, b: 255, a: 0 };
+    private currentShadowStrength: number = 1.0;
     // E20 — editable background layers for this track. Re-read on
     // track load; empty ⇒ renderer falls back to legacy preset bg.
     private currentBackgroundLayers: import('./editor/EditorState').BackgroundLayer[] = [];
@@ -362,6 +373,15 @@ class Game {
     private simStep(stepMs: number): void {
         this._lastStepMs = stepMs;
 
+        // E21 — advance the day cycle (unless the debug slider has
+        // pinned time-of-day). Derived values (light / atmosphere /
+        // shadow strength) are recomputed in renderFrame so an override
+        // applies even when the sim loop is paused (probes, editor
+        // pause, etc.).
+        if (this.dayCycleEnabled && this.timeOfDayOverride === null) {
+            this.timeOfDay = advanceTime(this.timeOfDay, stepMs);
+        }
+
         if (!this.net.socketId) {
             return;
         }
@@ -539,6 +559,14 @@ class Game {
     }
 
     private renderFrame(): void {
+        // E21 — recompute light + atmosphere + shadow strength every
+        // render frame so the slider override applies even when the
+        // sim loop is paused (probes, editor pause).
+        const activeT = this.timeOfDayOverride ?? this.timeOfDay;
+        this.currentLight = lightForTime(activeT);
+        this.currentAtmosphere = atmosphereForTime(activeT);
+        this.currentShadowStrength = shadowStrengthForTime(activeT);
+
         if (this.modeManager?.isBuildMode()) {
             this.editorManager?.render();
             return;
@@ -597,6 +625,8 @@ class Game {
             deepBackground: this.deepBackgroundConfig,
             layerTransitions: this.layerTransitions,
             light: this.currentLight,
+            atmosphere: this.currentAtmosphere,
+            shadowStrength: this.currentShadowStrength,
             backgroundLayers: this.currentBackgroundLayers,
         });
 
@@ -655,7 +685,15 @@ class Game {
                     EditorUI,
                     Serializer,
                     Integrations
-                }
+                },
+                callbacks: {
+                    // E21 — Inspector "Time of day" slider → Game.
+                    setTimeOfDay: (t) => this.setTimeOfDayOverride(t),
+                    getTimeOfDay: () => ({
+                        t: this.getActiveTimeOfDay(),
+                        auto: this.isDayCycleAuto(),
+                    }),
+                },
             },
             callbacks: {
                 onEditorExport: ({ bundle, scaledMapSize, finishSpawn }) =>
@@ -783,6 +821,29 @@ class Game {
         if (!Integrations.isCustomTrack(name)) return undefined;
         const bundle = Integrations.getCustomTrackBundle(name);
         return bundle?.deepBackground ? { ...bundle.deepBackground } : undefined;
+    }
+
+    /**
+     * E21 — day-cycle controls (called by editor lighting slider /
+     * AgentFacade). Pin the time-of-day to a fixed value (auto-cycle
+     * pauses) or release back to auto.
+     */
+    public setTimeOfDayOverride(t: number | null): void {
+        if (t === null) {
+            this.timeOfDayOverride = null;
+            return;
+        }
+        this.timeOfDayOverride = ((t % 1) + 1) % 1;
+    }
+
+    /** Current time-of-day (active value — override if set, else cycle). */
+    public getActiveTimeOfDay(): number {
+        return this.timeOfDayOverride ?? this.timeOfDay;
+    }
+
+    /** Is the auto day-cycle active (= no slider override)? */
+    public isDayCycleAuto(): boolean {
+        return this.timeOfDayOverride === null;
     }
 
     private loadLightForTrack(name: string): { angle: number; elevation: number } {

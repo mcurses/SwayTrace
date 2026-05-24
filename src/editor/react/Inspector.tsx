@@ -268,6 +268,15 @@ interface TrackSettingsPanelProps {
 // so the track snaps to the new global.
 function LightingControls({ state, callbacks }: InspectorProps): React.ReactElement {
     const { angle, elevation, usingGlobal } = state.light;
+    const { t: cycleT, auto: cycleAuto } = state.dayCycle;
+    // Format the slider as HH:MM so it reads like a clock instead of
+    // a 0..100 number. t=0 → 00:00 (midnight), 0.5 → 12:00 (noon).
+    const clock = (t: number): string => {
+        const total = Math.round(t * 1440); // minutes in a day
+        const h = Math.floor(total / 60) % 24;
+        const m = total % 60;
+        return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
+    };
     return (
         <Stack gap={4} pt={4} style={{ borderTop: '1px solid #444' }}>
             <Group justify="space-between" wrap="nowrap">
@@ -301,6 +310,29 @@ function LightingControls({ state, callbacks }: InspectorProps): React.ReactElem
                     Save as global
                 </Button>
             </Group>
+            <Group justify="space-between" wrap="nowrap" pt={6}>
+                <Text size="xs" c="yellow.4" fw={600}>Day cycle</Text>
+                <Text size="xs" c={cycleAuto ? 'dimmed' : 'orange.4'}>
+                    {cycleAuto ? 'auto (2-min day)' : 'paused — slider'}
+                </Text>
+            </Group>
+            <LabeledSlider
+                label="Time"
+                value={cycleT}
+                min={0}
+                max={1}
+                step={0.005}
+                format={clock}
+                onChange={(v) => callbacks.onTimeOfDayChange(v)}
+            />
+            <Button
+                size="compact-xs"
+                variant="default"
+                onClick={() => callbacks.onTimeOfDayChange(null)}
+                disabled={cycleAuto}
+            >
+                Resume auto
+            </Button>
         </Stack>
     );
 }

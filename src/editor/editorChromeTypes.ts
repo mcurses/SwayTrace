@@ -60,6 +60,12 @@ export interface IEditorChrome {
     // override is set; `resolved` = what the renderer is actually
     // using right now (per-track if set, else global).
     setLight(resolved: { angle: number; elevation: number }, usingGlobal: boolean): void;
+    /**
+     * E21 — push the running day cycle so the slider tracks the sun.
+     * `t` ∈ [0, 1); `auto` is false when the slider has been dragged
+     * (auto-cycle paused).
+     */
+    setDayCycle(t: number, auto: boolean): void;
     // E20.3 — push the current track's background layer stack so the
     // editor panel can render it.
     setBackgroundLayers(layers: import('./EditorState').BackgroundLayer[]): void;
@@ -101,6 +107,12 @@ export interface EditorUICallbacks {
     // E19.1 — overwrite the global default in localStorage and clear
     // the per-track override so the track uses the new global.
     onSaveLightAsGlobalDefault: (light: { angle: number; elevation: number }) => void;
+    /**
+     * E21 — day-cycle override. `t` is the time-of-day in [0, 1)
+     * (0 = midnight, 0.5 = noon). Pass `null` to release the override
+     * and resume the auto cycle.
+     */
+    onTimeOfDayChange: (t: number | null) => void;
     // E20.3/4 — background layer authoring. Add appends a default
     // entry; update patches one field; reorder moves to a new index;
     // remove drops by id; loadPreset replaces the list with a preset's

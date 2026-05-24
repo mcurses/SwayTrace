@@ -43,6 +43,12 @@ export interface EditorManagerConfig {
     deps: EditorManagerDeps;
     callbacks?: {
         onRequestPlay?: () => void;
+        // E21 — day-cycle bridge to the runtime. Inspector slider calls
+        // setTimeOfDay(t) on drag (null releases override); the per-frame
+        // editor render polls getTimeOfDay() and pushes it to the React
+        // chrome so the slider tracks the auto cycle.
+        setTimeOfDay?: (t: number | null) => void;
+        getTimeOfDay?: () => { t: number; auto: boolean };
     };
 }
 
@@ -280,6 +286,9 @@ export class EditorManager {
                     this.commitHistory('light-global');
                 }
                 this.refreshLightUI();
+            },
+            onTimeOfDayChange: (t) => {
+                this.config.callbacks?.setTimeOfDay?.(t);
             },
             onBackgroundLayerAdd: () => {
                 if (!this.editorState) return;
@@ -1501,6 +1510,11 @@ export class EditorManager {
 
         // 9.1 — keep the layer panel in sync with the centerline.
         this.syncLayerPanel();
+
+        // E21 — mirror the runtime day cycle into the slider every
+        // frame so the slider tracks the moving sun while auto.
+        const dc = this.config.callbacks?.getTimeOfDay?.();
+        if (dc && this.editorUI) this.editorUI.setDayCycle(dc.t, dc.auto);
 
         // Clear canvas
         this.editorCtx.setTransform(1, 0, 0, 1, 0, 0);

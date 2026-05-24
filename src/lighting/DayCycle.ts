@@ -1,0 +1,100 @@
+/**
+ * E21 — Day-cycle helpers. Maps a normalized time-of-day t ∈ [0, 1) onto
+ *   - a shadow direction (`angle`, degrees) and `elevation` for the
+ *     existing shadow projection in WorldRenderer
+ *   - an atmospheric tint (rgba) painted as a fullscreen overlay after
+ *     the world is composited, so sunset reads as orange + horizon glow
+ *     and night reads as a cool blue
+ *
+ * t convention: 0.0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset.
+ * One day = 120 seconds of wall time (DAY_DURATION_MS).
+ */
+
+export const DAY_DURATION_MS = 120_000;
+
+export type Light = { angle: number; elevation: number };
+export type AtmosphereTint = { r: number; g: number; b: number; a: number };
+
+/**
+ * Sun arc + elevation. Elevation peaks at noon (sin curve), bottoms at
+ * midnight; clamped to a minimum so shadows aren't infinitely long at
+ * the horizon (matches lightStore's clamp). When the sun is below the
+ * horizon (sin < 0) we drop to a soft "moonlight" elevation so night
+ * shadows stay subtle without going pitch black.
+ */
+export function lightForTime(t: number): Light {
+    const tt = ((t % 1) + 1) % 1; // wrap into [0, 1)
+    // Shadow angle: sweep a full 360° per day. 0° = north in our
+    // sin/-cos shadow convention; offset so sunrise (t=0.25) puts the
+    // sun in the east (shadow pointing west = angle 270°).
+    const angle = (tt * 360 + 90) % 360;
+    // sun height in [-1, 1] (negative = below horizon)
+    const sunHeight = Math.sin(tt * Math.PI * 2 - Math.PI / 2);
+    let elevation: number;
+    if (sunHeight > 0) {
+        // Day: lerp 0.15 (horizon) → 0.9 (overhead)
+        elevation = 0.15 + sunHeight * 0.75;
+    } else {
+        // Night: moonlight — flat 0.35 so shadows are visible but
+        // dimmer (atmosphere overlay handles the colour shift)
+        elevation = 0.35;
+    }
+    return { angle, elevation };
+}
+
+/**
+ * Atmospheric tint colour stops keyed to t. Painted as a multiply
+ * overlay after the world is composited — a white tint (255,255,255)
+ * is a no-op; warmer / cooler colours push the world toward sunset
+ * orange or midnight blue.
+ *
+ * The alpha channel sets overall intensity (how strongly the tint
+ * affects the scene). Noon = nearly transparent, midnight/horizon =
+ * stronger.
+ */
+export function atmosphereForTime(t: number): AtmosphereTint {
+    const tt = ((t % 1) + 1) % 1;
+    // Keyframes (t → { r, g, b, a }). Linear interpolation between them.
+    // r/g/b are the multiply colour; a is the blend strength.
+    const stops: Array<{ t: number; r: number; g: number; b: number; a: number }> = [
+        { t: 0.00, r: 80,  g: 100, b: 200, a: 0.55 },   // midnight — cool blue
+        { t: 0.20, r: 180, g: 130, b: 150, a: 0.45 },   // pre-dawn — purplish
+        { t: 0.25, r: 255, g: 170, b: 140, a: 0.35 },   // sunrise — peach
+        { t: 0.32, r: 255, g: 220, b: 200, a: 0.15 },   // morning — soft warm
+        { t: 0.50, r: 255, g: 250, b: 240, a: 0.00 },   // noon — neutral
+        { t: 0.68, r: 255, g: 220, b: 190, a: 0.12 },   // afternoon — soft warm
+        { t: 0.75, r: 255, g: 150, b: 100, a: 0.40 },   // sunset — orange
+        { t: 0.82, r: 200, g: 100, b: 130, a: 0.50 },   // dusk — red-purple
+        { t: 1.00, r: 80,  g: 100, b: 200, a: 0.55 },   // midnight again
+    ];
+    // Find bracketing stops.
+    let i = 0;
+    while (i < stops.length - 1 && stops[i + 1].t <= tt) i++;
+    const a = stops[i];
+    const b = stops[Math.min(i + 1, stops.length - 1)];
+    const span = b.t - a.t;
+    const u = span <= 0 ? 0 : (tt - a.t) / span;
+    return {
+        r: a.r + (b.r - a.r) * u,
+        g: a.g + (b.g - a.g) * u,
+        b: a.b + (b.b - a.b) * u,
+        a: a.a + (b.a - a.a) * u,
+    };
+}
+
+/**
+ * Shadow-strength modifier per time-of-day. Day shadows full strength;
+ * night shadows softened so the moonlight feel isn't dominated by the
+ * same harsh casts as midday. Multiplies the renderer's base alpha.
+ */
+export function shadowStrengthForTime(t: number): number {
+    const tt = ((t % 1) + 1) % 1;
+    const sunHeight = Math.sin(tt * Math.PI * 2 - Math.PI / 2);
+    if (sunHeight > 0) return 1.0;                   // day — full
+    return 0.45 + Math.max(0, sunHeight + 0.5) * 0.55; // night — 0.45..1.0
+}
+
+/** Advance time by `dtMs` and return the new t. */
+export function advanceTime(t: number, dtMs: number): number {
+    return ((t + dtMs / DAY_DURATION_MS) % 1 + 1) % 1;
+}
