@@ -322,22 +322,28 @@ export class WorldRenderer {
         const sx = Math.sin(lightAngle) / lightElevation;
         const sy = -Math.cos(lightAngle) / lightElevation;
 
-        // 1+2. Clear and stamp the road shape (its alpha = receive mask).
+        // 1. Clear shadow canvas at identity, then switch to the L
+        //    perspective transform so the road surface (which is
+        //    map-sized in world coords) drawImages into the correct
+        //    visible portion of the screen.
         sctx.setTransform(1, 0, 0, 1, 0, 0);
         sctx.globalCompositeOperation = 'source-over';
         sctx.globalAlpha = 1;
         sctx.clearRect(0, 0, this.shadowCanvas.width, this.shadowCanvas.height);
-        sctx.drawImage(surface, 0, 0);
-
-        // 3. Switch to source-in + the L perspective transform so
-        //    subsequent fills are clipped to road mask and drawn in
-        //    world coords with correct parallax.
-        sctx.globalCompositeOperation = 'source-in';
         sctx.setTransform(
             k, 0, 0, k,
             Math.floor(canvasCenterX - pivotX * k),
             Math.floor(canvasCenterY - pivotY * k),
         );
+        // 2. Stamp the road shape via drawImage of the map-sized layer
+        //    canvas — under the L transform, world coord (0, 0) lands at
+        //    the right screen position. The road's alpha = receive mask.
+        sctx.drawImage(surface, 0, 0);
+
+        // 3. Switch to source-in so subsequent fills are clipped to
+        //    the road mask. Transform stays at L's perspective so
+        //    silhouettes can be added in world coords.
+        sctx.globalCompositeOperation = 'source-in';
         sctx.fillStyle = 'rgba(0, 0, 0, 1)';
 
         // Visible-rect bounds for cheap culling.
