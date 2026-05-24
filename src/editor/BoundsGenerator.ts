@@ -697,23 +697,25 @@ export class BoundsGenerator {
 
         this.editorPath.setNodes(state.centerPath);
         const samples = this.editorPath.resampleWithParams(Math.min(state.resampleN, 128)); // Lower res for preview
-        
+
         if (samples.length === 0) {
             return { outer: [], inner: [], centerline: [] };
         }
-        
+
         const centerline = samples.map(p => ({ x: p.x, y: p.y }));
 
-        // Compute width profile from node widths (ignore state.widthProfile for preview)
-        let widthProfile = this.computeWidthProfileFromNodes(state.centerPath, samples);
-
-        // Apply auto-shrink processing if enabled (preview must match final)
-        if (state.applyAutoShrink) {
-            widthProfile = this.autoShrink.processWidthProfile(
-                centerline,
-                state.defaultWidth,
-                widthProfile
-            );
+        // E18.4 — preview must mirror what the runtime will actually
+        // render, NOT a freshly-computed-and-autoshrunk profile that the
+        // runtime never sees. The runtime feeds `state.widthProfile`
+        // straight to the chunker (Game.applyExtraRegions), falling back
+        // to 1.0 per sample when it's empty. Mirror that here so a
+        // brand-new track doesn't read as narrower in the editor than
+        // it does on-track.
+        let widthProfile: number[];
+        if (state.widthProfile.length > 0) {
+            widthProfile = samples.map((_, i) => state.widthProfile[Math.min(state.widthProfile.length - 1, i)] ?? 1);
+        } else {
+            widthProfile = this.computeWidthProfileFromNodes(state.centerPath, samples);
         }
 
         let outer = this.generateOffsetBounds(centerline, state.defaultWidth, widthProfile, 1);
