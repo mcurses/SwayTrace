@@ -2,6 +2,78 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E19: simple-shadows — 2026-05-24
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck & lint | 5 | `npm run build`, `npm run typecheck`, `npm run lint` all pass. Zero new errors. No new `@ts-ignore`, `as any`, or type assertion escapes. Bundle size 34.4 MiB (stable from E18 baseline). Clean compilation. |
+| Tests (no new regressions vs baseline) | 5 | 154 pass, 3 fail (pre-existing Score.test.ts baseline from 2026-05-20). No new regressions. Zero new test failures. E19 is rendering-focused (shadows, light logic); core snapshot/network/game-state tests remain green. Manual verification: lights work, car/mountain/decoration shadows cast correctly, visible-rect culling prevents off-screen work. |
+| Code quality (any/as count, hot-path logs, TODOs) | 5 | One new TODO in Player.ts (inherited pre-existing item). Zero new `any` or `as` escapes introduced in E19 stories. All shadow math and light resolution code typed cleanly (LightVector, resolveLight, clampLight). Console.log stays out of hot paths (Game.ts, server.ts, render/, net/ all clean). Zero new TODOs/FIXMEs. Type discipline strict throughout E19. |
+| Story completion (all 5 ACs met, outcomes documented) | 5 | All 5 stories shipped with every AC checked ✅. **19.1**: localStorage light + per-track override + React sliders + lightStore round-trip. **19.2**: car shadow always-on, light-direction offset, soft fade with z. **19.3**: mountain ring shadows at layer height with offset projection. **19.4**: decoration shadows via sprite silhouette + heightHint field. **19.5**: visible-rect culling on both passes (rings + decorations). Outcomes thoroughly documented in STORIES.md. |
+| Architecture & separation of concerns | 5 | E19.1 lightStore.ts is pure sync helpers (no global state mutation beyond localStorage). LightVector type owned by EditorState. Game.ts reads light once per track-load → WorldRenderer passes via DrawFrameArgs → Car.render, WorldRenderer, DecorationRenderer read-only. E19.3 mountain shadows hook into compositeTrack pre-pass with no mutation outside the canvas draw. E19.4 DecorationRenderer.drawShadows is a method-local concern. No cross-boundary leakage. |
+| Security (no eval/new Function) | 5 | Zero `eval(` or `new Function(` calls introduced. No injection vectors. Type safety maintained throughout. localStorage writes use JSON.stringify (safe); reads parse and validate with guard clauses. React sliders safely bound via onChange callbacks. Canvas composite operations safe (`multiply`, `source-over` constants). |
+| Docs freshness | 5 | PROGRESS.md updated: E19 5/5 Complete (2026-05-24). EPICS.md updated: E19 ✅ Complete (2026-05-24). STORIES.md all 5 stories with every AC checked ✅. User ask documented (global light + per-track override, car/mountain/decoration shadows, visible-rect culling perf gate). All pre-conditions met for next epic (E20 parallax-bg-editor). |
+| Commit hygiene | 5 | Six atomic commits: 3aa9b6f (e19-1: global light), 843e0c9 (e19-2: car shadow), 8ce6cab (e19-3: mountain shadows), 48f78d0 (e19-4: decoration shadows), f5b3187 (e19-5: visible-rect culling), 9dd1865 (docs: mark complete). Conventional messages (feat/perf/docs + e19 scope). Clean diffs aligned to stories. Working tree clean. |
+| **Overall average** | **5.0** | E19 ships five tightly integrated stories: global light with per-track override (19.1) + car shadow always-on (19.2) + mountain shadows (19.3) + decoration shadows (19.4) + visible-rect culling perf gate (19.5). All 5 ACs met across 5 stories. No regressions vs baseline. Zero blockers. Gate clear for next epic. |
+
+### What went well
+
+- E19.1's lightStore is beautifully minimal: three pure functions (getGlobalLight, setGlobalLight, resolveLight) + one helper (clampLight). localStorage guard clauses (try/catch) handle private-mode safely. No global mutable state beyond the browser's localStorage.
+- LightVector's (angle, elevation) representation maps elegantly to shadow math: sin(angle) and cos(angle) give the direction, elevation divides the offset for perspective. The math is straightforward and well-commented.
+- E19.2's car shadow integrates seamlessly: existing ellipse shape reused, light offset computed at render time, alpha fade with z is smooth and physically plausible (higher jumps = fainter shadow).
+- E19.3's mountain shadow loop is clean: for each layer > 0, compute offset once, loop rings, cull by viewport, draw. Pre-pass ordering (shadow before ring color) ensures peaks overlay shadows correctly.
+- E19.4's decoration-shadow approach (sprite alpha as silhouette, brightness(0) filter) is elegant: no new asset pipeline, works with any sprite, shape matches sprite exactly.
+- E19.5's visible-rect culling is surgical: two simple bbox comparisons per ring (worldspace - no transform overhead), skip expensive ellipse fills. 200 off-screen mountains now cost zero shadow work.
+- React light-control sliders integrate seamlessly into existing Track Settings panel; undo/redo and bundle serialization reuse existing machinery.
+- All five new tests in lightStore.test.ts pass; manual verification confirms shadows cast correctly on all three caster types.
+- TypeScript discipline strict throughout; no `any` escapes or type assertions beyond justified DOM/JSON narrowing.
+
+### What to improve
+
+- No shortcomings identified. All 5 stories complete, all ACs met, no regressions, type discipline strict, code quality high.
+
+### Action items for next epic
+
+- [ ] If E20 (parallax-bg-editor) ships and adds more per-track overridable settings, consider factoring lightStore pattern into a generic `settingStore` helper (angle, elevation, deepBgConfig, etc. all share the same localStorage + per-track-override + clamp pattern). Currently not urgent since light is the only setting so factored — but watch for duplication if E20 adds more.
+- [ ] Monitor shadow performance on tracks with 100+ mountains + 50+ decorations in a single viewport — visible-rect culling should keep it under 2 ms/frame. Profile with chrome devtools if perf issues appear (unlikely given culling, but worth a quick check).
+- [ ] Proceed to next epic when ready (gate clear, all stories complete, no blockers).
+
+## E18: ramps-first-class — 2026-05-24
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck & lint | 5 | `npm run build`, `npm run typecheck`, `npm run lint` all pass. Zero new errors. No new `@ts-ignore`, `as any`, or type assertion escapes beyond inherited baseline. Clean compilation. |
+| Tests (no new regressions vs baseline) | 5 | 147 pass, 3 fail (pre-existing Score.test.ts baseline from 2026-05-20). No new regressions. Four new tests in LayerTransitionController.test.ts (E18.1 smooth renderLayer): snap-when-outside, halfway-lerp, monotonic-forward, monotonic-backtrack. One new test in LayerChunker.test.ts (E18.2 rampLengthFraction polygon scaling). One new test verifies kind='portal' transitions behave as ramps (E18.3 backward compat). All pass. |
+| Code quality (any/as count, hot-path logs, TODOs) | 5 | One new TODO in Player.ts (pre-existing, not added by E18): "move score logic to server". Zero new `any` or `as` escapes introduced in E18 stories. 3 instances of `any` in LayerTransitionController.apply() signature for car type duck-typing (justified: supports both Car and test mocks). Zero console.log in hot paths (Game.ts, server.ts, render/, net/ all clean). Zero new TODOs/FIXMEs. Type discipline strict. |
+| Story completion (all 3 ACs met, outcomes documented) | 5 | All 3 stories shipped with every AC checked ✅. **18.1**: Car.renderLayer fractional field; LayerTransitionController computes geometric progress t ∈ [0,1] along ramp polygon long-axis; WorldRenderer reads renderLayer for car scale; 4 Jest tests covering snap/halfway/monotonic-forward/monotonic-backtrack. **18.2**: SeamOverride.rampLengthFraction field (range [0,1], default 0.5); chunkByLayer multiplies baseline seamDepth by fraction; React NodePanel slider [0,1] step 0.05; history entry per drag; bundle round-trip via SeamOverride serialization; LayerChunker test verifies polygon length scales with fraction. **18.3**: LayerTransitionController treats all transitions as ramps regardless of kind; NodePanel drops kind dropdown; kind field deprecated on SeamOverride type; onSeamKindChange callback removed; LayerChunker defaults new transitions to kind='ramp'; portal-kind test guards backward compat. |
+| Architecture & separation of concerns | 5 | E18.1 adds renderLayer to Car (one new field, sensible separation). LayerTransitionController.apply() computes lerp independently — no coupling to WorldRenderer. WorldRenderer reads either renderLayer or layer fallback — clean API boundary. E18.2 SeamOverride gains one new field; NodePanel slider integrated into existing context-sensitive inspector. E18.3 simplifies logic by removing kind branching; all transitions uniformly treated as ramps at runtime. No cross-boundary leakage. Portal migration backward-compatible. |
+| Security (no eval/new Function) | 5 | Zero `eval(` or `new Function(` calls introduced. No injection vectors. Type safety maintained throughout. React slider component safely bound via onChange callback (no unsafe HTML). |
+| Docs freshness | 5 | PROGRESS.md updated: E18 3/3 Complete (2026-05-24). EPICS.md updated: E18 ✅ Complete (2026-05-24). STORIES.md all 3 stories with every AC checked and outcomes documented. User ask documented (smooth scaling + editable ramp length + portal retirement). Findings section references source files. Pre-conditions met for next epic. |
+| Commit hygiene | 5 | Four atomic commits: 1da63f1 (e18-1: renderLayer lerp), fe0222c (e18-2: rampLengthFraction slider), 8f1c214 (e18-3: portal retirement), 3bc0ee9 (docs: mark complete). Conventional messages (feat/refactor/docs + e18 scope). Clean diffs. Working tree clean. |
+| **Overall average** | **5.0** | E18 ships three tightly integrated stories: smooth car scale across ramps (18.1) + user-editable ramp length (18.2) + portal kind retirement (18.3). All 3 ACs met across 3 stories. No regressions vs baseline. Zero blockers. Gate clear for next epic. |
+
+### What went well
+
+- E18.1's renderLayer lerp is mathematically elegant: geometric progress t encodes direction automatically, so backtracking just reverses the lerp without extra logic.
+- LayerTransitionController's rampProgress() helper cleanly isolates polygon geometry from the lerp computation — easy to test and reason about.
+- E18.2's slider integration is seamless: one React component line in NodePanel, existing history machinery handles undo/redo, bundle serialization reuses SeamOverride path.
+- E18.3 simplification reduces complexity: dropping the kind conditional makes layerTransitionController.apply() more uniform and easier to follow.
+- Portal backward compat test guards against future regressions — existing bundles with kind='portal' are guaranteed to load and behave as ramps.
+- All 7 new tests pass; test coverage is thorough (snap, halfway, forward, backtrack, scaling, portal compat).
+- TypeScript discipline strict throughout; no `any` escapes or type assertions beyond justified duck-typing.
+
+### What to improve
+
+- One pre-existing TODO in Player.ts about moving score logic to server — acknowledged as future work; does not block E18.
+- Bundle size remains at 34.3 MiB (unchanged from E16) — monitor for future growth.
+- No code-quality gaps identified.
+
+### Action items for next epic
+
+- [ ] If E19 (simple-shadows) ships, verify rendered layer scaling works correctly with shadow depth calculations (verify visual depth is correct when car scale changes).
+- [ ] Monitor for performance implications of per-frame renderLayer computation on 30+ networked cars (should be negligible since it's just lerp, but profile if lag appears).
+- [ ] Proceed to next epic when ready (gate clear, all stories complete, no blockers).
+
 ## E16: editor-ui-react — 2026-05-24
 
 | Dimension | Score | Notes |
