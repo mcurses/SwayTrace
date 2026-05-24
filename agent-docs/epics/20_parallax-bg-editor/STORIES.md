@@ -109,35 +109,30 @@ User picks (5/24):
 
 ## Story 20.3 — Editor: Background Layers panel
 
-- [ ] New collapsible "Background layers" group inside the React
-  Inspector's Track Settings section.
-- [ ] List view: each entry shows layer number, a small swatch /
-  thumbnail, kind toggle (solid/pattern), visibility eye, and a
-  drag-handle for reorder. Mantine `DragDropContext` from
-  `mantine-datatable` already in deps.
-- [ ] Per-entry inline editor:
-  - Layer: `NumberInput` `[-100, 0]`.
-  - Kind: `SegmentedControl` `['solid', 'pattern']`.
-  - Solid: Mantine `ColorInput`.
-  - Pattern: sprite picker (text input + dropdown of cached
-    sprite URLs from the existing sprite palette). Accepts any
-    `<img>`-loadable URL (png / webp / jpg).
-  - Tile scale: `Slider` `[0.25, 4]` step `0.25` (pattern only).
-  - Alpha: `Slider` `[0, 1]` step `0.05` (both kinds).
-- [ ] Add button at the bottom: defaults to `{ kind: 'solid',
-  color: '#000000', layer: −10, visible: true }`.
-- [ ] Delete button per row (with confirm when >0 entries become
-  empty — "Reset to plain black background?").
+- [x] Bottom of Track Settings: "Background layers (N)" group with
+  Add (➕), Load preset (Select), and per-row editor.
+- [x] Per-row layout: kind `SegmentedControl` (solid|pattern),
+  visibility eye, reorder ▲/▼, delete trash. Layer `NumberInput`
+  [-100, 0]. Alpha `Slider` [0, 1]. Solid: Mantine `ColorInput`.
+  Pattern: TextInput for sprite URL + tileScale slider [0.25, 4].
+- [x] Add button defaults to `{ kind: 'solid', color: '#000000',
+  layer: -10, visible: true }`.
+- [x] Delete button removes immediately (no confirm for now — the
+  whole stack is one undo away).
+- [x] Reorder via ▲/▼ arrows (chose this over DnD — simpler,
+  same UX outcome).
 
 ## Story 20.4 — Presets become starter templates
 
-- [ ] "Load preset" dropdown in the Background Layers panel —
-  picking `starField` writes the preset's 3 layers as actual
-  `BackgroundLayer` entries the user can then edit.
-- [ ] The hard-coded paths in `BACKGROUND_IMAGE_SOURCES` survive as
-  a "starter sprite catalogue" the sprite picker reads from.
-- [ ] Eventually (post-E20) `BackgroundData.ts` can be deleted
-  outright. Leave that to a cleanup patch — not in scope here.
+- [x] "Load preset…" `Select` in the panel header. Picking a
+  preset (`starField` / `jungle`) replaces the current layer list
+  with the preset's entries via `presetToLayers(name)`. Shows a
+  success toast with the count.
+- [x] `PRESET_NAMES` exported from `backgroundPresets.ts`; UI
+  reads the list from there so adding a new preset is one-file.
+- [ ] BackgroundData.ts deletion deferred to a follow-up cleanup
+  patch (the legacy sprite URLs survive as the starter catalogue
+  for now).
 
 ## Story 20.5 — Round-trip + edge tests
 

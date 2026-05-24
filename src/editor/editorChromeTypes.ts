@@ -60,6 +60,9 @@ export interface IEditorChrome {
     // override is set; `resolved` = what the renderer is actually
     // using right now (per-track if set, else global).
     setLight(resolved: { angle: number; elevation: number }, usingGlobal: boolean): void;
+    // E20.3 — push the current track's background layer stack so the
+    // editor panel can render it.
+    setBackgroundLayers(layers: import('./EditorState').BackgroundLayer[]): void;
     show(): void;
     hide(): void;
     destroy(): void;
@@ -98,6 +101,15 @@ export interface EditorUICallbacks {
     // E19.1 — overwrite the global default in localStorage and clear
     // the per-track override so the track uses the new global.
     onSaveLightAsGlobalDefault: (light: { angle: number; elevation: number }) => void;
+    // E20.3/4 — background layer authoring. Add appends a default
+    // entry; update patches one field; reorder moves to a new index;
+    // remove drops by id; loadPreset replaces the list with a preset's
+    // entries (overwrites whatever was there).
+    onBackgroundLayerAdd: () => void;
+    onBackgroundLayerUpdate: (id: string, patch: Partial<import('./EditorState').BackgroundLayer>) => void;
+    onBackgroundLayerRemove: (id: string) => void;
+    onBackgroundLayerReorder: (id: string, toIndex: number) => void;
+    onLoadBackgroundPreset: (name: string) => void;
     // 15.5 — edits to a non-empty set of *selected* mountains (single or
     // bulk). The EditorManager applies the change to every selected
     // mountain and commits one history entry per edit.

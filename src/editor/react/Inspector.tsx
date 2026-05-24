@@ -25,6 +25,7 @@ import {
 import { IconChevronDown, IconChevronUp } from '@tabler/icons-react';
 import { EditorUICallbacks } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
+import { BackgroundLayersPanel } from './BackgroundLayersPanel';
 
 interface InspectorProps {
     state: EditorChromeState;
@@ -389,6 +390,7 @@ function TrackSettingsPanel({ state, callbacks, deepBg, setDeepBg }: TrackSettin
                         onChange={(v) => fireDeep({ ...deepBg, depth: toNum(v, deepBg.depth) })}
                     />
                     <LightingControls state={state} callbacks={callbacks} />
+                    <BackgroundLayersPanel layers={state.backgroundLayers} callbacks={callbacks} />
                 </Stack>
             </Collapse>
         </Stack>

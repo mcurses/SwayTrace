@@ -19,6 +19,7 @@ import { expandMountainRings } from '../editor/mountainTerrain';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
 import { getGlobalLight, resolveLight, setGlobalLight } from '../editor/lightStore';
+import { presetToLayers } from '../editor/backgroundPresets';
 import { Dimensions } from '../utils/Utils';
 import { EDITOR_GRID_SIZE, EDITOR_TO_WORLD_SCALE } from '../config/Scale';
 
@@ -279,6 +280,43 @@ export class EditorManager {
                     this.commitHistory('light-global');
                 }
                 this.refreshLightUI();
+            },
+            onBackgroundLayerAdd: () => {
+                if (!this.editorState) return;
+                const id = `bg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+                this.editorState.addBackgroundLayer({
+                    id, layer: -10, kind: 'solid', color: '#000000', alpha: 1, visible: true,
+                });
+                this.commitHistory('bg-layer-add');
+                this.refreshBackgroundLayersUI();
+            },
+            onBackgroundLayerUpdate: (id, patch) => {
+                if (!this.editorState) return;
+                this.editorState.updateBackgroundLayer(id, patch);
+                this.commitHistory('bg-layer-update');
+                this.refreshBackgroundLayersUI();
+            },
+            onBackgroundLayerRemove: (id) => {
+                if (!this.editorState) return;
+                this.editorState.removeBackgroundLayer(id);
+                this.commitHistory('bg-layer-remove');
+                this.refreshBackgroundLayersUI();
+            },
+            onBackgroundLayerReorder: (id, toIndex) => {
+                if (!this.editorState) return;
+                this.editorState.reorderBackgroundLayer(id, toIndex);
+                this.commitHistory('bg-layer-reorder');
+                this.refreshBackgroundLayersUI();
+            },
+            onLoadBackgroundPreset: (name) => {
+                if (!this.editorState) return;
+                const layers = presetToLayers(name);
+                if (layers.length === 0) return;
+                this.editorState.backgroundLayers = layers;
+                this.editorState.markDirty();
+                this.commitHistory('bg-load-preset');
+                this.refreshBackgroundLayersUI();
+                showToast(`Loaded ${name} preset (${layers.length} layers)`, 'success', 1500);
             },
         });
     }
@@ -870,6 +908,13 @@ export class EditorManager {
         const trackLight = this.editorState?.light;
         const resolved = resolveLight(trackLight);
         this.editorUI.setLight(resolved, trackLight === undefined);
+    }
+
+    // E20.3 — push the current track's background layer stack into
+    // the chrome's panel.
+    private refreshBackgroundLayersUI(): void {
+        if (!this.editorUI) return;
+        this.editorUI.setBackgroundLayers(this.editorState?.backgroundLayers ?? []);
     }
 
     private refreshSeamOverrideUI(): void {
@@ -2111,6 +2156,7 @@ export class EditorManager {
                 this.refreshDirtyIndicator();
                 this.refreshUndoButtons();
                 this.refreshLightUI();
+                this.refreshBackgroundLayersUI();
                 return;
             }
         }
@@ -2124,6 +2170,7 @@ export class EditorManager {
         this.refreshDirtyIndicator();
         this.refreshUndoButtons();
         this.refreshLightUI();
+        this.refreshBackgroundLayersUI();
     }
 
     public toBundleAndNormalize(): { bundle: TrackBundle; scaledMapSize: Dimensions } {

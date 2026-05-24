@@ -22,6 +22,7 @@ import {
     IEditorChrome,
     SelectedMountainStats,
 } from '../editorChromeTypes';
+import { BackgroundLayer } from '../EditorState';
 import { EditorChrome } from './EditorChrome';
 
 export interface NodePanelSummary {
@@ -63,6 +64,7 @@ export interface EditorChromeState {
     seamOverride: SeamOverrideSummary;
     mountainSelection: SelectedMountainStats | null;
     light: { angle: number; elevation: number; usingGlobal: boolean };
+    backgroundLayers: BackgroundLayer[];
     helpOpen: boolean;
 }
 
@@ -83,6 +85,7 @@ const INITIAL_STATE: EditorChromeState = {
     seamOverride: { visible: false },
     mountainSelection: null,
     light: { angle: 135, elevation: 0.6, usingGlobal: true },
+    backgroundLayers: [],
     helpOpen: false,
 };
 
@@ -183,6 +186,10 @@ export class EditorChromeAdapter implements IEditorChrome {
 
     public setLight(resolved: { angle: number; elevation: number }, usingGlobal: boolean): void {
         this.patch({ light: { angle: resolved.angle, elevation: resolved.elevation, usingGlobal } });
+    }
+
+    public setBackgroundLayers(layers: BackgroundLayer[]): void {
+        this.patch({ backgroundLayers: layers.map(l => ({ ...l })) });
     }
 
     public show(): void {
