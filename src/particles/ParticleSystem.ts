@@ -221,13 +221,25 @@ export class ParticleSystem {
         }
     }
 
-    draw(ctx: CanvasRenderingContext2D): void {
+    draw(ctx: CanvasRenderingContext2D, viewRect?: ViewRect): void {
         ctx.save();
+
+        // E18.4 perf — viewport cull. Smoke particles allocate a fresh
+        // radial gradient + 3 HSLColor objects per draw, so paying for
+        // off-screen particles dominated frame time (avg 1.2 ms, 12.5 ms
+        // spikes per session log). Cull margin matches update().
+        const cullMargin = 200;
+        const cullMinX = viewRect ? viewRect.x - cullMargin : -Infinity;
+        const cullMaxX = viewRect ? viewRect.x + viewRect.w + cullMargin : Infinity;
+        const cullMinY = viewRect ? viewRect.y - cullMargin : -Infinity;
+        const cullMaxY = viewRect ? viewRect.y + viewRect.h + cullMargin : Infinity;
 
         // Pass 1: Draw smoke particles with source-over
         ctx.globalCompositeOperation = 'source-over';
         for (const particle of this.particles) {
             if (!particle.active || particle.type !== 'smoke') continue;
+            if (particle.x < cullMinX || particle.x > cullMaxX
+                || particle.y < cullMinY || particle.y > cullMaxY) continue;
 
             const ageRatio = particle.ageMs / particle.ttlMs;
             let alpha: number;
@@ -238,7 +250,7 @@ export class ParticleSystem {
             } else {
                 alpha = particle.a0 * ((1 - ageRatio) * 0.9 + 0.1);
             }
-            
+
             if (alpha <= 0.01) continue;
 
             // Draw smoke as elliptical radial gradient
@@ -249,11 +261,13 @@ export class ParticleSystem {
         ctx.globalCompositeOperation = 'overlay';
         for (const particle of this.particles) {
             if (!particle.active || particle.type !== 'spark') continue;
+            if (particle.x < cullMinX || particle.x > cullMaxX
+                || particle.y < cullMinY || particle.y > cullMaxY) continue;
 
             // Calculate alpha based on age (with minimum for visibility)
             const ageRatio = particle.ageMs / particle.ttlMs;
             const alpha = Math.max(0.25, particle.a0 * (1 - ageRatio));
-            
+
             if (alpha <= 0.01) continue; // Skip nearly transparent particles
 
             // Ease-in/out brightness

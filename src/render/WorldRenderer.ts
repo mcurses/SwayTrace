@@ -1054,7 +1054,16 @@ export class WorldRenderer {
 
         // Skip particles in fast mode
         if (this.performanceMode === 'normal' && this.particleSystem) {
-            this.particleSystem.draw(ctx);
+            // Pass the world-space view rect so off-screen particles
+            // skip their per-particle radial-gradient allocation.
+            const halfWView = this.canvasSizeRef.width / (2 * worldScale);
+            const halfHView = this.canvasSizeRef.height / (2 * worldScale);
+            this.particleSystem.draw(ctx, {
+                x: -this.camera.position.x - halfWView,
+                y: -this.camera.position.y - halfHView,
+                w: halfWView * 2,
+                h: halfHView * 2,
+            });
         }
         const tDecorParticlesEnd = mark();
 
