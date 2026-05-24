@@ -1487,8 +1487,11 @@ export class EditorManager {
                 const node = this.editorState.centerPath.find(n => n.id === this.selectedNodeId);
                 this.editorUI.setNodeWidthControlEnabled(true);
                 this.editorUI.setNodeWidthControlValue(node?.widthScale ?? 1.0);
+                this.editorUI.setNodeLayerControlEnabled(true);
+                this.editorUI.setNodeLayerControlValue(node?.layer ?? 0);
             } else {
                 this.editorUI.setNodeWidthControlEnabled(false);
+                this.editorUI.setNodeLayerControlEnabled(false);
             }
         }
     }
