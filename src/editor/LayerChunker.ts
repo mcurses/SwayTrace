@@ -381,22 +381,19 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         const seamDepth = seamDepthBaseline * fraction;
         const polygon = buildSeamPolygon(samplePoint, tangentPrev, tangentNext, halfWidth, seamDepth);
 
-        // E18.4 — separate render-only polygon that extends along the
-        // tangent enough to subsume the chunker's 2-sample ribbon
-        // overlap on each side. The gameplay polygon stays at its
-        // authored fraction (so rampProgress / layer-swap fire at the
-        // expected points); only the renderer's carve + tilt overlay
-        // use this wider quad to keep the flat road stubs hidden.
+        // E18.4 — how far the per-canvas carve must reach past the seam
+        // to subsume the chunker's 2-sample ribbon overlap. Track applies
+        // this asymmetrically (extend into the *other* layer's side
+        // only) so the visible warp stays inside the gameplay polygon.
         const sx0 = samples[Math.max(0, i - 1)];
         const sx1 = samples[Math.min(samples.length - 1, i + 1)];
         const sampleSpacing = Math.hypot(sx1.x - sx0.x, sx1.y - sx0.y) * 0.5;
-        const renderSeamDepth = seamDepth + sampleSpacing * 2.2;
-        const renderPolygon = buildSeamPolygon(samplePoint, tangentPrev, tangentNext, halfWidth, renderSeamDepth);
+        const renderExtension = sampleSpacing * 2.2;
 
         autoTransitions.push({
             id: `auto_seam_${i}_${prevLayer}_to_${curLayer}`,
             polygon,
-            renderPolygon,
+            renderExtension,
             fromLayer: prevLayer,
             toLayer: curLayer,
             // E18.3 — every transition is a ramp now. `kind` is kept on

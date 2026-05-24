@@ -872,17 +872,23 @@ class Game {
         const scaled: LayerTransition[] = collected.map(t => ({
             ...t,
             polygon: t.polygon.map(p => [p[0] * s, p[1] * s]),
-            renderPolygon: t.renderPolygon ? t.renderPolygon.map(p => [p[0] * s, p[1] * s]) : undefined,
+            renderExtension: t.renderExtension !== undefined ? t.renderExtension * s : undefined,
         }));
         this.layerTransitions.setTransitions(scaled);
-        // E18.4 — use the wider render polygon when present so the carve
-        // subsumes the chunker's ribbon overlap; gameplay still keys off
-        // the original `polygon`.
+        // E18.4 — Track applies the renderExtension asymmetrically per
+        // canvas: on the LOW layer's canvas, push the carve forward
+        // (toward the high layer's side) so the LOW chunk's forward
+        // overlap stub is removed; on the HIGH layer's canvas, push
+        // backward. Gameplay polygon stays untouched.
         this.track.setRampPolygons(
             scaled
-                .filter(t => t.fromLayer !== t.toLayer)
-                .map(t => t.renderPolygon ?? t.polygon)
-                .filter(p => p.length >= 3),
+                .filter(t => t.fromLayer !== t.toLayer && t.polygon.length >= 4)
+                .map(t => ({
+                    polygon: t.polygon,
+                    fromLayer: t.fromLayer,
+                    toLayer: t.toLayer,
+                    renderExtension: t.renderExtension ?? 0,
+                })),
         );
         this.rerenderTrack();
     }

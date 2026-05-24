@@ -19,6 +19,55 @@ const GRAIN_EDGE_ALPHA = 0.0;            // fades to fully transparent at the ro
 const GRAIN_RGB = '110,110,110';
 
 
+/**
+ * E18.4 — build the per-canvas carve quad for one ramp polygon.
+ *
+ * `poly` is the gameplay polygon emitted by buildSeamPolygon
+ * (LayerChunker.ts): v0,v3 sit on the fromLayer side, v1,v2 on the
+ * toLayer side. We extend the *opposite* side outward by `extension`
+ * along the road tangent so the chunker's overlap stub on this canvas
+ * (which always extends past the seam into the other layer's
+ * direction) is fully carved out, while the visible warp — which uses
+ * the original `poly` — never crosses into this canvas's legitimate
+ * road area.
+ *
+ * `isFromCanvas = true` means we're carving the canvas for `fromLayer`,
+ * so we push v1,v2 outward toward the toLayer side. Otherwise we push
+ * v0,v3 toward the fromLayer side.
+ */
+function buildCarvePolygon(poly: number[][], extension: number, isFromCanvas: boolean): number[][] {
+    // Tangent direction = midpoint(v1,v2) − midpoint(v0,v3), unit-length.
+    const aX = (poly[0][0] + poly[3][0]) * 0.5;
+    const aY = (poly[0][1] + poly[3][1]) * 0.5;
+    const bX = (poly[1][0] + poly[2][0]) * 0.5;
+    const bY = (poly[1][1] + poly[2][1]) * 0.5;
+    let tx = bX - aX;
+    let ty = bY - aY;
+    const tLen = Math.hypot(tx, ty);
+    if (tLen === 0 || extension === 0) return poly;
+    tx /= tLen;
+    ty /= tLen;
+    const dx = (isFromCanvas ? +1 : -1) * tx * extension;
+    const dy = (isFromCanvas ? +1 : -1) * ty * extension;
+    // Push v1,v2 toward toLayer when carving fromLayer's canvas; push
+    // v0,v3 toward fromLayer when carving toLayer's canvas.
+    if (isFromCanvas) {
+        return [
+            poly[0],
+            [poly[1][0] + dx, poly[1][1] + dy],
+            [poly[2][0] + dx, poly[2][1] + dy],
+            poly[3],
+        ];
+    }
+    return [
+        [poly[0][0] + dx, poly[0][1] + dy],
+        poly[1],
+        poly[2],
+        [poly[3][0] + dx, poly[3][1] + dy],
+    ];
+}
+
+
 interface WallHit {
     distance: number;
     normalVector: Vector;
@@ -101,10 +150,14 @@ class Track {
     // widthProfile (so per-node widthScale survives into the grain).
     private centerlineHalfWidth: number = 0;
     private centerlineWidthSeries: number[] = [];
-    // E18.4 — ramp polygons (world units, 4-vertex quads) carved out of
-    // every per-layer canvas in drawLayer so the renderer's tilted ramp
-    // overlay isn't double-stamped over a flat underprint.
-    private rampPolygons: number[][][] = [];
+    // E18.4 — ramp metadata (world units). Each entry's `polygon` is a
+    // 4-vertex quad (vertex order from buildSeamPolygon: v0/v3 on
+    // fromLayer side, v1/v2 on toLayer side). drawLayer derives a
+    // per-canvas carve polygon that extends `renderExtension` units
+    // toward the *opposite* layer, so the chunker's 2-sample ribbon
+    // overlap is hidden without the visible ramp overlay chewing into
+    // either neighbor road.
+    private rampPolygons: { polygon: number[][]; fromLayer: number; toLayer: number; renderExtension: number; }[] = [];
     
     // Smooth rendering cache
     private smoothPath: Path2D | null = null;
@@ -472,16 +525,19 @@ class Track {
     }
 
     /**
-     * E18.4 — install ramp polygons (world units, 4-vertex quads). drawLayer
-     * uses these as a destination-out mask to keep the flat ramp underprint
-     * off both adjacent layers' canvases. The renderer paints a tilted
+     * E18.4 — install ramp metadata (world units). drawLayer uses each
+     * entry to compute a per-canvas destination-out carve that hides
+     * both the flat ramp underprint and the chunker's 2-sample ribbon
+     * overlap on the appropriate side. The renderer paints a tilted
      * trapezoid over the carved area at composite time.
      *
-     * Caller is responsible for triggering a per-layer canvas rebuild after
-     * updating this list (the carve happens only during drawLayer).
+     * Caller is responsible for triggering a per-layer canvas rebuild
+     * after updating this list.
      */
-    public setRampPolygons(polygons: number[][][]): void {
-        this.rampPolygons = polygons;
+    public setRampPolygons(
+        ramps: { polygon: number[][]; fromLayer: number; toLayer: number; renderExtension: number; }[],
+    ): void {
+        this.rampPolygons = ramps;
     }
 
     /**
@@ -568,19 +624,26 @@ class Track {
         // paints them directly per layer in the composite pass to avoid
         // allocating per-layer canvases for terrain-only layers.
 
-        // E18.4 — carve every ramp polygon out of this layer's canvas.
-        // The composite pass paints a perspective-warped trapezoid over
-        // the gap so the ramp visually tilts between its two layers
-        // instead of reading as a flat rectangle snapped to one factor.
+        // E18.4 — carve each ramp out of this layer's canvas. The carve
+        // extends the gameplay polygon in the direction of the *other*
+        // layer by renderExtension, so the chunker's ribbon overlap
+        // (which always pokes past the seam into the other layer's
+        // territory) is removed without the visible warp ever crossing
+        // back into this canvas's legitimate road area.
         if (this.rampPolygons.length > 0) {
             ctx.save();
             ctx.globalCompositeOperation = 'destination-out';
             ctx.fillStyle = '#000';
-            for (const poly of this.rampPolygons) {
-                if (poly.length < 3) continue;
+            for (const ramp of this.rampPolygons) {
+                const poly = ramp.polygon;
+                if (poly.length < 4) continue;
+                const isFromCanvas = ramp.fromLayer === targetLayer;
+                const isToCanvas = ramp.toLayer === targetLayer;
+                if (!isFromCanvas && !isToCanvas) continue;
+                const carve = buildCarvePolygon(poly, ramp.renderExtension, isFromCanvas);
                 ctx.beginPath();
-                ctx.moveTo(poly[0][0], poly[0][1]);
-                for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+                ctx.moveTo(carve[0][0], carve[0][1]);
+                for (let i = 1; i < carve.length; i++) ctx.lineTo(carve[i][0], carve[i][1]);
                 ctx.closePath();
                 ctx.fill();
             }

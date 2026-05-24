@@ -98,13 +98,13 @@ export interface LayerTransition {
     id: string;
     polygon: number[][];        // editor units [[x,y], ...] — closed implicitly
     /**
-     * E18.4 — optional render-only quad, extended along the tangent to
-     * cover the chunker's ribbon overlap. Used for the carve + tilted
-     * trapezoid only; gameplay (rampProgress, layer-swap, fade gate)
-     * always uses `polygon` so authored fractions still control where
-     * the swap fires. Falls back to `polygon` when absent.
+     * E18.4 — distance (in this transition's units; editor in the
+     * chunker output, world after Game.ts scaling) that the ramp's
+     * carve must extend past the seam on each layer's canvas to subsume
+     * the chunker ribbon overlap. The visible tilted trapezoid still
+     * uses `polygon` so the ramp doesn't chew into the adjacent roads.
      */
-    renderPolygon?: number[][];
+    renderExtension?: number;
     fromLayer: number;
     toLayer: number;
     kind: 'ramp' | 'portal';

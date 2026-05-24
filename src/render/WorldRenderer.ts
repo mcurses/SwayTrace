@@ -565,10 +565,11 @@ export class WorldRenderer {
             const lo = Math.min(t.fromLayer, t.toLayer);
             const hi = Math.max(t.fromLayer, t.toLayer);
             if (hi !== receiverLayer) continue;
-            // E18.4 — prefer the wider render polygon (covers chunker
-            // overlap); fall back to the gameplay polygon for legacy
-            // transitions that don't carry one.
-            const poly = t.renderPolygon ?? t.polygon;
+            // E18.4 — visible warp uses the gameplay polygon so the
+            // tilted ramp stays inside the seam zone. Track carves
+            // each per-layer canvas asymmetrically with renderExtension
+            // so the chunker's ribbon overlap stays hidden behind it.
+            const poly = t.polygon;
             if (poly.length < 4) continue;
 
             const kLo = worldScale * factorForLayer(lo);
