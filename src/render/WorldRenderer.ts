@@ -691,6 +691,8 @@ export class WorldRenderer {
     ): void {
         const transitions = layerTransitions.getTransitions();
         if (transitions.length === 0) return;
+        const screenW = this.canvasSizeRef.width;
+        const screenH = this.canvasSizeRef.height;
         for (const ramp of transitions) {
             if (ramp.fromLayer === ramp.toLayer) continue;
             const lo = Math.min(ramp.fromLayer, ramp.toLayer);
@@ -699,6 +701,30 @@ export class WorldRenderer {
             if (hi !== receiverLayerL) continue;
             const poly = ramp.polygon;
             if (!poly || poly.length < 4) continue;
+            // Cheap screen-AABB cull: project the 4 warp corners, skip
+            // the whole shadow pass if the bbox is outside the viewport.
+            // Saves the entire ctx.save/clip/per-vertex-trace cost for
+            // ramps the camera isn't even looking at.
+            const kLo = worldScale * factorForLayer(lo);
+            const kHi = worldScale * factorForLayer(hi);
+            const fromIsLo = ramp.fromLayer === lo;
+            const kFor = (idx: number): number => {
+                const isFromSide = idx === 0 || idx === 3;
+                const onLow = isFromSide ? fromIsLo : !fromIsLo;
+                return onLow ? kLo : kHi;
+            };
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (let i = 0; i < 4; i++) {
+                const k = kFor(i);
+                const sx = canvasCenterX + (poly[i][0] - pivotX) * k;
+                const sy = canvasCenterY + (poly[i][1] - pivotY) * k;
+                if (sx < minX) minX = sx;
+                if (sx > maxX) maxX = sx;
+                if (sy < minY) minY = sy;
+                if (sy > maxY) maxY = sy;
+            }
+            if (maxX < 0 || minX > screenW || maxY < 0 || minY > screenH) continue;
+
             this.drawShadowsForOneRamp(
                 ctx, ramp, poly, lo, hi, factorForLayer, worldScale,
                 canvasCenterX, canvasCenterY, pivotX, pivotY,
@@ -754,7 +780,18 @@ export class WorldRenderer {
 
         const CAR_HEIGHT = 1.5;
         const CAR_STAMP_STEPS = 6;
-        const ELLIPSE_SAMPLES = 32; // smooth enough for an unbanded shadow edge
+        const ELLIPSE_SAMPLES = 16; // smooth enough for an unbanded shadow edge
+
+        // World-space AABB for the warp + a worst-case-light-direction pad
+        // for cheap caster culling. Anything outside this bbox can't
+        // possibly project a shadow onto the warp.
+        let warpMinX = Infinity, warpMinY = Infinity, warpMaxX = -Infinity, warpMaxY = -Infinity;
+        for (let i = 0; i < 4; i++) {
+            if (poly[i][0] < warpMinX) warpMinX = poly[i][0];
+            if (poly[i][0] > warpMaxX) warpMaxX = poly[i][0];
+            if (poly[i][1] < warpMinY) warpMinY = poly[i][1];
+            if (poly[i][1] > warpMaxY) warpMaxY = poly[i][1];
+        }
 
         // Linear-algebra setup for per-vertex shadow projection.
         //
@@ -865,6 +902,15 @@ export class WorldRenderer {
             const baseL = Math.min(f.baseLayer, f.peakLayer);
             // Skip mountains whose peak sits below the entire ramp range.
             if (peakL <= Math.min(fromLayer, toLayer)) continue;
+            // Per-mountain AABB cull: take the cast height at the
+            // ramp's minimum receiver layer (= longest possible shadow)
+            // plus baseRadius slack. If the mountain's worst-case
+            // shadow can't reach the warp's world bbox, skip it.
+            const worstHeight = (peakL - Math.min(fromLayer, toLayer)) * HEIGHT_PER_LAYER;
+            const padX = f.baseRadius + Math.abs(lightDirX) * worstHeight;
+            const padY = f.baseRadius + Math.abs(lightDirY) * worstHeight;
+            if (f.x + padX < warpMinX || f.x - padX > warpMaxX) continue;
+            if (f.y + padY < warpMinY || f.y - padY > warpMaxY) continue;
             const featureSpan = peakL - baseL;
             if (featureSpan <= 0) continue;
 
@@ -916,7 +962,23 @@ export class WorldRenderer {
         for (let ci = 0; ci < extras.length; ci++) {
             const cLayer = extraLayers?.[ci] ?? 0;
             if (cLayer <= minRampLayer) continue;
+            const chunkHeight = (cLayer - minRampLayer) * HEIGHT_PER_LAYER;
+            const padCx = Math.abs(lightDirX) * chunkHeight;
+            const padCy = Math.abs(lightDirY) * chunkHeight;
             for (const ring of extras[ci]) {
+                if (ring.length < 3) continue;
+                // Per-ring AABB cull. A chunk polygon can be 100+
+                // vertices; iterating every vertex of an off-warp chunk
+                // dwarfs the cost of computing the bbox first.
+                let rMinX = Infinity, rMinY = Infinity, rMaxX = -Infinity, rMaxY = -Infinity;
+                for (let j = 0; j < ring.length; j++) {
+                    if (ring[j][0] < rMinX) rMinX = ring[j][0];
+                    if (ring[j][0] > rMaxX) rMaxX = ring[j][0];
+                    if (ring[j][1] < rMinY) rMinY = ring[j][1];
+                    if (ring[j][1] > rMaxY) rMaxY = ring[j][1];
+                }
+                if (rMaxX + padCx < warpMinX || rMinX - padCx > warpMaxX) continue;
+                if (rMaxY + padCy < warpMinY || rMinY - padCy > warpMaxY) continue;
                 if (tracePolygon(ctx, (i) => [ring[i][0], ring[i][1]], ring.length, cLayer)) added = true;
             }
         }
