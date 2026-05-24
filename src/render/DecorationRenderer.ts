@@ -13,6 +13,17 @@ import { TrackDecoration } from "../editor/EditorState";
 export class DecorationRenderer {
     private readonly cache = new Map<string, HTMLImageElement>();
     private readonly loading = new Set<string>();
+    // E18.6 — black-silhouette copy of each loaded sprite, built once
+    // at load time. The per-frame shadow pass used to set
+    // `ctx.filter = 'brightness(0)'` which forces Canvas2D onto a slow
+    // software path on most browsers (a real GPU hit even when the JS
+    // call returns fast — visible as fan spin / "high energy" reads
+    // even when perfFrame total is under-budget). Caching the silhouette
+    // is byte-equivalent because brightness(0) is deterministic: every
+    // RGB channel → 0, alpha preserved. Draw the cached canvas with
+    // multiply + alpha and the result is pixel-identical to the old
+    // filter path.
+    private readonly silhouetteCache = new Map<string, HTMLCanvasElement>();
 
     /**
      * Pre-load images for a list of decorations. Returns a promise that
@@ -86,16 +97,17 @@ export class DecorationRenderer {
             : () => true;
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
-        // `brightness(0)` renders any drawImage as pure black while
-        // preserving the sprite's alpha channel — exactly what a
-        // silhouette shadow needs. Combined with multiply + a lower
-        // globalAlpha, it darkens the road in the sprite's shape.
-        ctx.filter = 'brightness(0)';
         ctx.globalAlpha = 0.32;
+        // No per-frame filter: we drawImage the pre-baked silhouette
+        // canvas (see ensureSilhouette). Pixel-identical to the old
+        // brightness(0) filter path but skips Chrome's slow filter
+        // software pass entirely.
         for (const d of decorations) {
             if (!inView(d.x, d.y)) continue;
             const img = this.cache.get(d.sprite);
             if (!img || !img.complete || img.naturalWidth === 0) continue;
+            const silhouette = this.ensureSilhouette(d.sprite, img);
+            if (!silhouette) continue;
             const scale = d.scale ?? 1;
             const rotation = d.rotation ?? 0;
             const naturalH = img.naturalHeight;
@@ -105,10 +117,34 @@ export class DecorationRenderer {
             ctx.translate(d.x + sx * h, d.y + sy * h);
             if (rotation !== 0) ctx.rotate(rotation);
             if (scale !== 1) ctx.scale(scale, scale);
-            ctx.drawImage(img, -img.naturalWidth / 2, -naturalH / 2);
+            ctx.drawImage(silhouette, -img.naturalWidth / 2, -naturalH / 2);
             ctx.restore();
         }
         ctx.restore();
+    }
+
+    /**
+     * E18.6 — lazily build the black-silhouette canvas for a sprite.
+     * Returns null if the sprite hasn't finished loading yet (caller
+     * skips that decoration this frame; the silhouette appears next
+     * frame once the cache hit succeeds).
+     */
+    private ensureSilhouette(src: string, img: HTMLImageElement): HTMLCanvasElement | null {
+        const cached = this.silhouetteCache.get(src);
+        if (cached) return cached;
+        if (!img.complete || img.naturalWidth === 0) return null;
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const sctx = canvas.getContext('2d');
+        if (!sctx) return null;
+        // brightness(0) → RGB=0 with alpha preserved. Applied ONCE here;
+        // every future shadow draw is a plain drawImage of the cache.
+        sctx.filter = 'brightness(0)';
+        sctx.drawImage(img, 0, 0);
+        sctx.filter = 'none';
+        this.silhouetteCache.set(src, canvas);
+        return canvas;
     }
 
     private drawOne(ctx: CanvasRenderingContext2D, camera: Camera, d: TrackDecoration): void {
