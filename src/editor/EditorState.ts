@@ -322,6 +322,21 @@ export class EditorState {
             this.backgroundLayers = bundle.backgroundLayers.map(b => ({ ...b }));
         } else {
             this.backgroundLayers = presetToLayers(bundle.background);
+            // E20 — absorb the legacy single-sprite `deepBackground`
+            // into the new layer list. The `depth` field is dropped —
+            // motion is now derived purely from `layer` via the
+            // perspective formula.
+            if (bundle.deepBackground && bundle.deepBackground.sprite) {
+                this.backgroundLayers.push({
+                    id: `bg_deep_${bundle.deepBackground.layer}`,
+                    layer: Math.min(-1, bundle.deepBackground.layer),
+                    kind: 'pattern',
+                    sprite: bundle.deepBackground.sprite,
+                    tileScale: 1,
+                    alpha: 1,
+                    visible: true,
+                });
+            }
         }
         this.light = bundle.light ? { ...bundle.light } : undefined;
         this.derived = {

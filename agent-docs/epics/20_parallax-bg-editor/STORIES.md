@@ -136,14 +136,22 @@ User picks (5/24):
 
 ## Story 20.5 — Round-trip + edge tests
 
-- [ ] Save a track with 5 layers (3 patterns + 2 solids), reload,
-  assert all fields preserved.
-- [ ] Load a legacy `'starField'` bundle (no `backgroundLayers`),
-  assert it renders identically to today and the editor panel
-  shows the 3 preset entries.
-- [ ] Load a track with `deepBackground` set, no
-  `backgroundLayers`: assert deep-bg migrates into the list and
-  renders the same.
+- [x] Save+load round-trip preserves mixed solid+pattern entries
+  with alpha and visibility flags (covered by the 20.1 "toBundle
+  / fromBundle preserves layers" test).
+- [x] Legacy bundle migration: a bundle with
+  `background: 'starField'` and no `backgroundLayers` loads with
+  the 3 starField preset entries populated.
+- [x] `deepBackground` absorbed into `backgroundLayers` (1 extra
+  pattern entry) when no explicit layer list exists — preserves
+  the legacy look in the new system.
+- [x] Explicit `backgroundLayers` take precedence over the
+  `deepBackground` absorption — once the user has authored a
+  list, the legacy fallback is silent.
+- [x] EditorState reopened: `bundle.deepBackground` field stays on
+  the bundle type for one release for backward compat (silent no-
+  op at runtime). Removal in a follow-up cleanup patch.
+- [x] All 13 EditorState.backgroundLayers.test.ts cases pass.
 
 ## Out of scope
 

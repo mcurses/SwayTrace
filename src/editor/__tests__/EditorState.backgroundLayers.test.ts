@@ -61,6 +61,48 @@ describe('EditorState backgroundLayers — E20.1', () => {
     it('omits backgroundLayers from bundle when empty', () => {
         expect(fresh().toBundle().backgroundLayers).toBeUndefined();
     });
+
+    // E20.5 — legacy bundle migration.
+    it('migrates a legacy bundle (background preset + no layers) on load', () => {
+        const s = fresh();
+        const bundle = s.toBundle();
+        bundle.background = 'starField';
+        bundle.backgroundLayers = undefined;
+        const s2 = new EditorState();
+        s2.fromBundle(bundle);
+        // Should be populated from the starField preset (3 layers).
+        expect(s2.backgroundLayers.length).toBeGreaterThanOrEqual(3);
+        expect(s2.backgroundLayers.every(l => l.kind === 'pattern' || l.kind === 'solid')).toBe(true);
+    });
+
+    it('absorbs legacy deepBackground into backgroundLayers when no explicit layers exist', () => {
+        const s = fresh();
+        const bundle = s.toBundle();
+        bundle.background = 'jungle';
+        bundle.backgroundLayers = undefined;
+        bundle.deepBackground = { layer: -2, sprite: 'assets/chasm.png', depth: 0.3 };
+        const s2 = new EditorState();
+        s2.fromBundle(bundle);
+        // Preset (3) + the deepBackground entry (1) = 4.
+        expect(s2.backgroundLayers.length).toBe(4);
+        const deepEntry = s2.backgroundLayers.find(l => l.sprite === 'assets/chasm.png');
+        expect(deepEntry).toBeDefined();
+        expect(deepEntry?.kind).toBe('pattern');
+        expect(deepEntry?.layer).toBe(-2);
+    });
+
+    it('explicit backgroundLayers take precedence over deepBackground absorption', () => {
+        const s = fresh();
+        s.addBackgroundLayer({ id: 'x', layer: -3, kind: 'solid', color: '#fff', visible: true });
+        const bundle = s.toBundle();
+        bundle.deepBackground = { layer: -2, sprite: 'assets/chasm.png', depth: 0.3 };
+        const s2 = new EditorState();
+        s2.fromBundle(bundle);
+        // Should keep the explicit layer; deepBackground is NOT absorbed
+        // when backgroundLayers is already populated.
+        expect(s2.backgroundLayers).toHaveLength(1);
+        expect(s2.backgroundLayers[0].id).toBe('x');
+    });
 });
 
 describe('backgroundPresets — E20.4 migration helpers', () => {
