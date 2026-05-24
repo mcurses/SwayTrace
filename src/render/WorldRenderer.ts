@@ -1456,14 +1456,17 @@ export class WorldRenderer {
         // Skip particles in fast mode
         if (this.performanceMode === 'normal' && this.particleSystem) {
             // Pass the world-space view rect so off-screen particles
-            // skip their per-particle radial-gradient allocation.
-            const halfWView = this.canvasSizeRef.width / (2 * worldScale);
-            const halfHView = this.canvasSizeRef.height / (2 * worldScale);
+            // skip their per-particle radial-gradient allocation. The
+            // rect's TOP-LEFT in world is `-camera.position` (same
+            // convention Game.applyPhysicsStep uses for the update-side
+            // viewRect — keep these aligned or the cull boundaries
+            // disagree and particles pop in/out of existence while
+            // still on screen).
             this.particleSystem.draw(ctx, {
-                x: -this.camera.position.x - halfWView,
-                y: -this.camera.position.y - halfHView,
-                w: halfWView * 2,
-                h: halfHView * 2,
+                x: -this.camera.position.x,
+                y: -this.camera.position.y,
+                w: this.canvasSizeRef.width / worldScale,
+                h: this.canvasSizeRef.height / worldScale,
             });
         }
         const tDecorParticlesEnd = mark();
