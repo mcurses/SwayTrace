@@ -14,6 +14,12 @@ import { TerrainFeature } from './EditorState';
 
 export interface MountainRing {
     layer: number;
+    // E19.3 fix — the mountain's baseLayer. Lets the shadow pass
+    // compute height-above-base = `layer - featureBaseLayer` instead
+    // of (incorrectly) using the absolute layer as height. Without
+    // this, a mountain spanning [-20, +5] only emits shadows from
+    // rings at L>0, which gives a tiny shadow on a huge mountain.
+    featureBaseLayer: number;
     x: number;
     y: number;
     radius: number;     // world units
@@ -67,6 +73,7 @@ export function expandMountainRings(feature: TerrainFeature): MountainRing[] {
 
         rings.push({
             layer: L,
+            featureBaseLayer: baseL,
             x: feature.x,
             y: feature.y,
             radius,

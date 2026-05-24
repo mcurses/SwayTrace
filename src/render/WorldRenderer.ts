@@ -13,6 +13,7 @@ import { DecorationRenderer } from "./DecorationRenderer";
 import { DeepBackgroundConfig, DeepBackgroundRenderer } from "./DeepBackgroundRenderer";
 import { liveDebug } from "../debug/LiveDebugStream";
 import { LayerTransitionController } from "../race/LayerTransitionController";
+import { expandMountainRings } from "../editor/mountainTerrain";
 
 // Render remote trails slightly behind the interpolated car position so we never draw future stamps.
 const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
@@ -308,6 +309,11 @@ export class WorldRenderer {
         }
 
         const layers = track.getUsedRenderLayers();
+        // E19.3 — "ground" for shadow projection = lowest layer in use.
+        // For most tracks that's 0, but layouts that put the whole
+        // road at L=+1 or higher need the shadow pass anchored there
+        // instead of at the hard-coded 0.
+        const groundLayer = layers.length > 0 ? Math.min(...layers) : 0;
         const px = localPlayer?.car?.position?.x ?? null;
         const py = localPlayer?.car?.position?.y ?? null;
         const playerInOwnLayer = px !== null && py !== null
@@ -407,21 +413,20 @@ export class WorldRenderer {
             );
             ctx.globalAlpha = alpha;
             if (surface) ctx.drawImage(surface, 0, 0);
-            // E19.3 — mountain shadows. When painting the ground layer
-            // (L === 0), walk all rings at higher layers and project a
-            // darkened ellipse offset by the light direction × ring
-            // height. Drawn BEFORE the layer's own rings so its peak
-            // visually overlays the cast shadow, not the other way
-            // around. E19.5 — visible-rect culling: skip rings whose
-            // bbox doesn't intersect the camera view (with padding).
-            if (L === 0 && light) {
+            // E19.3 — terrain + bridge shadows on the ground layer
+            // (= min(renderLayers)). ONE shadow per caster (mountain or
+            // bridge chunk) — drawing per-ring would double-darken on
+            // overlap, which isn't how shadows work in the real world.
+            // Each mountain projects its base ring offset by its full
+            // height (peakLayer − baseLayer) × HEIGHT_PER_LAYER. Each
+            // bridge chunk projects its polygon offset by (chunkLayer −
+            // groundLayer) × HEIGHT_PER_LAYER.
+            if (L === groundLayer && light) {
                 const lightAngle = light.angle * Math.PI / 180;
                 const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
                 const sx = Math.sin(lightAngle) / lightElevation;
                 const sy = -Math.cos(lightAngle) / lightElevation;
                 const HEIGHT_PER_LAYER = 4;
-                const layersUsed = track.getUsedRenderLayers ? track.getUsedRenderLayers() : [0];
-                // Visible-rect bounds in world coords for this layer's transform.
                 const halfWView = this.canvasSizeRef.width / (2 * k);
                 const halfHView = this.canvasSizeRef.height / (2 * k);
                 const viewMinX = pivotX - halfWView;
@@ -429,24 +434,64 @@ export class WorldRenderer {
                 const viewMinY = pivotY - halfHView;
                 const viewMaxY = pivotY + halfHView;
                 ctx.globalCompositeOperation = 'multiply';
-                for (const ringLayer of layersUsed) {
-                    if (ringLayer <= 0) continue;
-                    const shadowRings = track.getTerrainRingsForLayer(ringLayer);
-                    if (shadowRings.length === 0) continue;
-                    const offX = sx * ringLayer * HEIGHT_PER_LAYER;
-                    const offY = sy * ringLayer * HEIGHT_PER_LAYER;
-                    for (const r of shadowRings) {
-                        const cx = r.x + offX;
-                        const cy = r.y + offY;
-                        // Generous cull (radius padding) so shadows near
-                        // the edge don't pop in/out as the camera pans.
-                        if (cx + r.radius < viewMinX || cx - r.radius > viewMaxX) continue;
-                        if (cy + r.radius < viewMinY || cy - r.radius > viewMaxY) continue;
-                        ctx.beginPath();
+
+                // Mountain shadows — physically: each ring of the cone
+                // would cast its own ellipse offset by its own height,
+                // and those ellipses UNION on the ground (the light
+                // either reaches a ground pixel or doesn't — overlapping
+                // ring shadows don't double-block). We approximate the
+                // union by adding every ring as a subpath of ONE path
+                // and filling once per mountain — Canvas2D's non-zero
+                // winding gives one alpha contribution per mountain even
+                // when rings overlap. Two separate mountains still
+                // double-darken on overlap (small acceptable cost).
+                ctx.fillStyle = 'rgba(0,0,0,0.28)';
+                for (const f of track.getTerrainFeatures()) {
+                    if (f.kind !== 'mountain') continue;
+                    const rings = expandMountainRings(f);
+                    if (rings.length === 0) continue;
+                    // Cull off-screen: if the mountain's full footprint
+                    // (base radius around its center, padded by max
+                    // projection offset) misses the view, skip entirely.
+                    const maxH = Math.abs(f.peakLayer - f.baseLayer) * HEIGHT_PER_LAYER;
+                    const padX = f.baseRadius + Math.abs(sx) * maxH;
+                    const padY = f.baseRadius + Math.abs(sy) * maxH;
+                    if (f.x + padX < viewMinX || f.x - padX > viewMaxX) continue;
+                    if (f.y + padY < viewMinY || f.y - padY > viewMaxY) continue;
+                    ctx.beginPath();
+                    for (const r of rings) {
+                        const heightAboveBase = Math.abs(r.layer - r.featureBaseLayer);
+                        if (heightAboveBase <= 0) continue;
+                        const cx = r.x + sx * heightAboveBase * HEIGHT_PER_LAYER;
+                        const cy = r.y + sy * heightAboveBase * HEIGHT_PER_LAYER;
+                        ctx.moveTo(cx + r.radius, cy);
                         ctx.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
-                        ctx.fillStyle = 'rgba(0,0,0,0.18)';
-                        ctx.fill();
                     }
+                    ctx.fill();
+                }
+
+                // Bridge shadows — road chunks above the ground layer
+                // project their polygon onto the ground. One fill per
+                // chunk so two overlapping bridges don't double-darken.
+                ctx.fillStyle = 'rgba(0,0,0,0.25)';
+                const extras = track.getExtraBoundariesForRender();
+                const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
+                for (let i = 0; i < extras.length; i++) {
+                    const chunkLayer = extraLayers?.[i] ?? 0;
+                    if (chunkLayer <= groundLayer) continue;
+                    const offX = sx * (chunkLayer - groundLayer) * HEIGHT_PER_LAYER;
+                    const offY = sy * (chunkLayer - groundLayer) * HEIGHT_PER_LAYER;
+                    const rings = extras[i];
+                    ctx.beginPath();
+                    for (const ring of rings) {
+                        if (ring.length < 3) continue;
+                        ctx.moveTo(ring[0][0] + offX, ring[0][1] + offY);
+                        for (let j = 1; j < ring.length; j++) {
+                            ctx.lineTo(ring[j][0] + offX, ring[j][1] + offY);
+                        }
+                        ctx.closePath();
+                    }
+                    ctx.fill('evenodd');
                 }
                 ctx.globalCompositeOperation = 'source-over';
             }

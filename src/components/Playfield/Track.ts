@@ -460,6 +460,13 @@ class Track {
         return this.terrainRingsByLayer.get(layer) ?? [];
     }
 
+    /** E19.3 — read-only access for the shadow pass. Each entry's
+     *  baseRadius / position drives one shadow ellipse (not one per
+     *  ring — that would double-darken on overlap). */
+    public getTerrainFeatures(): TerrainFeature[] {
+        return this.terrainFeatures;
+    }
+
     /**
      * E11.1 — Render ONLY chunks belonging to `targetLayer` (plus the
      * legacy primary bounds, but only when targetLayer === 0 and primary
