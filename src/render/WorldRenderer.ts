@@ -304,6 +304,7 @@ export class WorldRenderer {
         surface: HTMLCanvasElement,
         track: Track,
         light: { angle: number; elevation: number },
+        players?: { [key: string]: Player },
     ): void {
         if (!this.shadowCanvas
             || this.shadowCanvas.width !== this.canvasSizeRef.width
@@ -358,29 +359,35 @@ export class WorldRenderer {
         sctx.beginPath();
         let added = false;
 
-        // Mountain rings whose layer > L. Each ring contributes one
-        // ellipse offset by its own (ring.layer − L) height. Adding all
-        // rings as subpaths of one fill gives the union (Canvas2D's
-        // non-zero winding handles it) → no per-mountain or per-ring
-        // double-darken.
+        // Mountain shadows — base-anchored convention (shadow-physics
+        // doc §5a). The mountain's footprint sits at its (x, y) on
+        // every receiver; each ring contributes a silhouette offset
+        // by its RANK-FROM-BASE × HEIGHT_PER_LAYER, NOT by its layer
+        // minus the receiver. This decouples the mountain's parallax-
+        // layer authoring (baseLayer / peakLayer pick how the rings
+        // render) from shadow extent (always proportional to the
+        // mountain's full layer range).
         for (const f of track.getTerrainFeatures()) {
             if (f.kind !== 'mountain') continue;
-            const peak = Math.max(f.baseLayer, f.peakLayer);
-            if (peak <= L) continue;            // entire mountain at or below receiver
-            const rings = expandMountainRings(f);
-            if (rings.length === 0) continue;
-            const maxHeight = peak - L;
-            const padX = f.baseRadius + Math.abs(sx) * maxHeight * HEIGHT_PER_LAYER;
-            const padY = f.baseRadius + Math.abs(sy) * maxHeight * HEIGHT_PER_LAYER;
+            const totalRings = Math.abs(f.peakLayer - f.baseLayer) + 1;
+            if (totalRings <= 1) continue;
+            const heightLayers = totalRings - 1;
+            const maxOffset = heightLayers * HEIGHT_PER_LAYER;
+            const padX = f.baseRadius + Math.abs(sx) * maxOffset;
+            const padY = f.baseRadius + Math.abs(sy) * maxOffset;
             if (f.x + padX < viewMinX || f.x - padX > viewMaxX) continue;
             if (f.y + padY < viewMinY || f.y - padY > viewMaxY) continue;
-            for (const r of rings) {
-                const h = r.layer - L;
-                if (h <= 0) continue;
-                const cx = r.x + sx * h * HEIGHT_PER_LAYER;
-                const cy = r.y + sy * h * HEIGHT_PER_LAYER;
-                sctx.moveTo(cx + r.radius, cy);
-                sctx.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
+            // Walk ranks 1..totalRings-1 (skip the base ring; rank 0
+            // is at offset 0 and contributes nothing useful). Radius
+            // formula mirrors expandMountainRings: shrink = 1 − 0.75t.
+            for (let rank = 1; rank < totalRings; rank++) {
+                const height = rank * HEIGHT_PER_LAYER;
+                const t = rank / heightLayers;
+                const radius = f.baseRadius * (1 - 0.75 * t);
+                const cx = f.x + sx * height;
+                const cy = f.y + sy * height;
+                sctx.moveTo(cx + radius, cy);
+                sctx.ellipse(cx, cy, radius, radius * 0.7, 0, 0, Math.PI * 2);
                 added = true;
             }
         }
@@ -400,6 +407,48 @@ export class WorldRenderer {
                 sctx.moveTo(ring[0][0] + offX, ring[0][1] + offY);
                 for (let j = 1; j < ring.length; j++) {
                     sctx.lineTo(ring[j][0] + offX, ring[j][1] + offY);
+                }
+                sctx.closePath();
+                added = true;
+            }
+        }
+
+        // Car shadows — receiver-relative (shadow-physics §5c). Each
+        // car at layer > L (or layer == L with z > 0) contributes a
+        // rotated-rectangle silhouette offset by height above this
+        // receiver. CAR_HEIGHT is the car's intrinsic above-ground
+        // height; z is added for jumps. Same path → unions with
+        // mountain + bridge shadows globally.
+        const CAR_HEIGHT = 6;
+        if (players) {
+            for (const id in players) {
+                const car = players[id]?.car;
+                if (!car) continue;
+                const carLayer = car.layer ?? 0;
+                const carZ = Math.max(0, car.z ?? 0);
+                const heightUnits = (carLayer - L) * HEIGHT_PER_LAYER + CAR_HEIGHT + carZ;
+                if (heightUnits <= 0) continue;
+                const offX = sx * heightUnits;
+                const offY = sy * heightUnits;
+                const w = car.carType.dimensions.width / 2;
+                const len = car.carType.dimensions.length / 2;
+                const cosA = Math.cos(car.angle);
+                const sinA = Math.sin(car.angle);
+                const cx = car.position.x + offX;
+                const cy = car.position.y + offY;
+                // Cheap rotated-rect bbox cull.
+                const r = Math.hypot(w, len);
+                if (cx + r < viewMinX || cx - r > viewMaxX) continue;
+                if (cy + r < viewMinY || cy - r > viewMaxY) continue;
+                // Four corners of the rotated rectangle in world coords.
+                const corners: Array<[number, number]> = [
+                    [-w, -len], [w, -len], [w, len], [-w, len],
+                ];
+                sctx.moveTo(cx + corners[0][0] * cosA - corners[0][1] * sinA,
+                            cy + corners[0][0] * sinA + corners[0][1] * cosA);
+                for (let j = 1; j < 4; j++) {
+                    sctx.lineTo(cx + corners[j][0] * cosA - corners[j][1] * sinA,
+                                cy + corners[j][0] * sinA + corners[j][1] * cosA);
                 }
                 sctx.closePath();
                 added = true;
@@ -438,7 +487,7 @@ export class WorldRenderer {
         return img;
     }
 
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, _frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }): void {
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, _frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }): void {
         const MIN_ALPHA = 0.35;
         const FADE_DEPTH = 60;           // polygon depth (world units) for the inner depth gradient
         const RAMP_SUPPRESS_RADIUS = 500; // distance from a transition polygon at which fade is fully active
@@ -594,7 +643,7 @@ export class WorldRenderer {
             if (surface && light && roadLayerSet.has(L)) {
                 this.drawShadowsForReceiver(
                     ctx, L, k, canvasCenterX, canvasCenterY, pivotX, pivotY,
-                    alpha, surface, track, light,
+                    alpha, surface, track, light, players,
                 );
             }
             // E15 — paint mountain rings whose ring-layer matches L
@@ -795,7 +844,7 @@ export class WorldRenderer {
         // E13.4 — composite renders surface and trails interleaved per
         // layer, so trails get covered by higher layers but revealed
         // alongside the surface when those layers fade.
-        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light);
+        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light, players);
         const tCompositeEnd = mark();
 
         // E19.4 — decoration shadows. Drawn BEFORE the decoration

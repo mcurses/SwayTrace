@@ -247,8 +247,12 @@ class Car {
     }
 
 
-    render(ctx, light?: { angle: number; elevation: number }) {
+    render(ctx, _light?: { angle: number; elevation: number }) {
 
+        // E19.2/§5c — car shadow no longer drawn here. It's part of
+        // the per-receiver shadow pass in WorldRenderer so it lands on
+        // the correct road plane with the right parallax instead of
+        // inheriting the car's own layer transform.
 
         let id = this.id;
 
@@ -263,32 +267,6 @@ class Car {
         } else {
             this.color = this.carType.baseColor;
         }
-
-        // E19.2 — always draw a shadow. Offset = light direction × car
-        // height / elevation. When the car is jumping (z > 0), the
-        // shadow stays on the ground (z=0) but the offset extends with
-        // height = CAR_HEIGHT + z.
-        const CAR_HEIGHT = 6;
-        const h = CAR_HEIGHT + Math.max(0, this.z);
-        const lightAngle = (light?.angle ?? 135) * Math.PI / 180;
-        const lightElevation = Math.max(0.1, Math.min(1, light?.elevation ?? 0.6));
-        // Shadow falls AWAY from the light: offset direction is the
-        // light's XY direction. Convention: angle 0 = light shines toward
-        // -y (north), 90 = +x (east), so shadow projects in that direction.
-        const offX = Math.sin(lightAngle) * h / lightElevation;
-        const offY = -Math.cos(lightAngle) * h / lightElevation;
-        // Higher jumps fade the shadow softly so it doesn't look glued
-        // to the car silhouette.
-        const shadowAlpha = Math.max(0.18, 0.45 - this.z * 0.0008);
-        ctx.save();
-        ctx.translate(this.position.x + offX, this.position.y + offY);
-        ctx.rotate(this.angle);
-        ctx.fillStyle = `rgba(0,0,0,${shadowAlpha})`;
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, this.carType.dimensions.width / 2, this.carType.dimensions.length / 2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
 
         // Save the current context
         ctx.save();
