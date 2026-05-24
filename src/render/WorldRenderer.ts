@@ -1037,9 +1037,15 @@ export class WorldRenderer {
         const extras = track.getExtraBoundariesForRender();
         const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
         const minRampLayer = Math.min(fromLayer, toLayer);
+        const maxRampLayer = Math.max(fromLayer, toLayer);
         for (let ci = 0; ci < extras.length; ci++) {
             const cLayer = extraLayers?.[ci] ?? 0;
-            if (cLayer <= minRampLayer) continue;
+            // Skip any chunk at or below the ramp's HIGH end. The ramp's
+            // own from/to chunks visually sit ON the warp's surface and
+            // would otherwise project back onto themselves, making the
+            // ramp look perpetually shadowed. Only chunks STRICTLY above
+            // the ramp top (a real overpass) cast onto the warp.
+            if (cLayer <= maxRampLayer) continue;
             const chunkHeight = (cLayer - minRampLayer) * HEIGHT_PER_LAYER;
             const padCx = Math.abs(lightDirX) * chunkHeight;
             const padCy = Math.abs(lightDirY) * chunkHeight;
