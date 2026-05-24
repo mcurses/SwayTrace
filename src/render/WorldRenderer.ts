@@ -520,6 +520,129 @@ export class WorldRenderer {
         ctx.globalCompositeOperation = 'source-over';
     }
 
+    /**
+     * E18.4 — paint the perspective-warped trapezoid for every transition
+     * whose `toLayer === receiverLayer`. Low-side corners (v0, v3) use
+     * `fromLayer`'s parallax factor; high-side corners (v1, v2) use
+     * `toLayer`'s. Two-triangle tessellation approximates the projective
+     * warp (Canvas2D only does affine, so a single setTransform can't
+     * handle a non-parallelogram quad). The ramp polygon was carved out
+     * of both adjacent per-layer canvases at build time, so no double-
+     * paint at the seam.
+     *
+     * Caller passes the receiver layer's identity ctx (the L-specific
+     * setTransform was just set up by compositeTrack). We escape to
+     * identity for the trapezoid, then restore the L-transform for
+     * subsequent ring/trail painting.
+     */
+    private drawRampSurfaces(
+        ctx: CanvasRenderingContext2D,
+        receiverLayer: number,
+        factorForLayer: (L: number) => number,
+        worldScale: number,
+        canvasCenterX: number,
+        canvasCenterY: number,
+        pivotX: number,
+        pivotY: number,
+        layerAlpha: number,
+        layerTransitions: LayerTransitionController,
+    ): void {
+        const transitions = layerTransitions.getTransitions();
+        if (transitions.length === 0) return;
+
+        let touchedAny = false;
+        const worldToScreen = (wx: number, wy: number, k: number): [number, number] => [
+            canvasCenterX + (wx - pivotX) * k,
+            canvasCenterY + (wy - pivotY) * k,
+        ];
+
+        for (const t of transitions) {
+            // Paint each ramp exactly once — during its HIGH layer's pass —
+            // so the seam visually meets the high layer's road. Skip
+            // degenerate same-layer entries (chunker shouldn't emit those
+            // but guard anyway).
+            if (t.fromLayer === t.toLayer) continue;
+            const lo = Math.min(t.fromLayer, t.toLayer);
+            const hi = Math.max(t.fromLayer, t.toLayer);
+            if (hi !== receiverLayer) continue;
+            if (t.polygon.length < 4) continue;
+
+            const kLo = worldScale * factorForLayer(lo);
+            const kHi = worldScale * factorForLayer(hi);
+
+            // Polygon vertex order from buildSeamPolygon (LayerChunker):
+            //   v0 = prev + n   (fromLayer-side, +normal)
+            //   v1 = next + n   (toLayer-side,   +normal)
+            //   v2 = next - n   (toLayer-side,   -normal)
+            //   v3 = prev - n   (fromLayer-side, -normal)
+            // "fromLayer-side" maps to `lo` when fromLayer < toLayer, else
+            // to `hi`. We always want the low-factor corners on the side
+            // that touches the low layer's road and the high-factor corners
+            // on the side touching the high layer's road.
+            const fromIsLo = t.fromLayer === lo;
+            const kFor = (vIdx: number): number => {
+                // v0, v3 are on the fromLayer side; v1, v2 on the toLayer side.
+                const isFromSide = vIdx === 0 || vIdx === 3;
+                const onLowSide = isFromSide ? fromIsLo : !fromIsLo;
+                return onLowSide ? kLo : kHi;
+            };
+
+            const s0 = worldToScreen(t.polygon[0][0], t.polygon[0][1], kFor(0));
+            const s1 = worldToScreen(t.polygon[1][0], t.polygon[1][1], kFor(1));
+            const s2 = worldToScreen(t.polygon[2][0], t.polygon[2][1], kFor(2));
+            const s3 = worldToScreen(t.polygon[3][0], t.polygon[3][1], kFor(3));
+
+            if (!touchedAny) {
+                touchedAny = true;
+                ctx.save();
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.globalAlpha = layerAlpha;
+                ctx.fillStyle = 'rgb(60,60,60)';
+                ctx.strokeStyle = 'rgb(0,0,0)';
+                // Match drawLayer's wall lineWidth (20) scaled by the
+                // average factor so walls stay roughly proportional. We're
+                // in screen space so use a fixed visual width; 4 reads as
+                // a road wall without dominating.
+                ctx.lineWidth = 4;
+                ctx.lineJoin = 'round';
+                ctx.lineCap = 'round';
+            }
+
+            // Trapezoid as two triangles.
+            ctx.beginPath();
+            ctx.moveTo(s0[0], s0[1]);
+            ctx.lineTo(s1[0], s1[1]);
+            ctx.lineTo(s2[0], s2[1]);
+            ctx.closePath();
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(s0[0], s0[1]);
+            ctx.lineTo(s2[0], s2[1]);
+            ctx.lineTo(s3[0], s3[1]);
+            ctx.closePath();
+            ctx.fill();
+
+            // Walls = the two long edges along the road tangent: v0→v1 (+n
+            // side) and v3→v2 (−n side). Drawn warped so they follow the
+            // tilt rather than snapping to one layer's factor.
+            ctx.beginPath();
+            ctx.moveTo(s0[0], s0[1]);
+            ctx.lineTo(s1[0], s1[1]);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(s3[0], s3[1]);
+            ctx.lineTo(s2[0], s2[1]);
+            ctx.stroke();
+        }
+
+        if (touchedAny) {
+            // Restore the L-specific transform compositeTrack established
+            // before this call — subsequent ring/trail painting depends on
+            // it.
+            ctx.restore();
+        }
+    }
+
     private ensureBgSpriteLoaded(src: string): HTMLImageElement | undefined {
         const existing = this.bgLayerSprites.get(src);
         if (existing) return existing;
@@ -664,6 +787,25 @@ export class WorldRenderer {
             );
             ctx.globalAlpha = alpha;
             if (surface) ctx.drawImage(surface, 0, 0);
+
+            // E18.4 — tilted ramp surface. Ramps span from a lower
+            // layer to a higher one; per-layer canvases have the ramp
+            // polygon carved out (Track.drawLayer destination-out). We
+            // paint the trapezoid here in identity transform with the
+            // low-side corners at `fromLayer`'s parallax factor and the
+            // high-side corners at `toLayer`'s — that makes the high
+            // end visually rise toward the camera. Done during the
+            // HIGH layer's pass so the seam meets the high layer's
+            // road immediately; the low edge already meets the low
+            // layer's road because that layer was painted earlier at
+            // the same low factor we use here.
+            if (layerTransitions) {
+                this.drawRampSurfaces(
+                    ctx, L, factorForLayer, worldScale,
+                    canvasCenterX, canvasCenterY, pivotX, pivotY,
+                    alpha, layerTransitions,
+                );
+            }
 
             // E19.3 — proper per-receiving-layer shadow pass.
             //

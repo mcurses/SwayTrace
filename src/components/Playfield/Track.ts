@@ -101,6 +101,10 @@ class Track {
     // widthProfile (so per-node widthScale survives into the grain).
     private centerlineHalfWidth: number = 0;
     private centerlineWidthSeries: number[] = [];
+    // E18.4 — ramp polygons (world units, 4-vertex quads) carved out of
+    // every per-layer canvas in drawLayer so the renderer's tilted ramp
+    // overlay isn't double-stamped over a flat underprint.
+    private rampPolygons: number[][][] = [];
     
     // Smooth rendering cache
     private smoothPath: Path2D | null = null;
@@ -468,6 +472,19 @@ class Track {
     }
 
     /**
+     * E18.4 — install ramp polygons (world units, 4-vertex quads). drawLayer
+     * uses these as a destination-out mask to keep the flat ramp underprint
+     * off both adjacent layers' canvases. The renderer paints a tilted
+     * trapezoid over the carved area at composite time.
+     *
+     * Caller is responsible for triggering a per-layer canvas rebuild after
+     * updating this list (the carve happens only during drawLayer).
+     */
+    public setRampPolygons(polygons: number[][][]): void {
+        this.rampPolygons = polygons;
+    }
+
+    /**
      * E11.1 — Render ONLY chunks belonging to `targetLayer` (plus the
      * legacy primary bounds, but only when targetLayer === 0 and primary
      * isn't suppressed). Each target layer can then live on its own
@@ -550,6 +567,25 @@ class Track {
         // E15 — mountain rings are NOT painted here; WorldRenderer
         // paints them directly per layer in the composite pass to avoid
         // allocating per-layer canvases for terrain-only layers.
+
+        // E18.4 — carve every ramp polygon out of this layer's canvas.
+        // The composite pass paints a perspective-warped trapezoid over
+        // the gap so the ramp visually tilts between its two layers
+        // instead of reading as a flat rectangle snapped to one factor.
+        if (this.rampPolygons.length > 0) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.fillStyle = '#000';
+            for (const poly of this.rampPolygons) {
+                if (poly.length < 3) continue;
+                ctx.beginPath();
+                ctx.moveTo(poly[0][0], poly[0][1]);
+                for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+                ctx.closePath();
+                ctx.fill();
+            }
+            ctx.restore();
+        }
     }
 
     /**

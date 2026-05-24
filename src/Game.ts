@@ -822,11 +822,15 @@ class Game {
     private applyLayerTransitions(name: string): void {
         if (!Integrations.isCustomTrack(name)) {
             this.layerTransitions.setTransitions([]);
+            this.track.setRampPolygons([]);
+            this.rerenderTrack();
             return;
         }
         const bundle = Integrations.getCustomTrackBundle(name);
         if (!bundle) {
             this.layerTransitions.setTransitions([]);
+            this.track.setRampPolygons([]);
+            this.rerenderTrack();
             return;
         }
         const s = EDITOR_TO_WORLD_SCALE;
@@ -860,6 +864,8 @@ class Game {
 
         if (collected.length === 0) {
             this.layerTransitions.setTransitions([]);
+            this.track.setRampPolygons([]);
+            this.rerenderTrack();
             return;
         }
 
@@ -868,6 +874,15 @@ class Game {
             polygon: t.polygon.map(p => [p[0] * s, p[1] * s]),
         }));
         this.layerTransitions.setTransitions(scaled);
+        // E18.4 — same world-space polygons get carved out of every per-
+        // layer canvas so the renderer can paint a tilted trapezoid over
+        // the gap without ghosting from the flat underprint.
+        this.track.setRampPolygons(
+            scaled
+                .filter(t => t.fromLayer !== t.toLayer && t.polygon.length >= 3)
+                .map(t => t.polygon),
+        );
+        this.rerenderTrack();
     }
 
     /**

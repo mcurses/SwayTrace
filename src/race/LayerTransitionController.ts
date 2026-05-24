@@ -17,6 +17,11 @@ export class LayerTransitionController {
         this.lastInsideId = null;
     }
 
+    /** E18.4 — read-only access for the renderer's ramp-tilt pass. */
+    getTransitions(): readonly LayerTransition[] {
+        return this.transitions;
+    }
+
     /**
      * @returns the transition that fired this frame (or null). Story 7.4 will
      * read this to apply the ramp's launchZVelocity to car.vz.
