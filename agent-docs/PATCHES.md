@@ -47,3 +47,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P045 | metaball: bidirectional chain walker — when forward walk dead-ends, walk backward from seed to discover the chain's other half; fuses pre-P045's two open-half polygons into one with short canvas auto-close | Done | 43a7140 |
 | P046 | metaball CELL_SIZE 12 → 6 — finer marching-squares grid reduces saddle ambiguity zones and shortens any residual auto-close edges (4× more cells per bake, edit-time only so fine) | Done | e501b7c |
 | P047 | revert P046 — CELL_SIZE 6 made track-load take 20s (bake runs on load not just on edit) and the sliver reduction was negligible | Done | 140a008 |
+| P048 | metaball diagnostic — emit per-bake stats (per-layer grid, segments, closed/open polygon counts, boundary-segment count, max auto-close len, elapsed ms) to live-debug log; no behavior change | WIP | — |

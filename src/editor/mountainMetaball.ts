@@ -20,6 +20,7 @@
 
 import { TerrainFeature } from './EditorState';
 import { expandMountainRings, MountainRing } from './mountainTerrain';
+import { liveDebug } from '../debug/LiveDebugStream';
 
 export interface MountainBlob {
     layer: number;
@@ -78,6 +79,12 @@ export function computeMountainBlobs(features: TerrainFeature[]): Map<number, Mo
     const out = new Map<number, MountainBlob[]>();
     if (features.length === 0) return out;
 
+    // P048 — diagnostic timing + per-layer stats aggregated and emitted
+    // to live-debug at the end. No behavior change.
+    const debugOn = liveDebug.enabled();
+    const tStart = debugOn ? performance.now() : 0;
+    const layerStats: LayerStats[] = [];
+
     // Group ring sources by layer. Reuse expandMountainRings so we
     // inherit its color choice (per-mountain gradient or procedural).
     const ringsByLayer = new Map<number, { ring: MountainRing; featureId: string }[]>();
@@ -99,15 +106,74 @@ export function computeMountainBlobs(features: TerrainFeature[]): Map<number, Mo
             fillCss: ring.fillCss,
             strokeCss: ring.strokeCss,
         }));
-        const blobs = marchAndStitch(sources, layer);
+        const { blobs, stats } = marchAndStitch(sources, layer, debugOn);
         if (blobs.length > 0) out.set(layer, blobs);
+        if (debugOn && stats) layerStats.push(stats);
+    }
+
+    if (debugOn) {
+        const tElapsed = +(performance.now() - tStart).toFixed(1);
+        let totalSegments = 0, totalBoundarySegments = 0;
+        let totalClosed = 0, totalOpen = 0;
+        let maxAutoClose = 0;
+        for (const s of layerStats) {
+            totalSegments += s.segmentCount;
+            totalBoundarySegments += s.boundarySegmentCount;
+            totalClosed += s.closedPolygonCount;
+            totalOpen += s.openPolygonCount;
+            if (s.maxAutoCloseLen > maxAutoClose) maxAutoClose = s.maxAutoCloseLen;
+        }
+        liveDebug.emit({
+            t: performance.now(),
+            kind: 'mountainBlobsBake',
+            featureCount: features.length,
+            elapsedMs: tElapsed,
+            totalSegments,
+            // P048 — segments emitted by cells at the grid boundary.
+            // If non-trivial, the grid pad is too small for the summed
+            // metaball field's iso-contour (which extends BEYOND any
+            // single ring's bbox when neighbours contribute). These
+            // boundary segments produce open chains the walker can't
+            // close → slivers.
+            totalBoundarySegments,
+            totalClosed,
+            totalOpen,
+            // Worst-case auto-close edge length across all open chains
+            // (Euclidean distance from polygon[0] to polygon[last]).
+            // Long values = visible slivers.
+            maxAutoCloseLen: +maxAutoClose.toFixed(1),
+            layers: layerStats.map(s => ({
+                L: s.layer,
+                grid: `${s.gridW}x${s.gridH}`,
+                seg: s.segmentCount,
+                bSeg: s.boundarySegmentCount,
+                closed: s.closedPolygonCount,
+                open: s.openPolygonCount,
+                maxAC: +s.maxAutoCloseLen.toFixed(1),
+            })),
+        });
     }
     return out;
 }
 
+interface LayerStats {
+    layer: number;
+    gridW: number;
+    gridH: number;
+    segmentCount: number;
+    boundarySegmentCount: number;
+    closedPolygonCount: number;
+    openPolygonCount: number;
+    maxAutoCloseLen: number;
+}
+
 interface Segment { keyA: string; pA: [number, number]; keyB: string; pB: [number, number]; }
 
-function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
+function marchAndStitch(
+    sources: FieldSource[],
+    layer: number,
+    debugOn: boolean,
+): { blobs: MountainBlob[]; stats: LayerStats | null } {
     // World bbox over all sources, anisotropic (y extent scaled by squish).
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const s of sources) {
@@ -124,7 +190,8 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
 
     const gw = Math.ceil((maxX - minX) / CELL_SIZE) + 1;
     const gh = Math.ceil((maxY - minY) / CELL_SIZE) + 1;
-    if (gw < 2 || gh < 2) return [];
+    if (gw < 2 || gh < 2) return { blobs: [], stats: null };
+    let boundarySegmentCount = 0;
 
     // Sample field at every grid vertex once; cells look up shared values.
     const field = new Float64Array(gw * gh);
@@ -167,6 +234,14 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
             const kS = `H_${gx}_${gy + 1}`;
             const kW = `V_${gx}_${gy}`;
             const kE = `V_${gx + 1}_${gy}`;
+
+            // P048 — boundary-cell segment counter (diagnostic). Cells
+            // ranging 0..gw-2 / 0..gh-2; boundary cells are first/last
+            // row or column. Segments here clip the contour against
+            // the grid bbox = open chains.
+            if (debugOn && (gx === 0 || gx === gw - 2 || gy === 0 || gy === gh - 2)) {
+                boundarySegmentCount += (idx === 5 || idx === 10) ? 2 : 1;
+            }
 
             switch (idx) {
                 case 1: segments.push({ keyA: kW, pA: pW(), keyB: kS, pB: pS() }); break;
@@ -217,7 +292,14 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
         }
     }
 
-    if (segments.length === 0) return [];
+    if (segments.length === 0) {
+        return {
+            blobs: [],
+            stats: debugOn ? { layer, gridW: gw, gridH: gh, segmentCount: 0,
+                boundarySegmentCount: 0, closedPolygonCount: 0, openPolygonCount: 0,
+                maxAutoCloseLen: 0 } : null,
+        };
+    }
 
     // Build adjacency: edge-key → indices of segments touching that key.
     // Each non-saddle segment puts 2 entries; saddle cells contribute 4
@@ -253,6 +335,12 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
     // close edge between them is then short instead of long.
     const used = new Uint8Array(segments.length);
     const polygons: number[][][] = [];
+    // P048 — per-polygon stats kept parallel to `polygons` so the final
+    // emit can report closed vs open counts and the max auto-close edge
+    // length.
+    let closedPolygonCount = 0;
+    let openPolygonCount = 0;
+    let maxAutoCloseLen = 0;
     for (let start = 0; start < segments.length; start++) {
         if (used[start]) continue;
         used[start] = 1;
@@ -289,7 +377,10 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
             // Closed loop — polygon is [seed.pA, ...forwardPoints].
             const poly: number[][] = [[segments[start].pA[0], segments[start].pA[1]]];
             for (const p of forwardPoints) poly.push(p);
-            if (poly.length >= 3) polygons.push(poly);
+            if (poly.length >= 3) {
+                polygons.push(poly);
+                closedPolygonCount++;
+            }
             continue;
         }
 
@@ -325,7 +416,17 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
         for (let i = backwardPoints.length - 1; i >= 0; i--) poly.push(backwardPoints[i]);
         poly.push([segments[start].pA[0], segments[start].pA[1]]);
         for (const p of forwardPoints) poly.push(p);
-        if (poly.length >= 3) polygons.push(poly);
+        if (poly.length >= 3) {
+            polygons.push(poly);
+            openPolygonCount++;
+            // P048 — canvas auto-closes by drawing an implicit edge from
+            // poly[last] back to poly[0]. Length of that edge = the
+            // sliver length the user sees. Track the max so we know
+            // whether residual slivers are large or just hairlines.
+            const first = poly[0], last = poly[poly.length - 1];
+            const acLen = Math.hypot(first[0] - last[0], first[1] - last[1]);
+            if (acLen > maxAutoCloseLen) maxAutoCloseLen = acLen;
+        }
     }
 
     // Pick the dominant source at each polygon's centroid for color.
@@ -343,7 +444,17 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
             strokeCss: dom.strokeCss,
         });
     }
-    return blobs;
+    const stats: LayerStats | null = debugOn ? {
+        layer,
+        gridW: gw,
+        gridH: gh,
+        segmentCount: segments.length,
+        boundarySegmentCount,
+        closedPolygonCount,
+        openPolygonCount,
+        maxAutoCloseLen,
+    } : null;
+    return { blobs, stats };
 }
 
 function lerpEdge(
