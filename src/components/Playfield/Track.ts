@@ -6,6 +6,7 @@ import {createShader, createProgram, createTexture} from "../../utils/WebGLUtils
 import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
 import { TerrainFeature } from "../../editor/EditorState";
 import { expandMountainRings, mountainLayers, MountainRing } from "../../editor/mountainTerrain";
+import { computeMountainBlobs, MountainBlob } from "../../editor/mountainMetaball";
 
 // E17 — road grain tuning. Tweak here for global look adjustments.
 const GRAIN_STRIDE = 1;                  // every Nth centerline sample
@@ -153,6 +154,11 @@ class Track {
     // Rings precomputed at setTerrainFeatures, grouped by layer for
     // O(rings-at-this-layer) lookup per frame.
     private terrainRingsByLayer: Map<number, MountainRing[]> = new Map();
+    // P037 — Per-layer metaball blobs (organic merged silhouettes).
+    // Computed in setTerrainFeatures alongside the rings. The visual
+    // render path reads blobs; the shadow caster path still reads
+    // rings (will transition to blobs in a follow-up patch).
+    private mountainBlobsByLayer: Map<number, MountainBlob[]> = new Map();
     // E12.2 — centerline samples (world units) + their bridgeOver / layer
     // annotations, captured at chunker run-time and forwarded by Game so
     // the runtime can ask "what layer am I heading into?" without
@@ -555,11 +561,20 @@ class Track {
                 arr.push(r);
             }
         }
+        // P037 — bake the metaball polygons once per terrain change.
+        // Tracks load infrequently; cost is amortised across many
+        // render frames (vs. ring-per-frame draws today).
+        this.mountainBlobsByLayer = computeMountainBlobs(this.terrainFeatures);
     }
 
     /** Precomputed mountain rings whose layer matches; empty if none. */
     public getTerrainRingsForLayer(layer: number): MountainRing[] {
         return this.terrainRingsByLayer.get(layer) ?? [];
+    }
+
+    /** P037 — Precomputed metaball blobs at this layer; empty if none. */
+    public getMountainBlobsForLayer(layer: number): MountainBlob[] {
+        return this.mountainBlobsByLayer.get(layer) ?? [];
     }
 
     /** E19.3 — read-only access for the shadow pass. Each entry's

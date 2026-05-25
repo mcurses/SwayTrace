@@ -1178,7 +1178,7 @@ export class WorldRenderer {
         // strength at the car's XY = transparency of the bridge. The
         // fade STARTS before the polygon crossing so the bridge eases
         // open as you approach instead of popping when you cross under.
-        const GLOW_APPROACH_RADIUS = 180;
+        const GLOW_APPROACH_RADIUS = 480;
         const GLOW_FULL_FADE_DEPTH = 60;
         const RAMP_SUPPRESS_RADIUS = 500; // distance from a transition polygon at which fade is fully active
         // P033 — time constant for the per-layer bridge-alpha EMA. Higher
@@ -1186,7 +1186,7 @@ export class WorldRenderer {
         // Frame-rate independent via exp(-dt/τ) so 30fps and 144fps
         // clients reach the same fraction of target after the same
         // wall-clock time.
-        const SMOOTH_TAU_MS = 550;
+        const SMOOTH_TAU_MS = 250;
         // E15 — perspective parallax. Drone-camera model: camera fixed at
         // height H above the track plane (layer 0). An object at layer L
         // is at distance H - L from the camera; perspective makes its
@@ -1389,18 +1389,24 @@ export class WorldRenderer {
                     alpha, surface, track, light, players,
                 );
             }
-            // E15 — paint mountain rings whose ring-layer matches L
-            // directly in the composite. NOT baked into a per-layer
-            // canvas; that would allocate huge canvases for every
-            // terrain-touched layer (Gigabytes with 20+ mountains).
-            const rings = track.getTerrainRingsForLayer(L);
-            for (const r of rings) {
+            // P037 — paint metaball blobs whose layer matches L. Each
+            // blob is a closed polygon (marching-squares contour of the
+            // metaball iso=1 field per layer); overlapping mountains
+            // merge into one organic shape, isolated ones reduce to
+            // the original ellipse. Baked once per terrain change in
+            // Track.setTerrainFeatures, not per frame.
+            const blobs = track.getMountainBlobsForLayer(L);
+            for (const blob of blobs) {
+                const poly = blob.polygon;
+                if (poly.length < 3) continue;
                 ctx.beginPath();
-                ctx.ellipse(r.x, r.y, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
-                ctx.fillStyle = r.fillCss;
+                ctx.moveTo(poly[0][0], poly[0][1]);
+                for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+                ctx.closePath();
+                ctx.fillStyle = blob.fillCss;
                 ctx.fill();
                 ctx.lineWidth = 4;
-                ctx.strokeStyle = r.strokeCss;
+                ctx.strokeStyle = blob.strokeCss;
                 ctx.stroke();
             }
             // E13.7 — Trails for this layer render immediately after its

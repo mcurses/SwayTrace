@@ -36,3 +36,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P034 | bridge fade: radial "glow" falloff using signed distance to nearest bridge chunk — fade starts before the car enters the polygon | Done | d4e1f84 |
 | P035 | editable mountain color gradient: baseColor + peakColor pickers per mountain (and in the brush) | Done | e60d1ca |
 | P036 | mountain color picker: swap Mantine ColorInput for @uiw/react-color-sketch (react-color SketchPicker look) in a popover behind a swatch | Done | f86dbf0 |
+| P037 | metaball mountains: per-layer compiled blobs via marching squares (visual swap; shadows still cast ellipses, follow-up patch) | WIP | — |

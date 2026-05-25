@@ -15,7 +15,7 @@ import { computeBrushStamps, stampsToDecorations, BrushSettings } from '../edito
 import { EditorTool, MountainSettings, IEditorChrome, IEditorChromeCtor } from '../editor/editorChromeTypes';
 import { showToast } from '../editor/toast';
 import { TerrainFeature } from '../editor/EditorState';
-import { expandMountainRings, MountainRing } from '../editor/mountainTerrain';
+import { computeMountainBlobs, MountainBlob } from '../editor/mountainMetaball';
 import { Serializer } from '../editor/Serializer';
 import { Integrations } from '../editor/Integrations';
 import { getGlobalLight, resolveLight, setGlobalLight } from '../editor/lightStore';
@@ -138,6 +138,11 @@ export class EditorManager {
     // 9.3 — cached chunker output for the current render frame. Set by
     // `drawChunkedRibbonPreview`, read by the depth HUD + cross-section.
     private lastChunkedRegions: TrackRegion[] = [];
+    // P037 — metaball blob cache for the editor preview. Recomputed
+    // when EditorState.updatedAt advances past `mountainBlobsBakedAt`
+    // (set by every markDirty(), including terrain mutations).
+    private mountainBlobsCache: Map<number, MountainBlob[]> = new Map();
+    private mountainBlobsBakedAt: number = -1;
     private showDepthHUD: boolean = (() => {
         try { return localStorage.getItem('swaytrace.editor.depthHUD') !== '0'; } catch { return true; }
     })();
@@ -1678,16 +1683,13 @@ export class EditorManager {
         // diagram + chunked-import wiring (which read it) stay accurate.
         this.lastChunkedRegions = chunkedRegions;
 
-        // 2. Bucket renderables by layer.
-        const ringsByLayer = new Map<number, MountainRing[]>();
-        for (const f of state.terrainFeatures) {
-            if (f.kind !== 'mountain') continue;
-            for (const r of expandMountainRings(f)) {
-                let arr = ringsByLayer.get(r.layer);
-                if (!arr) { arr = []; ringsByLayer.set(r.layer, arr); }
-                arr.push(r);
-            }
+        // 2. Bucket renderables by layer. P037: mountains render as
+        // metaball blobs (cached; rebake when EditorState has mutated).
+        if (state.updatedAt !== this.mountainBlobsBakedAt) {
+            this.mountainBlobsCache = computeMountainBlobs(state.terrainFeatures);
+            this.mountainBlobsBakedAt = state.updatedAt;
         }
+        const blobsByLayer = this.mountainBlobsCache;
         const regionsByLayer = new Map<number, TrackRegion[]>();
         for (const region of chunkedRegions) {
             let arr = regionsByLayer.get(region.layer);
@@ -1695,9 +1697,9 @@ export class EditorManager {
             arr.push(region);
         }
 
-        // 3. Sorted layer list (union of ring + region layers).
+        // 3. Sorted layer list (union of blob + region layers).
         const layerSet = new Set<number>();
-        for (const L of ringsByLayer.keys()) layerSet.add(L);
+        for (const L of blobsByLayer.keys()) layerSet.add(L);
         for (const L of regionsByLayer.keys()) layerSet.add(L);
         const layers = [...layerSet].sort((a, b) => a - b);
 
@@ -1750,16 +1752,22 @@ export class EditorManager {
                 ctx.restore();
             }
 
-            // 4b. Mountain rings at L. Paint AFTER chunks at the same L
-            // (matches WorldRenderer.compositeTrack: per L iteration,
-            // surface[L] paints first, then `getTerrainRingsForLayer(L)`).
-            for (const r of ringsByLayer.get(L) ?? []) {
+            // 4b. Mountain metaball blobs at L. Paint AFTER chunks at
+            // the same L (matches WorldRenderer.compositeTrack: per L
+            // iteration, surface[L] paints first, then the mountain
+            // shapes). Each blob is a closed polygon from marching
+            // squares (P037 — replaces per-ring ellipse rendering).
+            for (const blob of blobsByLayer.get(L) ?? []) {
+                const poly = blob.polygon;
+                if (poly.length < 3) continue;
                 ctx.beginPath();
-                ctx.ellipse(r.x, r.y, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
-                ctx.fillStyle = r.fillCss;
+                ctx.moveTo(poly[0][0], poly[0][1]);
+                for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+                ctx.closePath();
+                ctx.fillStyle = blob.fillCss;
                 ctx.fill();
                 ctx.lineWidth = 1.5;
-                ctx.strokeStyle = r.strokeCss;
+                ctx.strokeStyle = blob.strokeCss;
                 ctx.stroke();
             }
         }
