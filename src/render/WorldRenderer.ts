@@ -207,12 +207,19 @@ export class WorldRenderer {
     private jitterHotkeyRegistered = false;
     private jitterLastRenderT = 0;
 
-    /** P056 — register the 'J' hotkey once. Idempotent. */
+    /**
+     * P056 — register the 'J' hotkey once. Idempotent.
+     * Accepts BOTH the layout-mapped 'j' character (e.key) AND the
+     * physical KeyJ position (e.code) so Colemak/Dvorak users who
+     * press the labelled J on their keyboard get the same behaviour
+     * as QWERTY users who type 'j'.
+     */
     private setupJitterHotkey(): void {
         if (this.jitterHotkeyRegistered || typeof window === 'undefined') return;
         this.jitterHotkeyRegistered = true;
         window.addEventListener('keydown', (e) => {
-            if ((e.key === 'j' || e.key === 'J') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            if (e.key === 'j' || e.key === 'J' || e.code === 'KeyJ') {
                 this.dumpJitterRing();
             }
         });
