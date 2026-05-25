@@ -44,4 +44,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P042 | mountain steepness prop — peak-shrink rate [0, 1] per-mountain (0=cylinder, 0.75 legacy default, 1=cone). Brush slider + selection NumberInput. | Done | 38fbefc |
 | P043 | metaball slivers: true field center-sample for saddle disambiguation + drop open contour chains so canvas auto-close doesn't draw long implicit edges | Done | 6ce2e8e |
 | P044 | metaball: revert P043's drop-open-chains check (it removed ~70% of mountains); keep the saddle center-sample improvement | Done | 30008a3 |
-| P045 | metaball: bidirectional chain walker — when forward walk dead-ends, walk backward from seed to discover the chain's other half; fuses pre-P045's two open-half polygons into one with short canvas auto-close | WIP | — |
+| P045 | metaball: bidirectional chain walker — when forward walk dead-ends, walk backward from seed to discover the chain's other half; fuses pre-P045's two open-half polygons into one with short canvas auto-close | Done | 43a7140 |
