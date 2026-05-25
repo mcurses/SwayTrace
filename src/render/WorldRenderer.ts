@@ -29,7 +29,7 @@ const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
  * drawShadowsForOneRamp (warp-surface shadows), so the per-frame
  * shadow physics stays consistent across the two paths.
  */
-const HEIGHT_PER_LAYER = 30;
+const HEIGHT_PER_LAYER = 50;
 
 /** P024 — per-layer shadow stat exposed to the debug HUD + session log. */
 export interface ShadowStat {
@@ -455,20 +455,43 @@ export class WorldRenderer {
         let staticAdded = false;
         let added = false;
 
+        // P040 — Per-mountain frustum-base disk. Anchors the shadow at
+        // the mountain's xy (no light projection) so the chain of
+        // projected blob polygons (loop below) reads as one continuous
+        // teardrop instead of isolated specks. Without this anchor, a
+        // peak-layer ring at layer 10 (small radius) projects 300+
+        // world units away from the mountain xy and lands as a small
+        // disconnected polygon — visible as scattered dark dots beyond
+        // where the merged-blob shadow ends. cutRadius shrinks linearly
+        // from baseRadius at L=baseL to baseRadius/4 at L=peakL, same
+        // logic as the legacy ellipse path.
+        for (const f of track.getTerrainFeatures()) {
+            if (f.kind !== 'mountain') continue;
+            const peakL = Math.max(f.baseLayer, f.peakLayer);
+            const baseL = Math.min(f.baseLayer, f.peakLayer);
+            if (peakL <= L) continue;
+            const featureSpan = peakL - baseL;
+            if (featureSpan <= 0) continue;
+            const maxHeight = peakL - L;
+            const padX = f.baseRadius + Math.abs(sx) * maxHeight * HEIGHT_PER_LAYER;
+            const padY = f.baseRadius + Math.abs(sy) * maxHeight * HEIGHT_PER_LAYER;
+            if (f.x + padX < viewMinX || f.x - padX > viewMaxX) continue;
+            if (f.y + padY < viewMinY || f.y - padY > viewMaxY) continue;
+            const tCut = Math.max(0, Math.min(1, (L - baseL) / featureSpan));
+            const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
+            if (cutRadius > 0) {
+                ellipsesPath.moveTo(f.x + cutRadius, f.y);
+                ellipsesPath.ellipse(f.x, f.y, cutRadius, cutRadius * 0.7, 0, 0, Math.PI * 2);
+                staticAdded = true;
+            }
+        }
+
         // P039 — Mountains cast shadows from the merged metaball blob
-        // polygons (P037), not the original per-ring ellipses. For each
-        // blob whose layer > L, project its polygon by light_dir × h ×
+        // polygons (P037), not per-ring ellipses. For each blob whose
+        // layer > L, project its polygon by light_dir × h ×
         // HEIGHT_PER_LAYER and add to the polygons path. Where two
         // mountains visually merge into one blob, their shadow merges
-        // too — no more "two separate shadows under one blob".
-        //
-        // The previous code added a "frustum base" cutRadius ellipse at
-        // each mountain's xy. That's no longer needed: the blob at the
-        // lowest above-receiver layer is already centred at the
-        // mountain's xy (h=1 projection ≈ overlaps the source) so the
-        // shadow remains anchored under the mountain naturally.
-        //
-        // Per-blob AABB cull computed inline (same pattern as bridges).
+        // too. Per-blob AABB cull computed inline.
         for (const [blobLayer, blobs] of track.getAllMountainBlobs()) {
             if (blobLayer <= L) continue;
             const h = blobLayer - L;
@@ -1001,16 +1024,45 @@ export class WorldRenderer {
         ctx.beginPath();
         let added = false;
 
-        // ── 1. Mountains (P039) ──
-        // Project each metaball blob whose layer > the ramp's LOW end
-        // through `tracePolygon`. Per-vertex projection inside
-        // tracePolygon does the sheer-onto-tilted-warp math; we just
-        // hand it the blob's polygon vertices and the blob's layer.
-        // Replaces the legacy frustum-base disk + per-ring ellipse
-        // sampling — blobs already include the merged silhouette at
-        // every layer the mountain touches, so the projected shadow
-        // matches the merged visual.
+        // ── 1. Mountains ──
+        // P040 — Per-mountain frustum-base disk first, anchoring the
+        // shadow at the mountain xy so projected high-layer blobs
+        // (loop below) form a continuous teardrop instead of leaving
+        // scattered specks past the merged blob's reach. baseL is
+        // passed to tracePolygon as the caster layer so per-vertex
+        // projection handles the warp tilt.
         const minRampL = Math.min(fromLayer, toLayer);
+        for (const f of track.getTerrainFeatures()) {
+            if (f.kind !== 'mountain') continue;
+            const peakL = Math.max(f.baseLayer, f.peakLayer);
+            const baseL = Math.min(f.baseLayer, f.peakLayer);
+            if (peakL <= minRampL) continue;
+            const featureSpan = peakL - baseL;
+            if (featureSpan <= 0) continue;
+            const worstHeight = (peakL - minRampL) * HEIGHT_PER_LAYER;
+            const padX = f.baseRadius + Math.abs(lightDirX) * worstHeight;
+            const padY = f.baseRadius + Math.abs(lightDirY) * worstHeight;
+            if (f.x + padX < warpMinX || f.x - padX > warpMaxX) continue;
+            if (f.y + padY < warpMinY || f.y - padY > warpMaxY) continue;
+            const t_center = tFor(f.x, f.y);
+            const L_recv_center = recvLayer(t_center);
+            const tCut = Math.max(0, Math.min(1, (L_recv_center - baseL) / featureSpan));
+            const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
+            if (cutRadius > 0) {
+                if (tracePolygon(
+                    ctx,
+                    (i) => {
+                        const theta = (i / ELLIPSE_SAMPLES) * Math.PI * 2;
+                        return [f.x + cutRadius * Math.cos(theta), f.y + cutRadius * Math.sin(theta) * 0.7];
+                    },
+                    ELLIPSE_SAMPLES,
+                    baseL,
+                )) added = true;
+            }
+        }
+        // P039 — Project each metaball blob whose layer > the ramp's
+        // LOW end through `tracePolygon`. Per-vertex projection inside
+        // tracePolygon does the sheer-onto-tilted-warp math.
         for (const [blobLayer, blobs] of track.getAllMountainBlobs()) {
             if (blobLayer <= minRampL) continue;
             for (const blob of blobs) {
