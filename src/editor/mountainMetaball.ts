@@ -30,7 +30,14 @@ export interface MountainBlob {
     strokeCss: string;
 }
 
-const CELL_SIZE = 12;
+// P046 — Halved from 12 to 6. The contour walker's sliver artifacts
+// come from saddle ambiguities (adjacent cells where the marching-
+// squares topology is undetermined); smaller cells mean smaller and
+// rarer ambiguity zones, and the open-chain implicit canvas auto-
+// close edge spans less world distance. Trade-off is 4× field eval
+// cost per bake (debounced to one bake per terrain edit, so the
+// added few hundred ms is invisible at edit time).
+const CELL_SIZE = 6;
 const ISO_THRESHOLD = 1.0;
 const FIELD_Y_SQUISH = 0.7;
 
