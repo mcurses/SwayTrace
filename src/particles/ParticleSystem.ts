@@ -274,10 +274,15 @@ export class ParticleSystem {
         }
         const smokeMs = performance.now() - tSmoke;
 
-        // Pass 2: Draw spark particles with overlay (existing behavior)
+        // Pass 2: Draw spark particles.
+        // P055 — was 'overlay'; switched to 'source-over' so spark cost
+        // doesn't read+blend the underlying pixels (overlay was making
+        // sparks 2.7× more expensive on the mountain track via the
+        // painted scene complexity beneath). Revert this one line if
+        // the look is too flat.
         const tSpark = performance.now();
         let sparkDrawn = 0;
-        ctx.globalCompositeOperation = 'overlay';
+        ctx.globalCompositeOperation = 'source-over';
         for (const particle of this.particles) {
             if (!particle.active || particle.type !== 'spark') continue;
             if (particle.x < cullMinX || particle.x > cullMaxX
