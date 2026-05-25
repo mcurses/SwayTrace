@@ -1097,9 +1097,10 @@ export class EditorManager {
                     // Selected mountain hover shows the drag affordance;
                     // unselected just shows a pointer. Any mountain in the
                     // selection counts (not just the primary) — dragging
-                    // one moves/scales the whole group.
+                    // one moves/scales the whole group. P038 — alt+drag
+                    // scales (shift was conflicting with multi-select).
                     if (this.selectedTerrainFeatureIds.has(hoveredMtn)) {
-                        cursor = e.shiftKey ? 'ew-resize' : 'move';
+                        cursor = e.altKey ? 'ew-resize' : 'move';
                     } else {
                         cursor = 'pointer';
                     }
@@ -1430,7 +1431,10 @@ export class EditorManager {
         if (this.selectedTerrainFeatureId && this.mountainDragAnchor) {
             const anchor = this.mountainDragAnchor;
             const features = this.editorState.terrainFeatures;
-            if (this.modifierKeys.shift) {
+            // P038 — alt+drag scales (was shift+drag, which doubled with
+            // the shift+click multi-select toggle in handleSelectToolDown
+            // and caused phantom selection changes during resize).
+            if (this.modifierKeys.alt) {
                 // Scale: clamp anchor to a sane minimum so it stays findable.
                 const r = Math.max(20, Math.hypot(worldX - anchor.originX, worldY - anchor.originY));
                 const ratio = r / Math.max(1, anchor.originRadius);
