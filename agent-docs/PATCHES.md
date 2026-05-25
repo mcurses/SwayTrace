@@ -49,4 +49,5 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P047 | revert P046 — CELL_SIZE 6 made track-load take 20s (bake runs on load not just on edit) and the sliver reduction was negligible | Done | 140a008 |
 | P048 | metaball diagnostic — emit per-bake stats (per-layer grid, segments, closed/open polygon counts, boundary-segment count, max auto-close len, elapsed ms) to live-debug log; no behavior change | Done | 4d4f002 |
 | P049 | replace hand-rolled marching squares with d3-contour for metaball mountains — d3-contour's asymptotic-decider always emits closed GeoJSON polygons, eliminating the open-chain slivers (P048 showed 58% open chains, max auto-close 12k world units) | Done | 695fe94 |
-| P050 | drop dead paper.js dependency — `paper` + `@types/paper` were in `dependencies` but never imported anywhere in `src/` | WIP | — |
+| P050 | drop dead paper.js dependency — `paper` + `@types/paper` were in `dependencies` but never imported anywhere in `src/` | Done | eb3bf8b |
+| P051 | consolidate `pointInPolygon` + `pointToSegmentDistance` into `GeometryUtils` — drop duplicates in `Track.ts`, `LayerTransitionController.ts`, `CheckpointGenerator.ts` | Done | 55088b6 |
