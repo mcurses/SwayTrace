@@ -228,7 +228,13 @@ export class ParticleSystem {
         }
     }
 
-    draw(ctx: CanvasRenderingContext2D, viewRect?: ViewRect): void {
+    /**
+     * P053 — returns timing + drawn counts for the smoke + spark passes
+     * so WorldRenderer can emit them via live-debug. Cost when the
+     * caller doesn't read the return is just a few extra adds + 2
+     * `performance.now()` reads per pass.
+     */
+    draw(ctx: CanvasRenderingContext2D, viewRect?: ViewRect): { smokeMs: number; smokeDrawn: number; sparkMs: number; sparkDrawn: number; total: number } {
         ctx.save();
 
         // E18.4 perf — viewport cull. Smoke particles allocate a fresh
@@ -242,6 +248,8 @@ export class ParticleSystem {
         const cullMaxY = viewRect ? viewRect.y + viewRect.h + cullMargin : Infinity;
 
         // Pass 1: Draw smoke particles with source-over
+        const tSmoke = performance.now();
+        let smokeDrawn = 0;
         ctx.globalCompositeOperation = 'source-over';
         for (const particle of this.particles) {
             if (!particle.active || particle.type !== 'smoke') continue;
@@ -262,9 +270,13 @@ export class ParticleSystem {
 
             // Draw smoke as elliptical radial gradient
             this.drawSmokeParticle(ctx, particle, alpha);
+            smokeDrawn++;
         }
+        const smokeMs = performance.now() - tSmoke;
 
         // Pass 2: Draw spark particles with overlay (existing behavior)
+        const tSpark = performance.now();
+        let sparkDrawn = 0;
         ctx.globalCompositeOperation = 'overlay';
         for (const particle of this.particles) {
             if (!particle.active || particle.type !== 'spark') continue;
@@ -291,9 +303,12 @@ export class ParticleSystem {
             // Draw as small quad
             const halfSize = particle.size / 2;
             ctx.fillRect(particle.x - halfSize, particle.y - halfSize, particle.size, particle.size);
+            sparkDrawn++;
         }
+        const sparkMs = performance.now() - tSpark;
 
         ctx.restore(); // Restore composite operation
+        return { smokeMs, smokeDrawn, sparkMs, sparkDrawn, total: smokeMs + sparkMs };
     }
 
     // Pre-baked unit-alpha smoke sprite cache, keyed by quantized

@@ -162,6 +162,24 @@ export class WorldRenderer {
         shadowMs: 0, shadowCount: 0, shadowVerts: 0, shadowCulled: 0,
     };
     private lastFrameMtnPerLayer: Array<{ L: number; n: number; verts: number; cull: number; ms: number }> = [];
+    // P053 — per-frame composite phase accumulator. Breaks the existing
+    // `composite` perfFrame number into per-layer phase totals so we can
+    // see WHERE the per-frame composite spike lives (P052 showed mountains
+    // are only ~2-3ms of a 17-19ms composite spike — the other ~14ms is
+    // unaccounted-for). All fields reset at the top of compositeTrack;
+    // emitted at 250ms alongside `mountainPerf`.
+    private frameCompStats = {
+        surfaceMs: 0,        // ctx.drawImage(layer canvas) total
+        rampSurfaceMs: 0,    // drawRampSurfaces total
+        rampShadowMs: 0,     // drawShadowsForRamps total
+        recvShadowMs: 0,     // drawShadowsForReceiver total (whole, not just the mountain sub-slice)
+        trailMs: 0,          // per-layer trails.drawTo total
+        layerIters: 0,       // # layers iterated (for sanity)
+        recvLayers: 0,       // # receiver layers where shadow pass ran
+    };
+    private lastFrameCompPerLayer: Array<{ L: number; sfc: number; rmp: number; rmpSh: number; sh: number; trl: number }> = [];
+    // P053 — particle pass breakdown (smoke + spark, set by ParticleSystem.draw).
+    private lastParticleStats: { smokeMs: number; smokeDrawn: number; sparkMs: number; sparkDrawn: number; total: number } | null = null;
     private miniMap: MiniMap;
     private ui: WorldRendererDeps['ui'];
     private canvasSizeRef: Dimensions;
@@ -1317,6 +1335,15 @@ export class WorldRenderer {
             this.frameMtnStats.shadowVerts = 0;
             this.frameMtnStats.shadowCulled = 0;
             this.lastFrameMtnPerLayer.length = 0;
+            // P053 — composite phase accumulator.
+            this.frameCompStats.surfaceMs = 0;
+            this.frameCompStats.rampSurfaceMs = 0;
+            this.frameCompStats.rampShadowMs = 0;
+            this.frameCompStats.recvShadowMs = 0;
+            this.frameCompStats.trailMs = 0;
+            this.frameCompStats.layerIters = 0;
+            this.frameCompStats.recvLayers = 0;
+            this.lastFrameCompPerLayer.length = 0;
         }
         const snapshotLayers: Array<{ L: number; alpha: number; target: number; d: number; bridgeOver: boolean }> = [];
         // P033 — EMA blend factor: k = 1 - exp(-dt / τ). Same per frame
@@ -1415,7 +1442,17 @@ export class WorldRenderer {
                 Math.floor(canvasCenterY - pivotY * k),
             );
             ctx.globalAlpha = alpha;
+            // P053 — phase timers. Each `if (debugOn) tX = performance.now()`
+            // pattern only fires under debug=1; production keeps a single
+            // boolean check per phase.
+            let sfcMs = 0, rmpMs = 0, rmpShMs = 0, shMs = 0, trlMs = 0;
+            let tSurface = 0;
+            if (debugOn) tSurface = performance.now();
             if (surface) ctx.drawImage(surface, 0, 0);
+            if (debugOn) {
+                sfcMs = performance.now() - tSurface;
+                this.frameCompStats.surfaceMs += sfcMs;
+            }
 
             // E18.4 — tilted ramp surface. Ramps span from a lower
             // layer to a higher one; per-layer canvases have the ramp
@@ -1429,20 +1466,32 @@ export class WorldRenderer {
             // layer's road because that layer was painted earlier at
             // the same low factor we use here.
             if (layerTransitions) {
+                let tRmp = 0;
+                if (debugOn) tRmp = performance.now();
                 this.drawRampSurfaces(
                     ctx, L, factorForLayer, worldScale,
                     canvasCenterX, canvasCenterY, pivotX, pivotY,
                     alpha, layerTransitions,
                 );
+                if (debugOn) {
+                    rmpMs = performance.now() - tRmp;
+                    this.frameCompStats.rampSurfaceMs += rmpMs;
+                }
                 // E18.5 — shadow casters projected onto the tilted ramp
                 // surface, strip-subdivided so each receiver layer slice
                 // gets its own (cast - receiver) offset + parallax factor.
                 if (light) {
+                    let tRmpSh = 0;
+                    if (debugOn) tRmpSh = performance.now();
                     this.drawShadowsForRamps(
                         ctx, L, factorForLayer, worldScale,
                         canvasCenterX, canvasCenterY, pivotX, pivotY,
                         alpha, layerTransitions, track, light, players,
                     );
+                    if (debugOn) {
+                        rmpShMs = performance.now() - tRmpSh;
+                        this.frameCompStats.rampShadowMs += rmpShMs;
+                    }
                 }
             }
 
@@ -1464,10 +1513,17 @@ export class WorldRenderer {
             // shadows are clipped to the road surface (not landing on
             // empty bg space).
             if (surface && light && roadLayerSet.has(L)) {
+                let tSh = 0;
+                if (debugOn) tSh = performance.now();
                 this.drawShadowsForReceiver(
                     ctx, L, k, canvasCenterX, canvasCenterY, pivotX, pivotY,
                     alpha, surface, track, light, players,
                 );
+                if (debugOn) {
+                    shMs = performance.now() - tSh;
+                    this.frameCompStats.recvShadowMs += shMs;
+                    this.frameCompStats.recvLayers++;
+                }
             }
             // P037 — paint metaball blobs whose layer matches L. Each
             // blob is a closed polygon (marching-squares contour of the
@@ -1531,6 +1587,8 @@ export class WorldRenderer {
             // only layers each allocate ~280 MB of empty trail tiles.
             const trails = this.trailsForLayerOrNull(L);
             if (trails) {
+                let tTrl = 0;
+                if (debugOn) tTrl = performance.now();
                 // drawTo's viewX/viewY are world coords — compute the
                 // visible rect in WORLD units for this layer's factor.
                 // (At factor=1: matches the legacy -cam.position.* values.)
@@ -1543,8 +1601,23 @@ export class WorldRenderer {
                     halfW * 2,
                     halfH * 2,
                 );
+                if (debugOn) {
+                    trlMs = performance.now() - tTrl;
+                    this.frameCompStats.trailMs += trlMs;
+                }
             }
             ctx.restore();
+            if (debugOn) {
+                this.frameCompStats.layerIters++;
+                this.lastFrameCompPerLayer.push({
+                    L,
+                    sfc: +sfcMs.toFixed(2),
+                    rmp: +rmpMs.toFixed(2),
+                    rmpSh: +rmpShMs.toFixed(2),
+                    sh: +shMs.toFixed(2),
+                    trl: +trlMs.toFixed(2),
+                });
+            }
         }
         ctx.globalAlpha = 1.0;
 
@@ -1600,6 +1673,31 @@ export class WorldRenderer {
                     shadowCulled: this.frameMtnStats.shadowCulled,
                 },
                 perLayer: this.lastFrameMtnPerLayer,
+            });
+            // P053 — composite phase breakdown + particle pass breakdown.
+            // `frame.surfaceMs` = total ctx.drawImage(layer canvas) cost
+            // across all layer iterations; rampSurfaceMs / rampShadowMs /
+            // recvShadowMs / trailMs follow the same pattern. Compare
+            // their sum against the existing perfFrame.composite to see
+            // what's unaccounted-for. `mountainFill` and `mountainShadow`
+            // are duplicated here from `mountainPerf` so a single line
+            // gives the full picture.
+            liveDebug.emit({
+                t: tNow,
+                kind: 'compositeBreakdown',
+                frame: {
+                    surfaceMs: +this.frameCompStats.surfaceMs.toFixed(2),
+                    rampSurfaceMs: +this.frameCompStats.rampSurfaceMs.toFixed(2),
+                    rampShadowMs: +this.frameCompStats.rampShadowMs.toFixed(2),
+                    recvShadowMs: +this.frameCompStats.recvShadowMs.toFixed(2),
+                    trailMs: +this.frameCompStats.trailMs.toFixed(2),
+                    mountainFillMs: +this.frameMtnStats.fillMs.toFixed(2),
+                    mountainShadowMs: +this.frameMtnStats.shadowMs.toFixed(2),
+                    layerIters: this.frameCompStats.layerIters,
+                    recvLayers: this.frameCompStats.recvLayers,
+                },
+                perLayer: this.lastFrameCompPerLayer,
+                particles: this.lastParticleStats,
             });
         }
     }
@@ -1767,6 +1865,7 @@ export class WorldRenderer {
         }
 
         // Skip particles in fast mode
+        const particleDebugOn = liveDebug.enabled();
         if (this.performanceMode === 'normal' && this.particleSystem) {
             // Pass the world-space view rect so off-screen particles
             // skip their per-particle radial-gradient allocation. The
@@ -1775,12 +1874,23 @@ export class WorldRenderer {
             // viewRect — keep these aligned or the cull boundaries
             // disagree and particles pop in/out of existence while
             // still on screen).
-            this.particleSystem.draw(ctx, {
+            const pStats = this.particleSystem.draw(ctx, {
                 x: -this.camera.position.x,
                 y: -this.camera.position.y,
                 w: this.canvasSizeRef.width / worldScale,
                 h: this.canvasSizeRef.height / worldScale,
             });
+            if (particleDebugOn) {
+                this.lastParticleStats = {
+                    smokeMs: +pStats.smokeMs.toFixed(2),
+                    smokeDrawn: pStats.smokeDrawn,
+                    sparkMs: +pStats.sparkMs.toFixed(2),
+                    sparkDrawn: pStats.sparkDrawn,
+                    total: +pStats.total.toFixed(2),
+                };
+            }
+        } else if (particleDebugOn) {
+            this.lastParticleStats = null;
         }
         const tDecorParticlesEnd = mark();
 
