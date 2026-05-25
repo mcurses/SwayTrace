@@ -27,9 +27,23 @@ export interface MountainBlob {
     layer: number;
     /** Closed ring of [x, y] world coords. First and last point are NOT duplicated. */
     polygon: number[][];
+    /**
+     * P054 — axis-aligned bbox in world coords [minX, minY, maxX, maxY].
+     * Precomputed at bake so the per-frame fill + shadow viewport-cull
+     * checks don't iterate the polygon. Required so callers don't have
+     * to null-check.
+     */
+    aabb: [number, number, number, number];
     dominantFeatureId: string;
     fillCss: string;
     strokeCss: string;
+    /**
+     * P054 — Path2D cache, lazily populated by the renderer on first
+     * fill (kept here so it lives + dies with the blob). DOM type but
+     * never constructed in this pure module; render layer fills it in.
+     * Cleared implicitly when computeMountainBlobs returns a fresh blob.
+     */
+    path?: Path2D;
 }
 
 // P047 — Reverted to 12 (was 6 in P046). P046's halving made track
@@ -243,15 +257,25 @@ function marchAndStitch(
     }
 
     // Pick the dominant source at each polygon's centroid for color.
+    // Also compute the AABB in the same pass so we don't iterate the
+    // polygon a second time (some polygons run 5000+ verts).
     const blobs: MountainBlob[] = [];
     for (const poly of polygons) {
         let cx = 0, cy = 0;
-        for (const p of poly) { cx += p[0]; cy += p[1]; }
+        let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
+        for (const p of poly) {
+            cx += p[0]; cy += p[1];
+            if (p[0] < bMinX) bMinX = p[0];
+            if (p[0] > bMaxX) bMaxX = p[0];
+            if (p[1] < bMinY) bMinY = p[1];
+            if (p[1] > bMaxY) bMaxY = p[1];
+        }
         cx /= poly.length; cy /= poly.length;
         const dom = dominantSource(cx, cy, sources);
         blobs.push({
             layer,
             polygon: poly,
+            aabb: [bMinX, bMinY, bMaxX, bMaxY],
             dominantFeatureId: dom.featureId,
             fillCss: dom.fillCss,
             strokeCss: dom.strokeCss,

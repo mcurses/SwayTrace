@@ -13,6 +13,7 @@ import { DecorationRenderer } from "./DecorationRenderer";
 import { DeepBackgroundConfig, DeepBackgroundRenderer } from "./DeepBackgroundRenderer";
 import { liveDebug } from "../debug/LiveDebugStream";
 import { LayerTransitionController } from "../race/LayerTransitionController";
+import type { MountainBlob } from "../editor/mountainMetaball";
 
 // Render remote trails slightly behind the interpolated car position so we never draw future stamps.
 const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
@@ -180,6 +181,24 @@ export class WorldRenderer {
     private lastFrameCompPerLayer: Array<{ L: number; sfc: number; rmp: number; rmpSh: number; sh: number; trl: number }> = [];
     // P053 — particle pass breakdown (smoke + spark, set by ParticleSystem.draw).
     private lastParticleStats: { smokeMs: number; smokeDrawn: number; sparkMs: number; sparkDrawn: number; total: number } | null = null;
+
+    /**
+     * P054 — Lazy Path2D cache per blob. Built on first use, stored on
+     * the blob itself so it lives + dies with the bake. Both fill +
+     * shadow paths share the cache: whichever one fires first builds
+     * it. Track.setTerrainFeatures emits fresh blob objects → fresh
+     * `path` (undefined), so no manual invalidation needed.
+     */
+    private getOrBuildBlobPath(blob: MountainBlob): Path2D {
+        if (blob.path) return blob.path;
+        const path = new Path2D();
+        const poly = blob.polygon;
+        path.moveTo(poly[0][0], poly[0][1]);
+        for (let i = 1; i < poly.length; i++) path.lineTo(poly[i][0], poly[i][1]);
+        path.closePath();
+        blob.path = path;
+        return path;
+    }
     private miniMap: MiniMap;
     private ui: WorldRendererDeps['ui'];
     private canvasSizeRef: Dimensions;
@@ -520,9 +539,10 @@ export class WorldRenderer {
         // P039 — Mountains cast shadows from the merged metaball blob
         // polygons (P037), not per-ring ellipses. For each blob whose
         // layer > L, project its polygon by light_dir × h ×
-        // HEIGHT_PER_LAYER and add to the polygons path. Where two
-        // mountains visually merge into one blob, their shadow merges
-        // too. Per-blob AABB cull computed inline.
+        // HEIGHT_PER_LAYER and add to the polygons path.
+        // P054 — AABB cull uses cached blob.aabb shifted by (offX,offY);
+        // path append uses cached blob.path via DOMMatrix translate so
+        // we never iterate the polygon's vertices per frame again.
         const mShDbg = liveDebug.enabled();
         const mShT0 = mShDbg ? performance.now() : 0;
         let mShN = 0, mShV = 0, mShC = 0;
@@ -532,24 +552,16 @@ export class WorldRenderer {
             const offX = sx * h * HEIGHT_PER_LAYER;
             const offY = sy * h * HEIGHT_PER_LAYER;
             for (const blob of blobs) {
-                const poly = blob.polygon;
-                if (poly.length < 3) continue;
-                let rMinX = Infinity, rMinY = Infinity, rMaxX = -Infinity, rMaxY = -Infinity;
-                for (let j = 0; j < poly.length; j++) {
-                    const x = poly[j][0] + offX;
-                    const y = poly[j][1] + offY;
-                    if (x < rMinX) rMinX = x; if (x > rMaxX) rMaxX = x;
-                    if (y < rMinY) rMinY = y; if (y > rMaxY) rMaxY = y;
-                }
+                if (blob.polygon.length < 3) continue;
+                const a = blob.aabb;
+                const rMinX = a[0] + offX, rMaxX = a[2] + offX;
+                const rMinY = a[1] + offY, rMaxY = a[3] + offY;
                 if (rMaxX < viewMinX || rMinX > viewMaxX) { mShC++; continue; }
                 if (rMaxY < viewMinY || rMinY > viewMaxY) { mShC++; continue; }
-                polygonsPath.moveTo(poly[0][0] + offX, poly[0][1] + offY);
-                for (let j = 1; j < poly.length; j++) {
-                    polygonsPath.lineTo(poly[j][0] + offX, poly[j][1] + offY);
-                }
-                polygonsPath.closePath();
+                const path = this.getOrBuildBlobPath(blob);
+                polygonsPath.addPath(path, new DOMMatrix([1, 0, 0, 1, offX, offY]));
                 staticAdded = true;
-                mShN++; mShV += poly.length;
+                mShN++; mShV += blob.polygon.length;
             }
         }
         if (mShDbg) {
@@ -1103,29 +1115,24 @@ export class WorldRenderer {
         }
         // P039 — Project each metaball blob whose layer > the ramp's
         // LOW end through `tracePolygon`. Per-vertex projection inside
-        // tracePolygon does the sheer-onto-tilted-warp math.
+        // tracePolygon does the sheer-onto-tilted-warp math (not affine,
+        // so we can't reuse the cached blob.path via DOMMatrix here —
+        // unlike the receiver shadow path). But we CAN skip the per-
+        // frame AABB recompute by using cached blob.aabb (P054).
         const mRampDbg = liveDebug.enabled();
         const mRampT0 = mRampDbg ? performance.now() : 0;
         let mRampN = 0, mRampV = 0, mRampC = 0;
         for (const [blobLayer, blobs] of track.getAllMountainBlobs()) {
             if (blobLayer <= minRampL) continue;
+            const worstH = (blobLayer - minRampL) * HEIGHT_PER_LAYER;
+            const padX = Math.abs(lightDirX) * worstH;
+            const padY = Math.abs(lightDirY) * worstH;
             for (const blob of blobs) {
                 const poly = blob.polygon;
                 if (poly.length < 3) continue;
-                // Per-blob AABB cull vs the warp's world bbox, padded
-                // by worst-case shadow length at this blob's layer.
-                let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
-                for (let i = 0; i < poly.length; i++) {
-                    if (poly[i][0] < bMinX) bMinX = poly[i][0];
-                    if (poly[i][0] > bMaxX) bMaxX = poly[i][0];
-                    if (poly[i][1] < bMinY) bMinY = poly[i][1];
-                    if (poly[i][1] > bMaxY) bMaxY = poly[i][1];
-                }
-                const worstH = (blobLayer - minRampL) * HEIGHT_PER_LAYER;
-                const padX = Math.abs(lightDirX) * worstH;
-                const padY = Math.abs(lightDirY) * worstH;
-                if (bMaxX + padX < warpMinX || bMinX - padX > warpMaxX) { mRampC++; continue; }
-                if (bMaxY + padY < warpMinY || bMinY - padY > warpMaxY) { mRampC++; continue; }
+                const a = blob.aabb;
+                if (a[2] + padX < warpMinX || a[0] - padX > warpMaxX) { mRampC++; continue; }
+                if (a[3] + padY < warpMinY || a[1] - padY > warpMaxY) { mRampC++; continue; }
                 if (tracePolygon(
                     ctx,
                     (i) => [poly[i][0], poly[i][1]],
@@ -1532,39 +1539,34 @@ export class WorldRenderer {
             // the original ellipse. Baked once per terrain change in
             // Track.setTerrainFeatures, not per frame.
             const blobs = track.getMountainBlobsForLayer(L);
-            // P052 — diagnostic-only AABB-vs-viewport count. The fill
-            // loop itself is unchanged; we count how many blobs WOULD
-            // be culled if we added a viewport cull here, so we can
-            // size that opportunity from the log.
+            // P054 — viewport cull via cached blob.aabb + cached Path2D.
+            // P052 told us 71% of blobs the fill loop touched were off-
+            // screen; now we actually skip them. fillCullable was the
+            // hypothetical-savings count; now it's the realised-cull
+            // count, kept under the same name for log continuity.
             const mFillT0 = debugOn ? performance.now() : 0;
             let mFillCount = 0, mFillVerts = 0, mFillCull = 0;
-            const lvHalfW = debugOn ? this.canvasSizeRef.width / (2 * k) : 0;
-            const lvHalfH = debugOn ? this.canvasSizeRef.height / (2 * k) : 0;
+            const lvHalfW = this.canvasSizeRef.width / (2 * k);
+            const lvHalfH = this.canvasSizeRef.height / (2 * k);
             const lvMinX = pivotX - lvHalfW, lvMaxX = pivotX + lvHalfW;
             const lvMinY = pivotY - lvHalfH, lvMaxY = pivotY + lvHalfH;
             for (const blob of blobs) {
-                const poly = blob.polygon;
-                if (poly.length < 3) continue;
-                if (debugOn) {
-                    let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
-                    for (let i = 0; i < poly.length; i++) {
-                        const x = poly[i][0], y = poly[i][1];
-                        if (x < bMinX) bMinX = x; if (x > bMaxX) bMaxX = x;
-                        if (y < bMinY) bMinY = y; if (y > bMaxY) bMaxY = y;
-                    }
-                    if (bMaxX < lvMinX || bMinX > lvMaxX || bMaxY < lvMinY || bMinY > lvMaxY) mFillCull++;
-                    mFillCount++;
-                    mFillVerts += poly.length;
+                const a = blob.aabb;
+                if (a[2] < lvMinX || a[0] > lvMaxX || a[3] < lvMinY || a[1] > lvMaxY) {
+                    if (debugOn) mFillCull++;
+                    continue;
                 }
-                ctx.beginPath();
-                ctx.moveTo(poly[0][0], poly[0][1]);
-                for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
-                ctx.closePath();
+                if (blob.polygon.length < 3) continue;
+                const path = this.getOrBuildBlobPath(blob);
                 ctx.fillStyle = blob.fillCss;
-                ctx.fill();
+                ctx.fill(path);
                 ctx.lineWidth = 4;
                 ctx.strokeStyle = blob.strokeCss;
-                ctx.stroke();
+                ctx.stroke(path);
+                if (debugOn) {
+                    mFillCount++;
+                    mFillVerts += blob.polygon.length;
+                }
             }
             if (debugOn) {
                 const ms = performance.now() - mFillT0;
