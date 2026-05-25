@@ -38,3 +38,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P036 | mountain color picker: swap Mantine ColorInput for @uiw/react-color-sketch (react-color SketchPicker look) in a popover behind a swatch | Done | f86dbf0 |
 | P037 | metaball mountains: per-layer compiled blobs via marching squares (visual swap; shadows still cast ellipses, follow-up patch) | Done | 5f73a86 |
 | P038 | mountain resize: alt+drag instead of shift+drag (shift now ONLY toggles multi-select; no more doubled gesture) | Done | 9ff59f9 |
+| P039 | mountain shadows now cast from P037 metaball blob polygons (flat + ramp shadow paths) — shadow matches the merged visual silhouette | WIP | — |

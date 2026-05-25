@@ -13,7 +13,6 @@ import { DecorationRenderer } from "./DecorationRenderer";
 import { DeepBackgroundConfig, DeepBackgroundRenderer } from "./DeepBackgroundRenderer";
 import { liveDebug } from "../debug/LiveDebugStream";
 import { LayerTransitionController } from "../race/LayerTransitionController";
-import { expandMountainRings } from "../editor/mountainTerrain";
 
 // Render remote trails slightly behind the interpolated car position so we never draw future stamps.
 const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
@@ -456,38 +455,42 @@ export class WorldRenderer {
         let staticAdded = false;
         let added = false;
 
-        // Mountains: frustum base + above-receiver rings → ellipses.
-        // Per-mountain bbox cull: pad by f.baseRadius + maxHeight ×
-        // |lightDir|, which bounds the projected silhouette extent
-        // from the cone's frustum + the tallest ring's projection.
-        for (const f of track.getTerrainFeatures()) {
-            if (f.kind !== 'mountain') continue;
-            const peakL = Math.max(f.baseLayer, f.peakLayer);
-            const baseL = Math.min(f.baseLayer, f.peakLayer);
-            if (peakL <= L) continue;
-            const featureSpan = peakL - baseL;
-            if (featureSpan <= 0) continue;
-            const maxHeight = peakL - L;
-            const padX = f.baseRadius + Math.abs(sx) * maxHeight * HEIGHT_PER_LAYER;
-            const padY = f.baseRadius + Math.abs(sy) * maxHeight * HEIGHT_PER_LAYER;
-            if (f.x + padX < viewMinX || f.x - padX > viewMaxX) continue;
-            if (f.y + padY < viewMinY || f.y - padY > viewMaxY) continue;
-
-            const tCut = Math.max(0, Math.min(1, (L - baseL) / featureSpan));
-            const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
-            if (cutRadius > 0) {
-                ellipsesPath.moveTo(f.x + cutRadius, f.y);
-                ellipsesPath.ellipse(f.x, f.y, cutRadius, cutRadius * 0.7, 0, 0, Math.PI * 2);
-                staticAdded = true;
-            }
-            const rings = expandMountainRings(f);
-            for (const r of rings) {
-                const h = r.layer - L;
-                if (h <= 0) continue;
-                const cx = r.x + sx * h * HEIGHT_PER_LAYER;
-                const cy = r.y + sy * h * HEIGHT_PER_LAYER;
-                ellipsesPath.moveTo(cx + r.radius, cy);
-                ellipsesPath.ellipse(cx, cy, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
+        // P039 — Mountains cast shadows from the merged metaball blob
+        // polygons (P037), not the original per-ring ellipses. For each
+        // blob whose layer > L, project its polygon by light_dir × h ×
+        // HEIGHT_PER_LAYER and add to the polygons path. Where two
+        // mountains visually merge into one blob, their shadow merges
+        // too — no more "two separate shadows under one blob".
+        //
+        // The previous code added a "frustum base" cutRadius ellipse at
+        // each mountain's xy. That's no longer needed: the blob at the
+        // lowest above-receiver layer is already centred at the
+        // mountain's xy (h=1 projection ≈ overlaps the source) so the
+        // shadow remains anchored under the mountain naturally.
+        //
+        // Per-blob AABB cull computed inline (same pattern as bridges).
+        for (const [blobLayer, blobs] of track.getAllMountainBlobs()) {
+            if (blobLayer <= L) continue;
+            const h = blobLayer - L;
+            const offX = sx * h * HEIGHT_PER_LAYER;
+            const offY = sy * h * HEIGHT_PER_LAYER;
+            for (const blob of blobs) {
+                const poly = blob.polygon;
+                if (poly.length < 3) continue;
+                let rMinX = Infinity, rMinY = Infinity, rMaxX = -Infinity, rMaxY = -Infinity;
+                for (let j = 0; j < poly.length; j++) {
+                    const x = poly[j][0] + offX;
+                    const y = poly[j][1] + offY;
+                    if (x < rMinX) rMinX = x; if (x > rMaxX) rMaxX = x;
+                    if (y < rMinY) rMinY = y; if (y > rMaxY) rMaxY = y;
+                }
+                if (rMaxX < viewMinX || rMinX > viewMaxX) continue;
+                if (rMaxY < viewMinY || rMinY > viewMaxY) continue;
+                polygonsPath.moveTo(poly[0][0] + offX, poly[0][1] + offY);
+                for (let j = 1; j < poly.length; j++) {
+                    polygonsPath.lineTo(poly[j][0] + offX, poly[j][1] + offY);
+                }
+                polygonsPath.closePath();
                 staticAdded = true;
             }
         }
@@ -998,60 +1001,40 @@ export class WorldRenderer {
         ctx.beginPath();
         let added = false;
 
-        // ── 1. Mountains ──
-        for (const f of track.getTerrainFeatures()) {
-            if (f.kind !== 'mountain') continue;
-            const peakL = Math.max(f.baseLayer, f.peakLayer);
-            const baseL = Math.min(f.baseLayer, f.peakLayer);
-            // Skip mountains whose peak sits below the entire ramp range.
-            if (peakL <= Math.min(fromLayer, toLayer)) continue;
-            // Per-mountain AABB cull: take the cast height at the
-            // ramp's minimum receiver layer (= longest possible shadow)
-            // plus baseRadius slack. If the mountain's worst-case
-            // shadow can't reach the warp's world bbox, skip it.
-            const worstHeight = (peakL - Math.min(fromLayer, toLayer)) * HEIGHT_PER_LAYER;
-            const padX = f.baseRadius + Math.abs(lightDirX) * worstHeight;
-            const padY = f.baseRadius + Math.abs(lightDirY) * worstHeight;
-            if (f.x + padX < warpMinX || f.x - padX > warpMaxX) continue;
-            if (f.y + padY < warpMinY || f.y - padY > warpMaxY) continue;
-            const featureSpan = peakL - baseL;
-            if (featureSpan <= 0) continue;
-
-            // Frustum-base disk. The cut radius depends on receiver
-            // layer, which varies across the warp — use the receiver at
-            // the mountain centre as a representative value (the disk
-            // is anchored at the centre, so this is the right reference
-            // height for the conic-section reading).
-            const t_center = tFor(f.x, f.y);
-            const L_recv_center = recvLayer(t_center);
-            const tCut = Math.max(0, Math.min(1, (L_recv_center - baseL) / featureSpan));
-            const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
-            if (cutRadius > 0) {
+        // ── 1. Mountains (P039) ──
+        // Project each metaball blob whose layer > the ramp's LOW end
+        // through `tracePolygon`. Per-vertex projection inside
+        // tracePolygon does the sheer-onto-tilted-warp math; we just
+        // hand it the blob's polygon vertices and the blob's layer.
+        // Replaces the legacy frustum-base disk + per-ring ellipse
+        // sampling — blobs already include the merged silhouette at
+        // every layer the mountain touches, so the projected shadow
+        // matches the merged visual.
+        const minRampL = Math.min(fromLayer, toLayer);
+        for (const [blobLayer, blobs] of track.getAllMountainBlobs()) {
+            if (blobLayer <= minRampL) continue;
+            for (const blob of blobs) {
+                const poly = blob.polygon;
+                if (poly.length < 3) continue;
+                // Per-blob AABB cull vs the warp's world bbox, padded
+                // by worst-case shadow length at this blob's layer.
+                let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
+                for (let i = 0; i < poly.length; i++) {
+                    if (poly[i][0] < bMinX) bMinX = poly[i][0];
+                    if (poly[i][0] > bMaxX) bMaxX = poly[i][0];
+                    if (poly[i][1] < bMinY) bMinY = poly[i][1];
+                    if (poly[i][1] > bMaxY) bMaxY = poly[i][1];
+                }
+                const worstH = (blobLayer - minRampL) * HEIGHT_PER_LAYER;
+                const padX = Math.abs(lightDirX) * worstH;
+                const padY = Math.abs(lightDirY) * worstH;
+                if (bMaxX + padX < warpMinX || bMinX - padX > warpMaxX) continue;
+                if (bMaxY + padY < warpMinY || bMinY - padY > warpMaxY) continue;
                 if (tracePolygon(
                     ctx,
-                    (i) => {
-                        const theta = (i / ELLIPSE_SAMPLES) * Math.PI * 2;
-                        return [f.x + cutRadius * Math.cos(theta), f.y + cutRadius * Math.sin(theta) * 0.7];
-                    },
-                    ELLIPSE_SAMPLES,
-                    baseL,
-                )) added = true;
-            }
-
-            // Above-receiver rings. Each ring is an ellipse caster at
-            // its own layer; sample the ellipse boundary and let
-            // tracePolygon apply the per-vertex offset.
-            const rings = expandMountainRings(f);
-            for (const r of rings) {
-                if (r.layer <= Math.min(fromLayer, toLayer)) continue;
-                if (tracePolygon(
-                    ctx,
-                    (i) => {
-                        const theta = (i / ELLIPSE_SAMPLES) * Math.PI * 2;
-                        return [r.x + r.radius * Math.cos(theta), r.y + r.radius * Math.sin(theta) * 0.7];
-                    },
-                    ELLIPSE_SAMPLES,
-                    r.layer,
+                    (i) => [poly[i][0], poly[i][1]],
+                    poly.length,
+                    blobLayer,
                 )) added = true;
             }
         }

@@ -577,6 +577,15 @@ class Track {
         return this.mountainBlobsByLayer.get(layer) ?? [];
     }
 
+    /**
+     * P039 — Full per-layer blob map (read-only contract; the renderer
+     * uses this to iterate every above-receiver layer for the shadow
+     * caster pass without having to know the layer range upfront).
+     */
+    public getAllMountainBlobs(): ReadonlyMap<number, MountainBlob[]> {
+        return this.mountainBlobsByLayer;
+    }
+
     /** E19.3 — read-only access for the shadow pass. Each entry's
      *  baseRadius / position drives one shadow ellipse (not one per
      *  ring — that would double-darken on overlap). */
