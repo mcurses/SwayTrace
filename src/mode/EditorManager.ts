@@ -231,6 +231,12 @@ export class EditorManager {
                     this.editorState.updateNode(this.selectedNodeId, { widthScale: clampedValue });
                     this.editorState.markDirty();
                     this.commitHistory('slider-nodeWidth');
+                    // P041 — push the clamped value back so the controlled
+                    // slider's `value` prop reflects the typed/dragged
+                    // value on the next React render. Without this the
+                    // slider snaps back to the previous prop (Inspector
+                    // re-renders at 60Hz from the dayCycle patch tick).
+                    this.editorUI?.setNodeWidthControlValue(clampedValue);
                 }
             },
             onNodeLayerChange: (value) => {
@@ -241,6 +247,8 @@ export class EditorManager {
                     this.editorState.setNodeLayer(this.selectedNodeId, clamped);
                     this.refreshSeamOverrideUI();
                     this.commitHistory('relayer');
+                    // P041 — same controlled-input fix as above.
+                    this.editorUI?.setNodeLayerControlValue(clamped);
                 }
             },
             onSeamLaunchVelocityChange: (value) => {
@@ -268,6 +276,12 @@ export class EditorManager {
             onTrackNameChange: (name) => {
                 if (this.editorState) {
                     this.editorState.setTrackName(name);
+                    // P041 — push back so the controlled TextInput's
+                    // `value` prop reflects the typed (and trimmed)
+                    // name. Inspector re-renders at 60Hz via the
+                    // dayCycle patch; without this the input would
+                    // snap back to the previous trackName each frame.
+                    this.editorUI?.updateValues(this.editorState);
                 }
             },
             onPlay: () => {
