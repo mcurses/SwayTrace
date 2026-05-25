@@ -229,10 +229,16 @@ export class WorldRenderer {
      * P056 — emit the current ring buffer as a single `jitterMark`
      * event. Includes a monotonically increasing markId so multiple
      * taps in the same session are distinguishable.
+     * Logs to console too so the user sees the press registered even
+     * when liveDebug is disabled / the network write is silently
+     * failing.
      */
     private dumpJitterRing(): void {
-        if (this.jitterRing.length === 0) return;
         this.jitterMarkCounter++;
+        const enabled = liveDebug.enabled();
+        // eslint-disable-next-line no-console
+        console.log(`[jitterMark #${this.jitterMarkCounter}] ${this.jitterRing.length} frames captured · liveDebug=${enabled ? 'ON' : 'OFF'}`);
+        if (this.jitterRing.length === 0) return;
         liveDebug.emit({
             t: performance.now(),
             kind: 'jitterMark',
@@ -1390,12 +1396,17 @@ export class WorldRenderer {
         this.lastParallaxFactor.clear();
 
         const debugOn = liveDebug.enabled();
-        const tNow = debugOn ? performance.now() : 0;
+        // P056 — always read performance.now() so the jitter ring (which
+        // runs regardless of debug=1) has real timestamps. Cheap on
+        // modern engines (~50ns); we already pay for it on most frames
+        // anyway.
+        const tNow = performance.now();
         const wantSnapshot = debugOn && (tNow - this.debugLastSnapshotMs) >= 250;
-        // P056 — register the J hotkey lazily on the first debug-on
-        // frame. Doing it here (not in the constructor) means non-debug
-        // sessions never bind a keydown handler at all.
-        if (debugOn && !this.jitterHotkeyRegistered) this.setupJitterHotkey();
+        // P056 — register the J hotkey on the first frame and ALWAYS
+        // populate the ring buffer (regardless of debug=1) so a press
+        // works even if the user accidentally dropped the URL param.
+        // Cost is a few arithmetic ops + an object literal per frame.
+        if (!this.jitterHotkeyRegistered) this.setupJitterHotkey();
         // P056 — jitter ring entry. factorForLayer is in scope as the
         // top-of-method closure; use the player's layer factor since
         // that's the transform the car sits in. subX/subY (fractional
@@ -1403,7 +1414,7 @@ export class WorldRenderer {
         // wobble signal — when these jump non-monotonically frame-to-
         // frame, the world translation steps in integer pixels while
         // the camera moves smoothly → visible snap.
-        if (debugOn) {
+        {
             const dtRender = this.jitterLastRenderT > 0 ? tNow - this.jitterLastRenderT : 0;
             this.jitterLastRenderT = tNow;
             const playerFactor = factorForLayer(localPlayerLayer);
