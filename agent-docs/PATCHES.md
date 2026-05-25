@@ -40,4 +40,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P038 | mountain resize: alt+drag instead of shift+drag (shift now ONLY toggles multi-select; no more doubled gesture) | Done | 9ff59f9 |
 | P039 | mountain shadows now cast from P037 metaball blob polygons (flat + ramp shadow paths) — shadow matches the merged visual silhouette | Done | cd2a866 |
 | P040 | mountain shadow specks: re-add per-mountain frustum-base ellipse (dropped in P039) to anchor the shadow chain and bridge the gap to high-layer projections | Done | 2b2e59e |
-| P041 | editor inputs (trackName, nodeWidth, nodeLayer) snap back: callbacks now push the new value back to the React adapter so 60Hz Inspector re-renders don't overwrite the typed/dragged value | WIP | — |
+| P041 | editor inputs (trackName, nodeWidth, nodeLayer) snap back: callbacks now push the new value back to the React adapter so 60Hz Inspector re-renders don't overwrite the typed/dragged value | Done | f39f574 |
