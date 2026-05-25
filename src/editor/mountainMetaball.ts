@@ -223,32 +223,44 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
         let b = adj.get(s.keyB); if (!b) { b = []; adj.set(s.keyB, b); } b.push(i);
     }
 
-    // Walk closed chains. Each unused segment seeds a new polygon; we
-    // follow keyB to the next segment via the adjacency map until we
-    // loop back to the start key (closed contour) or hit a dead end
-    // (boundary or degenerate; defensive break).
+    // P045 — Bidirectional chain walker. For each unused seed
+    // segment, walk FORWARD (via keyB) collecting points until the
+    // chain either:
+    //   (a) returns to startKey ⇒ closed loop, push as-is, done.
+    //   (b) dead-ends (no unused candidate, or no entry in adj) ⇒
+    //       chain is open in this direction. THEN walk BACKWARD from
+    //       the seed (via keyA) to discover the OTHER half. Combined
+    //       polygon = reverse(backward) ++ [seed.pA] ++ forward.
     //
-    // P044 — reverted P043's "drop open chains" filter: it removed
-    // ~70% of valid mountains because the walker dead-ends partway
-    // through many legitimate contours (suspected: walker only walks
-    // forward from start, missing the other branch of mid-chain
-    // saddle cells). Bidirectional walk would be the proper fix; for
-    // now accept open chains and live with the occasional sliver from
-    // canvas auto-closure (P043's true-center-sample saddle fix
-    // stays — it strictly reduces sliver count).
+    // The seed sits in the middle of an open chain; a forward-only
+    // walk (the pre-P045 code) missed everything on the keyA side,
+    // dropped those segments entirely when subsequent outer
+    // iterations skipped them as "used"... actually they're still
+    // unused, so the next outer iteration would seed them and walk
+    // forward from there too, producing a SECOND polygon that's the
+    // missing half. So forward-only would have produced TWO
+    // disconnected pieces per open chain (one tiny half each), and
+    // both get auto-closed by canvas — explaining the sliver
+    // pattern. Bidirectional walk fuses them into ONE chain whose
+    // two endpoints are the chain's real ends (usually close
+    // together at a saddle ambiguity); the implicit canvas auto-
+    // close edge between them is then short instead of long.
     const used = new Uint8Array(segments.length);
     const polygons: number[][][] = [];
     for (let start = 0; start < segments.length; start++) {
         if (used[start]) continue;
-        const poly: number[][] = [];
+        used[start] = 1;
         const startKey = segments[start].keyA;
+
+        // Forward walk: from seed.pA, step via keyB.
+        const forwardPoints: number[][] = [];
         let nextKey = segments[start].keyB;
         let nextPoint: [number, number] = segments[start].pB;
-        poly.push([segments[start].pA[0], segments[start].pA[1]]);
-        used[start] = 1;
         let safety = segments.length + 4;
-        while (nextKey !== startKey && safety-- > 0) {
-            poly.push([nextPoint[0], nextPoint[1]]);
+        let forwardClosed = false;
+        while (safety-- > 0) {
+            if (nextKey === startKey) { forwardClosed = true; break; }
+            forwardPoints.push([nextPoint[0], nextPoint[1]]);
             const cands = adj.get(nextKey);
             if (!cands) break;
             let foundIdx = -1;
@@ -266,6 +278,47 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
                 nextPoint = seg.pA;
             }
         }
+
+        if (forwardClosed) {
+            // Closed loop — polygon is [seed.pA, ...forwardPoints].
+            const poly: number[][] = [[segments[start].pA[0], segments[start].pA[1]]];
+            for (const p of forwardPoints) poly.push(p);
+            if (poly.length >= 3) polygons.push(poly);
+            continue;
+        }
+
+        // Open chain — walk backward from seed via keyA.
+        const backwardPoints: number[][] = [];
+        let prevKey = segments[start].keyA;
+        safety = segments.length + 4;
+        while (safety-- > 0) {
+            const cands = adj.get(prevKey);
+            if (!cands) break;
+            let foundIdx = -1;
+            for (const ci of cands) {
+                if (!used[ci]) { foundIdx = ci; break; }
+            }
+            if (foundIdx === -1) break;
+            const seg = segments[foundIdx];
+            used[foundIdx] = 1;
+            let nextBackPoint: [number, number];
+            if (seg.keyA === prevKey) {
+                nextBackPoint = seg.pB;
+                prevKey = seg.keyB;
+            } else {
+                nextBackPoint = seg.pA;
+                prevKey = seg.keyA;
+            }
+            backwardPoints.push([nextBackPoint[0], nextBackPoint[1]]);
+        }
+
+        // Combined polygon order: reverse(backward) ++ [seed.pA] ++ forward.
+        // backwardPoints[0] = first step backward (near seed); last = furthest.
+        // Reverse so chain reads furthest-back → near-back → seed → near-fwd → furthest-fwd.
+        const poly: number[][] = [];
+        for (let i = backwardPoints.length - 1; i >= 0; i--) poly.push(backwardPoints[i]);
+        poly.push([segments[start].pA[0], segments[start].pA[1]]);
+        for (const p of forwardPoints) poly.push(p);
         if (poly.length >= 3) polygons.push(poly);
     }
 
