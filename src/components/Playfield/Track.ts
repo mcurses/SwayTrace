@@ -7,6 +7,7 @@ import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
 import { TerrainFeature } from "../../editor/EditorState";
 import { expandMountainRings, mountainLayers, MountainRing } from "../../editor/mountainTerrain";
 import { computeMountainBlobs, MountainBlob } from "../../editor/mountainMetaball";
+import { pointInPolygon, pointToSegmentDistance } from "../../utils/GeometryUtils";
 
 // E17 — road grain tuning. Tweak here for global look adjustments.
 const GRAIN_STRIDE = 1;                  // every Nth centerline sample
@@ -380,7 +381,7 @@ class Track {
         let bestLayer: number | null = null;
         for (const [layer, data] of this.extraLayers) {
             for (const ring of data.boundaries) {
-                if (Track.pointInPolygon(x, y, ring)) {
+                if (pointInPolygon(x, y, ring)) {
                     if (bestLayer === null || layer > bestLayer) bestLayer = layer;
                     break;
                 }
@@ -472,7 +473,7 @@ class Track {
             if (!this.extraBridgeOverForRender[i]) continue;
             const rings = this.extraBoundariesForRender[i];
             for (const ring of rings) {
-                if (Track.pointInPolygon(x, y, ring)) return true;
+                if (pointInPolygon(x, y, ring)) return true;
             }
         }
         return false;
@@ -498,9 +499,9 @@ class Track {
             if (!this.extraBridgeOverForRender[i]) continue;
             for (const ring of this.extraBoundariesForRender[i]) {
                 if (ring.length < 3) continue;
-                if (Track.pointInPolygon(x, y, ring)) inside = true;
+                if (pointInPolygon(x, y, ring)) inside = true;
                 for (let i2 = 0, j = ring.length - 1; i2 < ring.length; j = i2++) {
-                    const d = Track.pointToSegmentDistance(x, y, ring[j][0], ring[j][1], ring[i2][0], ring[i2][1]);
+                    const d = pointToSegmentDistance(x, y, ring[j][0], ring[j][1], ring[i2][0], ring[i2][1]);
                     if (d < bestDist) bestDist = d;
                 }
             }
@@ -811,34 +812,13 @@ class Track {
         let bestDist = Infinity;
         let inside = false;
         for (const ring of data.boundaries) {
-            if (Track.pointInPolygon(x, y, ring)) inside = true;
+            if (pointInPolygon(x, y, ring)) inside = true;
             for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-                const d = Track.pointToSegmentDistance(x, y, ring[j][0], ring[j][1], ring[i][0], ring[i][1]);
+                const d = pointToSegmentDistance(x, y, ring[j][0], ring[j][1], ring[i][0], ring[i][1]);
                 if (d < bestDist) bestDist = d;
             }
         }
         return inside ? -bestDist : bestDist;
-    }
-
-    private static pointToSegmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
-        const dx = bx - ax, dy = by - ay;
-        const lenSq = dx * dx + dy * dy;
-        let t = lenSq === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / lenSq;
-        if (t < 0) t = 0; else if (t > 1) t = 1;
-        const cx = ax + t * dx, cy = ay + t * dy;
-        return Math.hypot(px - cx, py - cy);
-    }
-
-    private static pointInPolygon(x: number, y: number, polygon: number[][]): boolean {
-        let inside = false;
-        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-            const xi = polygon[i][0], yi = polygon[i][1];
-            const xj = polygon[j][0], yj = polygon[j][1];
-            const intersects = ((yi > y) !== (yj > y)) &&
-                (x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi);
-            if (intersects) inside = !inside;
-        }
-        return inside;
     }
 
     getWallHit(car): WallHit {

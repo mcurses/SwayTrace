@@ -28,3 +28,21 @@ export function pointInPolygon(x: number, y: number, polygon: number[][]): boole
     }
     return inside;
 }
+
+/**
+ * Shortest Euclidean distance from a point to a segment (clamped at
+ * endpoints). Used by collision push-out and layer-transition glow
+ * falloff. Previously duplicated in Track, LayerTransitionController.
+ */
+export function pointToSegmentDistance(
+    px: number, py: number,
+    ax: number, ay: number,
+    bx: number, by: number,
+): number {
+    const dx = bx - ax, dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    let t = lenSq === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / lenSq;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    const cx = ax + t * dx, cy = ay + t * dy;
+    return Math.hypot(px - cx, py - cy);
+}

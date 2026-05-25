@@ -1,4 +1,5 @@
 import { resampleClosedPolyline } from "./Resample";
+import { pointInPolygon } from "../utils/GeometryUtils";
 
 export interface Checkpoint {
     id: number;
@@ -204,19 +205,6 @@ function computeDTWPath(inner: number[][], outer: number[][], offset: number, wi
     return path;
 }
 
-export function pointInPolygon(poly: number[][], x: number, y: number): boolean {
-    let inside = false;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-        const xi = poly[i][0], yi = poly[i][1];
-        const xj = poly[j][0], yj = poly[j][1];
-        
-        if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) {
-            inside = !inside;
-        }
-    }
-    return inside;
-}
-
 export function segmentInsideTrack(
     inner: number[][], 
     outer: number[][], 
@@ -230,9 +218,9 @@ export function segmentInsideTrack(
         const x = a.x + t * (b.x - a.x);
         const y = a.y + t * (b.y - a.y);
         
-        const insideOuter = pointInPolygon(outer, x, y);
+        const insideOuter = pointInPolygon(x, y, outer);
         const nearInnerEdge = pointNearPolyline(inner, x, y, edgeEps);
-        const insideInner = !nearInnerEdge && pointInPolygon(inner, x, y);
+        const insideInner = !nearInnerEdge && pointInPolygon(x, y, inner);
         
         // Point must be inside outer boundary and NOT inside inner obstacle
         if (!insideOuter || insideInner) {

@@ -1,5 +1,5 @@
 import { LayerTransition } from "../editor/EditorState";
-import { pointInPolygon } from "../utils/GeometryUtils";
+import { pointInPolygon, pointToSegmentDistance } from "../utils/GeometryUtils";
 
 /**
  * Runtime evaluator for E07.3 layer transitions. Each frame, call
@@ -136,16 +136,7 @@ function rampProgress(p: { x: number; y: number }, polygon: number[][]): number 
     return Math.max(0, Math.min(1, t));
 }
 
-/** Shortest Euclidean distance from a point to the line segment a→b. */
-function pointToSegmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
-    const dx = bx - ax, dy = by - ay;
-    const lenSq = dx * dx + dy * dy;
-    if (lenSq === 0) return Math.hypot(px - ax, py - ay);
-    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
-    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
-
-// pointInPolygon now lives in src/utils/GeometryUtils — one source of
-// truth shared with the chunker. Re-exported here so existing callers
-// don't need to change their imports.
+// P051 — pointInPolygon + pointToSegmentDistance both live in
+// src/utils/GeometryUtils now. Re-exported here so the depthLookup
+// import chain (`../race/LayerTransitionController`) stays valid.
 export { pointInPolygon } from '../utils/GeometryUtils';
