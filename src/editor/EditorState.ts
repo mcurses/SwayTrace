@@ -103,6 +103,15 @@ export interface TerrainFeature {
      */
     baseColor?: string;
     peakColor?: string;
+    /**
+     * P042 — peak-shrink rate in [0, 1]. Each ring's radius is
+     * `baseRadius * (1 - steepness * t)` where t goes 0 at the base
+     * to 1 at the peak. 0 = cylinder (peak == base radius, flat top);
+     * 0.75 = legacy default (peak == 25% of base, moderate cone); 1
+     * = sharp cone (peak collapses to a point). Undefined falls back
+     * to 0.75 so existing tracks render unchanged.
+     */
+    steepness?: number;
 }
 
 /**

@@ -127,6 +127,9 @@ export class EditorManager {
         // their own gradient.
         baseColor: '#3f5e3d',  // mossy green earth
         peakColor: '#cfb7a8',  // warm pale rock
+        // P042 — peak-shrink rate. 0.75 matches the legacy hardcoded
+        // shrink (peak == 25% of base radius).
+        steepness: 0.75,
     };
     private mountainDragPath: { x: number; y: number }[] | null = null;
     // Set by stroke handlers when the underlying game render needs to
@@ -382,7 +385,7 @@ export class EditorManager {
 
     // Re-renders track layers since base/peak/radius affect rendering.
     private applySelectedMountainsEdit(
-        field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap',
+        field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap' | 'steepness',
         value: number,
     ): void {
         if (!this.editorState || this.selectedTerrainFeatureIds.size === 0) return;
@@ -393,6 +396,10 @@ export class EditorManager {
             if (field === 'layerGap') {
                 if ((f.layerGap ?? 1) === value) continue;
                 f.layerGap = value;
+            } else if (field === 'steepness') {
+                const clamped = Math.max(0, Math.min(1, value));
+                if ((f.steepness ?? 0.75) === clamped) continue;
+                f.steepness = clamped;
             } else {
                 if (f[field] === value) continue;
                 f[field] = value;
@@ -434,6 +441,11 @@ export class EditorManager {
             if (v === undefined) return null;
             return selected.every(f => f[key] === v) ? v : null;
         };
+        // P042 — aggregate steepness; default 0.75 if unset on individual features.
+        const agreeSteepness = (): number | null => {
+            const v = selected[0].steepness ?? 0.75;
+            return selected.every(f => (f.steepness ?? 0.75) === v) ? v : null;
+        };
         this.editorUI.updateMountainSelection({
             count: selected.length,
             baseLayer: agree('baseLayer'),
@@ -443,6 +455,7 @@ export class EditorManager {
             layerGap: agreeGap(),
             baseColor: agreeColor('baseColor'),
             peakColor: agreeColor('peakColor'),
+            steepness: agreeSteepness(),
         });
     }
 
@@ -901,6 +914,8 @@ export class EditorManager {
             // sees their picked gradient immediately.
             baseColor: s.baseColor,
             peakColor: s.peakColor,
+            // P042 — stamp the brush steepness onto new mountains.
+            steepness: s.steepness,
         }));
     }
 

@@ -152,6 +152,8 @@ interface MountainBrushSettingsLocal {
     // P035 — brush color gradient (applied to new mountain stamps).
     baseColor: string;
     peakColor: string;
+    // P042 — peak-shrink rate [0, 1].
+    steepness: number;
 }
 
 const MOUNTAIN_BRUSH_DEFAULTS: MountainBrushSettingsLocal = {
@@ -162,6 +164,7 @@ const MOUNTAIN_BRUSH_DEFAULTS: MountainBrushSettingsLocal = {
     layerGap: 1,
     baseColor: '#3f5e3d',
     peakColor: '#cfb7a8',
+    steepness: 0.75,
 };
 
 interface MountainBrushPanelProps {
@@ -199,6 +202,8 @@ function MountainBrushPanel({ settings, setSettings, callbacks }: MountainBrushP
                 onChange={(v) => update('baseRadius', v)} />
             <LabeledSlider label="Spacing" value={settings.spacing} min={60} max={800} step={10}
                 onChange={(v) => update('spacing', v)} />
+            <LabeledSlider label="Steepness" value={settings.steepness} min={0} max={1} step={0.05}
+                onChange={(v) => update('steepness', v)} format={(v) => v.toFixed(2)} />
             <SketchColorPicker label="Base color" value={settings.baseColor}
                 onChange={(v) => update('baseColor', v)} />
             <SketchColorPicker label="Peak color" value={settings.peakColor}
@@ -209,7 +214,7 @@ function MountainBrushPanel({ settings, setSettings, callbacks }: MountainBrushP
 
 // ---- Mountain stats (one OR many selected) ----
 
-type MountainField = 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap';
+type MountainField = 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap' | 'steepness';
 
 function MountainStatsPanel({ state, callbacks }: InspectorProps): React.ReactElement | null {
     const stats = state.mountainSelection;
@@ -241,6 +246,7 @@ function MountainStatsPanel({ state, callbacks }: InspectorProps): React.ReactEl
             {numField('Peak layer', 'peakLayer', -100, 10, 1)}
             {numField('Layer gap', 'layerGap', 1, 20, 1)}
             {numField('Base radius', 'baseRadius', 20, 2000, 10)}
+            {numField('Steepness', 'steepness', 0, 1, 0.05)}
             {numField('Seed', 'seed', 0, 2147483647, 1)}
             <SketchColorPicker
                 label="Base color"

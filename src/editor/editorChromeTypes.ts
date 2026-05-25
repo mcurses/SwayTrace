@@ -23,6 +23,9 @@ export interface MountainSettings {
     // P035 — color gradient hex strings stamped onto new mountains.
     baseColor: string;
     peakColor: string;
+    // P042 — peak-shrink rate [0, 1]. 0 = cylinder, 0.75 = legacy
+    // default cone, 1 = sharp peak.
+    steepness: number;
 }
 
 export interface SelectedMountainStats {
@@ -36,6 +39,8 @@ export interface SelectedMountainStats {
     // P035 — null = values differ across selection.
     baseColor: string | null;
     peakColor: string | null;
+    // P042 — null = values differ across selection.
+    steepness: number | null;
 }
 
 // 16.1 — public surface the EditorManager calls into. Both the legacy
@@ -135,7 +140,7 @@ export interface EditorUICallbacks {
     // 15.5 — edits to a non-empty set of *selected* mountains (single or
     // bulk). The EditorManager applies the change to every selected
     // mountain and commits one history entry per edit.
-    onSelectedMountainsEdit: (field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap', value: number) => void;
+    onSelectedMountainsEdit: (field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap' | 'steepness', value: number) => void;
     // P035 — color gradient edits on selected mountains. Hex string
     // (e.g. "#3f5e3d"). EditorManager mirrors the per-field path:
     // walks the selection, sets the field, commits one history entry.

@@ -72,8 +72,11 @@ export function expandMountainRings(feature: TerrainFeature): MountainRing[] {
         const L = isLastNonGrid ? peakL : baseL + i * gap * dir;
         // rank: 0 at base (biggest), totalRings-1 at peak (smallest)
         const t = totalRings === 1 ? 0.5 : i / (totalRings - 1);
-        // Linear shrink from base radius to ~25% at the peak.
-        const shrink = 1 - 0.75 * t;
+        // P042 — peak-shrink is per-mountain configurable via
+        // `feature.steepness` ∈ [0, 1]. Undefined falls back to the
+        // legacy 0.75 (peak == 25% of base). 0 = cylinder, 1 = cone.
+        const steepness = Math.max(0, Math.min(1, feature.steepness ?? 0.75));
+        const shrink = 1 - steepness * t;
         // Mild radius wobble so concentric rings don't look stamped.
         const wobble = 0.92 + 0.16 * hash01(feature.seed, L * 7919);
         const radius = feature.baseRadius * shrink * wobble;
