@@ -42,3 +42,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P040 | mountain shadow specks: re-add per-mountain frustum-base ellipse (dropped in P039) to anchor the shadow chain and bridge the gap to high-layer projections | Done | 2b2e59e |
 | P041 | editor inputs (trackName, nodeWidth, nodeLayer) snap back: callbacks now push the new value back to the React adapter so 60Hz Inspector re-renders don't overwrite the typed/dragged value | Done | f39f574 |
 | P042 | mountain steepness prop — peak-shrink rate [0, 1] per-mountain (0=cylinder, 0.75 legacy default, 1=cone). Brush slider + selection NumberInput. | Done | 38fbefc |
+| P043 | metaball slivers: true field center-sample for saddle disambiguation + drop open contour chains so canvas auto-close doesn't draw long implicit edges | WIP | — |

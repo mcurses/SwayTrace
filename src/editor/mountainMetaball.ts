@@ -168,9 +168,13 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
                 case 3: segments.push({ keyA: kW, pA: pW(), keyB: kE, pB: pE() }); break;
                 case 4: segments.push({ keyA: kN, pA: pN(), keyB: kE, pB: pE() }); break;
                 case 5: {
-                    // Saddle: NE + SW inside. Center sample decides whether
-                    // the inside corners connect across the cell.
-                    const fC = 0.25 * (fNW + fNE + fSE + fSW);
+                    // Saddle: NE + SW inside. P043 — disambiguate via the
+                    // ACTUAL field at the cell center (not corner average).
+                    // The metaball field is wildly non-linear (1/d² spike at
+                    // each source) so corner-averages lie, picking the wrong
+                    // topology and producing slivers when the walker stitches
+                    // mismatched segments.
+                    const fC = evalField(minX + (gx + 0.5) * CELL_SIZE, minY + (gy + 0.5) * CELL_SIZE, sources);
                     if (fC >= ISO_THRESHOLD) {
                         // Insides merge → contour isolates each OUTSIDE corner.
                         segments.push({ keyA: kW, pA: pW(), keyB: kN, pB: pN() });
@@ -187,8 +191,9 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
                 case 8: segments.push({ keyA: kN, pA: pN(), keyB: kW, pB: pW() }); break;
                 case 9: segments.push({ keyA: kN, pA: pN(), keyB: kS, pB: pS() }); break;
                 case 10: {
-                    // Saddle: NW + SE inside.
-                    const fC = 0.25 * (fNW + fNE + fSE + fSW);
+                    // Saddle: NW + SE inside. P043 — true center sample
+                    // (see case 5 comment).
+                    const fC = evalField(minX + (gx + 0.5) * CELL_SIZE, minY + (gy + 0.5) * CELL_SIZE, sources);
                     if (fC >= ISO_THRESHOLD) {
                         segments.push({ keyA: kN, pA: pN(), keyB: kE, pB: pE() });
                         segments.push({ keyA: kW, pA: pW(), keyB: kS, pB: pS() });
@@ -222,6 +227,15 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
     // follow keyB to the next segment via the adjacency map until we
     // loop back to the start key (closed contour) or hit a dead end
     // (boundary or degenerate; defensive break).
+    //
+    // P043 — only push CLOSED chains. The walker breaks early on
+    // saddle disambiguation errors or grid-boundary edges; the
+    // resulting open chain would get auto-closed by canvas's fill
+    // call, drawing a long implicit edge from the chain's end back
+    // to its start — visible as a curved sliver radiating across
+    // the shadow. Open chains are silently dropped (rare under the
+    // P043 true-center-sample saddle fix; if they were valid, they'd
+    // be at the grid boundary which our 2-cell padding prevents).
     const used = new Uint8Array(segments.length);
     const polygons: number[][][] = [];
     for (let start = 0; start < segments.length; start++) {
@@ -233,7 +247,9 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
         poly.push([segments[start].pA[0], segments[start].pA[1]]);
         used[start] = 1;
         let safety = segments.length + 4;
-        while (nextKey !== startKey && safety-- > 0) {
+        let closed = false;
+        while (safety-- > 0) {
+            if (nextKey === startKey) { closed = true; break; }
             poly.push([nextPoint[0], nextPoint[1]]);
             const cands = adj.get(nextKey);
             if (!cands) break;
@@ -252,7 +268,7 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
                 nextPoint = seg.pA;
             }
         }
-        if (poly.length >= 3) polygons.push(poly);
+        if (closed && poly.length >= 3) polygons.push(poly);
     }
 
     // Pick the dominant source at each polygon's centroid for color.
