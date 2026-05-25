@@ -43,3 +43,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P041 | editor inputs (trackName, nodeWidth, nodeLayer) snap back: callbacks now push the new value back to the React adapter so 60Hz Inspector re-renders don't overwrite the typed/dragged value | Done | f39f574 |
 | P042 | mountain steepness prop — peak-shrink rate [0, 1] per-mountain (0=cylinder, 0.75 legacy default, 1=cone). Brush slider + selection NumberInput. | Done | 38fbefc |
 | P043 | metaball slivers: true field center-sample for saddle disambiguation + drop open contour chains so canvas auto-close doesn't draw long implicit edges | Done | 6ce2e8e |
+| P044 | metaball: revert P043's drop-open-chains check (it removed ~70% of mountains); keep the saddle center-sample improvement | WIP | — |

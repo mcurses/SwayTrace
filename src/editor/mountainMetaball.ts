@@ -228,14 +228,14 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
     // loop back to the start key (closed contour) or hit a dead end
     // (boundary or degenerate; defensive break).
     //
-    // P043 — only push CLOSED chains. The walker breaks early on
-    // saddle disambiguation errors or grid-boundary edges; the
-    // resulting open chain would get auto-closed by canvas's fill
-    // call, drawing a long implicit edge from the chain's end back
-    // to its start — visible as a curved sliver radiating across
-    // the shadow. Open chains are silently dropped (rare under the
-    // P043 true-center-sample saddle fix; if they were valid, they'd
-    // be at the grid boundary which our 2-cell padding prevents).
+    // P044 — reverted P043's "drop open chains" filter: it removed
+    // ~70% of valid mountains because the walker dead-ends partway
+    // through many legitimate contours (suspected: walker only walks
+    // forward from start, missing the other branch of mid-chain
+    // saddle cells). Bidirectional walk would be the proper fix; for
+    // now accept open chains and live with the occasional sliver from
+    // canvas auto-closure (P043's true-center-sample saddle fix
+    // stays — it strictly reduces sliver count).
     const used = new Uint8Array(segments.length);
     const polygons: number[][][] = [];
     for (let start = 0; start < segments.length; start++) {
@@ -247,9 +247,7 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
         poly.push([segments[start].pA[0], segments[start].pA[1]]);
         used[start] = 1;
         let safety = segments.length + 4;
-        let closed = false;
-        while (safety-- > 0) {
-            if (nextKey === startKey) { closed = true; break; }
+        while (nextKey !== startKey && safety-- > 0) {
             poly.push([nextPoint[0], nextPoint[1]]);
             const cands = adj.get(nextKey);
             if (!cands) break;
@@ -268,7 +266,7 @@ function marchAndStitch(sources: FieldSource[], layer: number): MountainBlob[] {
                 nextPoint = seg.pA;
             }
         }
-        if (closed && poly.length >= 3) polygons.push(poly);
+        if (poly.length >= 3) polygons.push(poly);
     }
 
     // Pick the dominant source at each polygon's centroid for color.
