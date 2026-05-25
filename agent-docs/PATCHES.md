@@ -51,3 +51,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P049 | replace hand-rolled marching squares with d3-contour for metaball mountains — d3-contour's asymptotic-decider always emits closed GeoJSON polygons, eliminating the open-chain slivers (P048 showed 58% open chains, max auto-close 12k world units) | Done | 695fe94 |
 | P050 | drop dead paper.js dependency — `paper` + `@types/paper` were in `dependencies` but never imported anywhere in `src/` | Done | eb3bf8b |
 | P051 | consolidate `pointInPolygon` + `pointToSegmentDistance` into `GeometryUtils` — drop duplicates in `Track.ts`, `LayerTransitionController.ts`, `CheckpointGenerator.ts` | Done | 55088b6 |
+| P052 | mountain perf diagnostic — emit per-frame `mountainPerf` (fill ms + verts + count + would-cull, shadow ms + verts + count + culled) plus per-layer breakdown to live-debug log; no behavior change, debug=1 only | WIP | — |

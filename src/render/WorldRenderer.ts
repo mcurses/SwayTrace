@@ -149,6 +149,19 @@ export class WorldRenderer {
     // P024 — diagnostic snapshot of the last frame's per-layer shadow
     // state for the debug HUD. Reset at the top of every compositeTrack.
     private lastShadowStats: ShadowStat[] = [];
+    // P052 — per-frame mountain perf accumulator. fill = the per-layer
+    // blob fill loop in compositeTrack; shadow = the mountain-blob
+    // contribution to the per-recv-layer shadow pass(es). All numbers
+    // are reset at the top of compositeTrack; emitted to liveDebug at
+    // 250ms beside `shadowStats`. fillCullable = blobs whose AABB sits
+    // entirely outside the layer's viewport — count we'd save with a
+    // cull. shadowCulled = blobs already skipped by the existing AABB
+    // cull in the shadow path (= savings already realised there).
+    private frameMtnStats = {
+        fillMs: 0, fillCount: 0, fillVerts: 0, fillCullable: 0,
+        shadowMs: 0, shadowCount: 0, shadowVerts: 0, shadowCulled: 0,
+    };
+    private lastFrameMtnPerLayer: Array<{ L: number; n: number; verts: number; cull: number; ms: number }> = [];
     private miniMap: MiniMap;
     private ui: WorldRendererDeps['ui'];
     private canvasSizeRef: Dimensions;
@@ -492,6 +505,9 @@ export class WorldRenderer {
         // HEIGHT_PER_LAYER and add to the polygons path. Where two
         // mountains visually merge into one blob, their shadow merges
         // too. Per-blob AABB cull computed inline.
+        const mShDbg = liveDebug.enabled();
+        const mShT0 = mShDbg ? performance.now() : 0;
+        let mShN = 0, mShV = 0, mShC = 0;
         for (const [blobLayer, blobs] of track.getAllMountainBlobs()) {
             if (blobLayer <= L) continue;
             const h = blobLayer - L;
@@ -507,15 +523,22 @@ export class WorldRenderer {
                     if (x < rMinX) rMinX = x; if (x > rMaxX) rMaxX = x;
                     if (y < rMinY) rMinY = y; if (y > rMaxY) rMaxY = y;
                 }
-                if (rMaxX < viewMinX || rMinX > viewMaxX) continue;
-                if (rMaxY < viewMinY || rMinY > viewMaxY) continue;
+                if (rMaxX < viewMinX || rMinX > viewMaxX) { mShC++; continue; }
+                if (rMaxY < viewMinY || rMinY > viewMaxY) { mShC++; continue; }
                 polygonsPath.moveTo(poly[0][0] + offX, poly[0][1] + offY);
                 for (let j = 1; j < poly.length; j++) {
                     polygonsPath.lineTo(poly[j][0] + offX, poly[j][1] + offY);
                 }
                 polygonsPath.closePath();
                 staticAdded = true;
+                mShN++; mShV += poly.length;
             }
+        }
+        if (mShDbg) {
+            this.frameMtnStats.shadowMs += performance.now() - mShT0;
+            this.frameMtnStats.shadowCount += mShN;
+            this.frameMtnStats.shadowVerts += mShV;
+            this.frameMtnStats.shadowCulled += mShC;
         }
         // Bridge chunks at layer > L → polygons. Per-ring AABB cull
         // (computed inline so we don't iterate the ring twice).
@@ -1063,6 +1086,9 @@ export class WorldRenderer {
         // P039 — Project each metaball blob whose layer > the ramp's
         // LOW end through `tracePolygon`. Per-vertex projection inside
         // tracePolygon does the sheer-onto-tilted-warp math.
+        const mRampDbg = liveDebug.enabled();
+        const mRampT0 = mRampDbg ? performance.now() : 0;
+        let mRampN = 0, mRampV = 0, mRampC = 0;
         for (const [blobLayer, blobs] of track.getAllMountainBlobs()) {
             if (blobLayer <= minRampL) continue;
             for (const blob of blobs) {
@@ -1080,15 +1106,22 @@ export class WorldRenderer {
                 const worstH = (blobLayer - minRampL) * HEIGHT_PER_LAYER;
                 const padX = Math.abs(lightDirX) * worstH;
                 const padY = Math.abs(lightDirY) * worstH;
-                if (bMaxX + padX < warpMinX || bMinX - padX > warpMaxX) continue;
-                if (bMaxY + padY < warpMinY || bMinY - padY > warpMaxY) continue;
+                if (bMaxX + padX < warpMinX || bMinX - padX > warpMaxX) { mRampC++; continue; }
+                if (bMaxY + padY < warpMinY || bMinY - padY > warpMaxY) { mRampC++; continue; }
                 if (tracePolygon(
                     ctx,
                     (i) => [poly[i][0], poly[i][1]],
                     poly.length,
                     blobLayer,
                 )) added = true;
+                mRampN++; mRampV += poly.length;
             }
+        }
+        if (mRampDbg) {
+            this.frameMtnStats.shadowMs += performance.now() - mRampT0;
+            this.frameMtnStats.shadowCount += mRampN;
+            this.frameMtnStats.shadowVerts += mRampV;
+            this.frameMtnStats.shadowCulled += mRampC;
         }
 
         // ── 2. Bridge / road chunks at integer layer > the lowest end
@@ -1273,6 +1306,18 @@ export class WorldRenderer {
         const debugOn = liveDebug.enabled();
         const tNow = debugOn ? performance.now() : 0;
         const wantSnapshot = debugOn && (tNow - this.debugLastSnapshotMs) >= 250;
+        // P052 — reset mountain perf accumulator at the top of the frame.
+        if (debugOn) {
+            this.frameMtnStats.fillMs = 0;
+            this.frameMtnStats.fillCount = 0;
+            this.frameMtnStats.fillVerts = 0;
+            this.frameMtnStats.fillCullable = 0;
+            this.frameMtnStats.shadowMs = 0;
+            this.frameMtnStats.shadowCount = 0;
+            this.frameMtnStats.shadowVerts = 0;
+            this.frameMtnStats.shadowCulled = 0;
+            this.lastFrameMtnPerLayer.length = 0;
+        }
         const snapshotLayers: Array<{ L: number; alpha: number; target: number; d: number; bridgeOver: boolean }> = [];
         // P033 — EMA blend factor: k = 1 - exp(-dt / τ). Same per frame
         // for every layer; hoist outside the loop.
@@ -1431,9 +1476,30 @@ export class WorldRenderer {
             // the original ellipse. Baked once per terrain change in
             // Track.setTerrainFeatures, not per frame.
             const blobs = track.getMountainBlobsForLayer(L);
+            // P052 — diagnostic-only AABB-vs-viewport count. The fill
+            // loop itself is unchanged; we count how many blobs WOULD
+            // be culled if we added a viewport cull here, so we can
+            // size that opportunity from the log.
+            const mFillT0 = debugOn ? performance.now() : 0;
+            let mFillCount = 0, mFillVerts = 0, mFillCull = 0;
+            const lvHalfW = debugOn ? this.canvasSizeRef.width / (2 * k) : 0;
+            const lvHalfH = debugOn ? this.canvasSizeRef.height / (2 * k) : 0;
+            const lvMinX = pivotX - lvHalfW, lvMaxX = pivotX + lvHalfW;
+            const lvMinY = pivotY - lvHalfH, lvMaxY = pivotY + lvHalfH;
             for (const blob of blobs) {
                 const poly = blob.polygon;
                 if (poly.length < 3) continue;
+                if (debugOn) {
+                    let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
+                    for (let i = 0; i < poly.length; i++) {
+                        const x = poly[i][0], y = poly[i][1];
+                        if (x < bMinX) bMinX = x; if (x > bMaxX) bMaxX = x;
+                        if (y < bMinY) bMinY = y; if (y > bMaxY) bMaxY = y;
+                    }
+                    if (bMaxX < lvMinX || bMinX > lvMaxX || bMaxY < lvMinY || bMinY > lvMaxY) mFillCull++;
+                    mFillCount++;
+                    mFillVerts += poly.length;
+                }
                 ctx.beginPath();
                 ctx.moveTo(poly[0][0], poly[0][1]);
                 for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
@@ -1443,6 +1509,16 @@ export class WorldRenderer {
                 ctx.lineWidth = 4;
                 ctx.strokeStyle = blob.strokeCss;
                 ctx.stroke();
+            }
+            if (debugOn) {
+                const ms = performance.now() - mFillT0;
+                this.frameMtnStats.fillMs += ms;
+                this.frameMtnStats.fillCount += mFillCount;
+                this.frameMtnStats.fillVerts += mFillVerts;
+                this.frameMtnStats.fillCullable += mFillCull;
+                this.lastFrameMtnPerLayer.push({
+                    L, n: mFillCount, verts: mFillVerts, cull: mFillCull, ms: +ms.toFixed(2),
+                });
             }
             // E13.7 — Trails for this layer render immediately after its
             // surface so the NEXT layer's surface (when opaque) covers
@@ -1503,6 +1579,27 @@ export class WorldRenderer {
                     d: s.hasDynamicCaster ? 1 : 0,
                     a: +s.alpha.toFixed(3),
                 })),
+            });
+            // P052 — mountain perf snapshot for the most-recent frame.
+            // `frame` = per-frame totals for the blob-fill loop in
+            // compositeTrack plus the mountain contributions in
+            // drawShadowsForReceiver + drawShadowsForRamps. `perLayer`
+            // = the same frame's per-layer breakdown of the fill loop
+            // (so I can spot hotspot layers without restructuring).
+            liveDebug.emit({
+                t: tNow,
+                kind: 'mountainPerf',
+                frame: {
+                    fillMs: +this.frameMtnStats.fillMs.toFixed(2),
+                    fillCount: this.frameMtnStats.fillCount,
+                    fillVerts: this.frameMtnStats.fillVerts,
+                    fillCullable: this.frameMtnStats.fillCullable,
+                    shadowMs: +this.frameMtnStats.shadowMs.toFixed(2),
+                    shadowCount: this.frameMtnStats.shadowCount,
+                    shadowVerts: this.frameMtnStats.shadowVerts,
+                    shadowCulled: this.frameMtnStats.shadowCulled,
+                },
+                perLayer: this.lastFrameMtnPerLayer,
             });
         }
     }
