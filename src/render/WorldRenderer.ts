@@ -181,6 +181,60 @@ export class WorldRenderer {
     private lastFrameCompPerLayer: Array<{ L: number; sfc: number; rmp: number; rmpSh: number; sh: number; trl: number }> = [];
     // P053 — particle pass breakdown (smoke + spark, set by ParticleSystem.draw).
     private lastParticleStats: { smokeMs: number; smokeDrawn: number; sparkMs: number; sparkDrawn: number; total: number } | null = null;
+    // P056 — jitter ring buffer + 'J' hotkey. Captures per-frame timing
+    // + camera + car + transform data; tapping J dumps the ring buffer
+    // to live-debug as a `jitterMark` event so I can spot the frames
+    // around when the user perceived the wobble. Only active under
+    // debug=1. Sized at 240 entries (~4s at 60fps) — enough context
+    // before/after a tap.
+    private jitterRing: Array<{
+        t: number; dtRender: number; dtStep: number;
+        carX: number | null; carY: number | null; carA: number | null;
+        camX: number; camY: number;
+        playerLayer: number;
+        // Raw transform origin for the player's layer (sub-pixel) and
+        // the floored value actually passed to setTransform. The
+        // fractional remainder (subX, subY) is the most direct jitter
+        // signal: if it jumps non-monotonically frame-to-frame, the
+        // world translation steps in integer pixels while the camera
+        // moves smoothly → visible snap.
+        rawTx: number; rawTy: number; txFloor: number; tyFloor: number;
+        subX: number; subY: number;
+        worldScale: number; layerFactor: number;
+    }> = [];
+    private jitterRingMax = 240;
+    private jitterMarkCounter = 0;
+    private jitterHotkeyRegistered = false;
+    private jitterLastRenderT = 0;
+
+    /** P056 — register the 'J' hotkey once. Idempotent. */
+    private setupJitterHotkey(): void {
+        if (this.jitterHotkeyRegistered || typeof window === 'undefined') return;
+        this.jitterHotkeyRegistered = true;
+        window.addEventListener('keydown', (e) => {
+            if ((e.key === 'j' || e.key === 'J') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                this.dumpJitterRing();
+            }
+        });
+    }
+
+    /**
+     * P056 — emit the current ring buffer as a single `jitterMark`
+     * event. Includes a monotonically increasing markId so multiple
+     * taps in the same session are distinguishable.
+     */
+    private dumpJitterRing(): void {
+        if (this.jitterRing.length === 0) return;
+        this.jitterMarkCounter++;
+        liveDebug.emit({
+            t: performance.now(),
+            kind: 'jitterMark',
+            markId: this.jitterMarkCounter,
+            framesCaptured: this.jitterRing.length,
+            // Copy so the live ring keeps mutating safely.
+            frames: this.jitterRing.slice(),
+        });
+    }
 
     /**
      * P054 — Lazy Path2D cache per blob. Built on first use, stored on
@@ -1331,6 +1385,47 @@ export class WorldRenderer {
         const debugOn = liveDebug.enabled();
         const tNow = debugOn ? performance.now() : 0;
         const wantSnapshot = debugOn && (tNow - this.debugLastSnapshotMs) >= 250;
+        // P056 — register the J hotkey lazily on the first debug-on
+        // frame. Doing it here (not in the constructor) means non-debug
+        // sessions never bind a keydown handler at all.
+        if (debugOn && !this.jitterHotkeyRegistered) this.setupJitterHotkey();
+        // P056 — jitter ring entry. factorForLayer is in scope as the
+        // top-of-method closure; use the player's layer factor since
+        // that's the transform the car sits in. subX/subY (fractional
+        // remainder of the raw transform origin) is the most direct
+        // wobble signal — when these jump non-monotonically frame-to-
+        // frame, the world translation steps in integer pixels while
+        // the camera moves smoothly → visible snap.
+        if (debugOn) {
+            const dtRender = this.jitterLastRenderT > 0 ? tNow - this.jitterLastRenderT : 0;
+            this.jitterLastRenderT = tNow;
+            const playerFactor = factorForLayer(localPlayerLayer);
+            const kPlayer = worldScale * playerFactor;
+            const rawTx = canvasCenterX - pivotX * kPlayer;
+            const rawTy = canvasCenterY - pivotY * kPlayer;
+            const txFloor = Math.floor(rawTx);
+            const tyFloor = Math.floor(rawTy);
+            this.jitterRing.push({
+                t: +tNow.toFixed(2),
+                dtRender: +dtRender.toFixed(2),
+                dtStep: frameStepMs,
+                carX: px, carY: py,
+                carA: localPlayer?.car?.angle ?? null,
+                camX: this.camera.position.x,
+                camY: this.camera.position.y,
+                playerLayer: localPlayerLayer,
+                rawTx: +rawTx.toFixed(3),
+                rawTy: +rawTy.toFixed(3),
+                txFloor, tyFloor,
+                subX: +(rawTx - txFloor).toFixed(3),
+                subY: +(rawTy - tyFloor).toFixed(3),
+                worldScale,
+                layerFactor: playerFactor,
+            });
+            if (this.jitterRing.length > this.jitterRingMax) {
+                this.jitterRing.shift();
+            }
+        }
         // P052 — reset mountain perf accumulator at the top of the frame.
         if (debugOn) {
             this.frameMtnStats.fillMs = 0;
