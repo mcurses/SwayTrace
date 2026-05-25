@@ -30,14 +30,13 @@ export interface MountainBlob {
     strokeCss: string;
 }
 
-// P046 — Halved from 12 to 6. The contour walker's sliver artifacts
-// come from saddle ambiguities (adjacent cells where the marching-
-// squares topology is undetermined); smaller cells mean smaller and
-// rarer ambiguity zones, and the open-chain implicit canvas auto-
-// close edge spans less world distance. Trade-off is 4× field eval
-// cost per bake (debounced to one bake per terrain edit, so the
-// added few hundred ms is invisible at edit time).
-const CELL_SIZE = 6;
+// P047 — Reverted to 12 (was 6 in P046). P046's halving made track
+// LOAD take 20s (I'd only modelled "edit-time" cost; Track.set-
+// TerrainFeatures also runs the bake on load), and the sliver
+// reduction was negligible — the slivers come from chain-walker
+// topology errors at saddles, not from grid resolution. Cell size
+// 12 was the original P037 value.
+const CELL_SIZE = 12;
 const ISO_THRESHOLD = 1.0;
 const FIELD_Y_SQUISH = 0.7;
 
