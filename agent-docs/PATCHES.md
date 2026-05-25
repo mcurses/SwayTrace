@@ -48,3 +48,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P046 | metaball CELL_SIZE 12 → 6 — finer marching-squares grid reduces saddle ambiguity zones and shortens any residual auto-close edges (4× more cells per bake, edit-time only so fine) | Done | e501b7c |
 | P047 | revert P046 — CELL_SIZE 6 made track-load take 20s (bake runs on load not just on edit) and the sliver reduction was negligible | Done | 140a008 |
 | P048 | metaball diagnostic — emit per-bake stats (per-layer grid, segments, closed/open polygon counts, boundary-segment count, max auto-close len, elapsed ms) to live-debug log; no behavior change | Done | 4d4f002 |
+| P049 | replace hand-rolled marching squares with d3-contour for metaball mountains — d3-contour's asymptotic-decider always emits closed GeoJSON polygons, eliminating the open-chain slivers (P048 showed 58% open chains, max auto-close 12k world units) | WIP | — |

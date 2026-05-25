@@ -21,6 +21,7 @@
 import { TerrainFeature } from './EditorState';
 import { expandMountainRings, MountainRing } from './mountainTerrain';
 import { liveDebug } from '../debug/LiveDebugStream';
+import { contours as d3contours } from 'd3-contour';
 
 export interface MountainBlob {
     layer: number;
@@ -167,8 +168,6 @@ interface LayerStats {
     maxAutoCloseLen: number;
 }
 
-interface Segment { keyA: string; pA: [number, number]; keyB: string; pB: [number, number]; }
-
 function marchAndStitch(
     sources: FieldSource[],
     layer: number,
@@ -191,9 +190,8 @@ function marchAndStitch(
     const gw = Math.ceil((maxX - minX) / CELL_SIZE) + 1;
     const gh = Math.ceil((maxY - minY) / CELL_SIZE) + 1;
     if (gw < 2 || gh < 2) return { blobs: [], stats: null };
-    let boundarySegmentCount = 0;
 
-    // Sample field at every grid vertex once; cells look up shared values.
+    // P049 — Sample field at every grid vertex once.
     const field = new Float64Array(gw * gh);
     for (let gy = 0; gy < gh; gy++) {
         const py = minY + gy * CELL_SIZE;
@@ -203,229 +201,44 @@ function marchAndStitch(
         }
     }
 
-    // Marching squares → segments with stable per-cell-edge keys so
-    // shared edges between adjacent cells produce identical keys
-    // (drives the chain walk below).
-    const segments: Segment[] = [];
+    // P049 — Replaced the hand-rolled marching-squares + chain walker
+    // with d3-contour. d3-contour handles saddle disambiguation via
+    // the asymptotic decider and always emits closed GeoJSON polygons,
+    // eliminating the open-chain slivers our walker produced (P048
+    // diagnostics showed 58% open chains with auto-close edges up to
+    // ~12000 world units). Output is one GeoJSON MultiPolygon per
+    // threshold; each polygon's outer ring becomes one MountainBlob.
+    // Holes (inner rings) are ignored for now — rare for mountain
+    // metaballs.
+    const generator = d3contours().size([gw, gh]).thresholds([ISO_THRESHOLD]);
+    // d3-contour expects a regular Array; cast Float64Array which is
+    // array-like and accepted at runtime.
+    const features = generator(field as unknown as number[]);
 
-    for (let gy = 0; gy < gh - 1; gy++) {
-        for (let gx = 0; gx < gw - 1; gx++) {
-            const fNW = field[gy * gw + gx];
-            const fNE = field[gy * gw + (gx + 1)];
-            const fSE = field[(gy + 1) * gw + (gx + 1)];
-            const fSW = field[(gy + 1) * gw + gx];
-            let idx = 0;
-            if (fNW >= ISO_THRESHOLD) idx |= 8;
-            if (fNE >= ISO_THRESHOLD) idx |= 4;
-            if (fSE >= ISO_THRESHOLD) idx |= 2;
-            if (fSW >= ISO_THRESHOLD) idx |= 1;
-            if (idx === 0 || idx === 15) continue;
-
-            const xNW = minX + gx * CELL_SIZE, yNW = minY + gy * CELL_SIZE;
-            const xNE = xNW + CELL_SIZE;
-            const ySW = yNW + CELL_SIZE;
-
-            const pN = (): [number, number] => lerpEdge(xNW, yNW, fNW, xNE, yNW, fNE);
-            const pE = (): [number, number] => lerpEdge(xNE, yNW, fNE, xNE, ySW, fSE);
-            const pS = (): [number, number] => lerpEdge(xNW, ySW, fSW, xNE, ySW, fSE);
-            const pW = (): [number, number] => lerpEdge(xNW, yNW, fNW, xNW, ySW, fSW);
-
-            const kN = `H_${gx}_${gy}`;
-            const kS = `H_${gx}_${gy + 1}`;
-            const kW = `V_${gx}_${gy}`;
-            const kE = `V_${gx + 1}_${gy}`;
-
-            // P048 — boundary-cell segment counter (diagnostic). Cells
-            // ranging 0..gw-2 / 0..gh-2; boundary cells are first/last
-            // row or column. Segments here clip the contour against
-            // the grid bbox = open chains.
-            if (debugOn && (gx === 0 || gx === gw - 2 || gy === 0 || gy === gh - 2)) {
-                boundarySegmentCount += (idx === 5 || idx === 10) ? 2 : 1;
-            }
-
-            switch (idx) {
-                case 1: segments.push({ keyA: kW, pA: pW(), keyB: kS, pB: pS() }); break;
-                case 2: segments.push({ keyA: kS, pA: pS(), keyB: kE, pB: pE() }); break;
-                case 3: segments.push({ keyA: kW, pA: pW(), keyB: kE, pB: pE() }); break;
-                case 4: segments.push({ keyA: kN, pA: pN(), keyB: kE, pB: pE() }); break;
-                case 5: {
-                    // Saddle: NE + SW inside. P043 — disambiguate via the
-                    // ACTUAL field at the cell center (not corner average).
-                    // The metaball field is wildly non-linear (1/d² spike at
-                    // each source) so corner-averages lie, picking the wrong
-                    // topology and producing slivers when the walker stitches
-                    // mismatched segments.
-                    const fC = evalField(minX + (gx + 0.5) * CELL_SIZE, minY + (gy + 0.5) * CELL_SIZE, sources);
-                    if (fC >= ISO_THRESHOLD) {
-                        // Insides merge → contour isolates each OUTSIDE corner.
-                        segments.push({ keyA: kW, pA: pW(), keyB: kN, pB: pN() });
-                        segments.push({ keyA: kE, pA: pE(), keyB: kS, pB: pS() });
-                    } else {
-                        // Insides isolated → contour wraps each individually.
-                        segments.push({ keyA: kN, pA: pN(), keyB: kE, pB: pE() });
-                        segments.push({ keyA: kW, pA: pW(), keyB: kS, pB: pS() });
-                    }
-                    break;
-                }
-                case 6: segments.push({ keyA: kN, pA: pN(), keyB: kS, pB: pS() }); break;
-                case 7: segments.push({ keyA: kN, pA: pN(), keyB: kW, pB: pW() }); break;
-                case 8: segments.push({ keyA: kN, pA: pN(), keyB: kW, pB: pW() }); break;
-                case 9: segments.push({ keyA: kN, pA: pN(), keyB: kS, pB: pS() }); break;
-                case 10: {
-                    // Saddle: NW + SE inside. P043 — true center sample
-                    // (see case 5 comment).
-                    const fC = evalField(minX + (gx + 0.5) * CELL_SIZE, minY + (gy + 0.5) * CELL_SIZE, sources);
-                    if (fC >= ISO_THRESHOLD) {
-                        segments.push({ keyA: kN, pA: pN(), keyB: kE, pB: pE() });
-                        segments.push({ keyA: kW, pA: pW(), keyB: kS, pB: pS() });
-                    } else {
-                        segments.push({ keyA: kW, pA: pW(), keyB: kN, pB: pN() });
-                        segments.push({ keyA: kE, pA: pE(), keyB: kS, pB: pS() });
-                    }
-                    break;
-                }
-                case 11: segments.push({ keyA: kN, pA: pN(), keyB: kE, pB: pE() }); break;
-                case 12: segments.push({ keyA: kW, pA: pW(), keyB: kE, pB: pE() }); break;
-                case 13: segments.push({ keyA: kE, pA: pE(), keyB: kS, pB: pS() }); break;
-                case 14: segments.push({ keyA: kW, pA: pW(), keyB: kS, pB: pS() }); break;
-            }
-        }
-    }
-
-    if (segments.length === 0) {
-        return {
-            blobs: [],
-            stats: debugOn ? { layer, gridW: gw, gridH: gh, segmentCount: 0,
-                boundarySegmentCount: 0, closedPolygonCount: 0, openPolygonCount: 0,
-                maxAutoCloseLen: 0 } : null,
-        };
-    }
-
-    // Build adjacency: edge-key → indices of segments touching that key.
-    // Each non-saddle segment puts 2 entries; saddle cells contribute 4
-    // (2 segments × 2 keys), naturally hooking neighbours via shared keys.
-    const adj = new Map<string, number[]>();
-    for (let i = 0; i < segments.length; i++) {
-        const s = segments[i];
-        let a = adj.get(s.keyA); if (!a) { a = []; adj.set(s.keyA, a); } a.push(i);
-        let b = adj.get(s.keyB); if (!b) { b = []; adj.set(s.keyB, b); } b.push(i);
-    }
-
-    // P045 — Bidirectional chain walker. For each unused seed
-    // segment, walk FORWARD (via keyB) collecting points until the
-    // chain either:
-    //   (a) returns to startKey ⇒ closed loop, push as-is, done.
-    //   (b) dead-ends (no unused candidate, or no entry in adj) ⇒
-    //       chain is open in this direction. THEN walk BACKWARD from
-    //       the seed (via keyA) to discover the OTHER half. Combined
-    //       polygon = reverse(backward) ++ [seed.pA] ++ forward.
-    //
-    // The seed sits in the middle of an open chain; a forward-only
-    // walk (the pre-P045 code) missed everything on the keyA side,
-    // dropped those segments entirely when subsequent outer
-    // iterations skipped them as "used"... actually they're still
-    // unused, so the next outer iteration would seed them and walk
-    // forward from there too, producing a SECOND polygon that's the
-    // missing half. So forward-only would have produced TWO
-    // disconnected pieces per open chain (one tiny half each), and
-    // both get auto-closed by canvas — explaining the sliver
-    // pattern. Bidirectional walk fuses them into ONE chain whose
-    // two endpoints are the chain's real ends (usually close
-    // together at a saddle ambiguity); the implicit canvas auto-
-    // close edge between them is then short instead of long.
-    const used = new Uint8Array(segments.length);
     const polygons: number[][][] = [];
-    // P048 — per-polygon stats kept parallel to `polygons` so the final
-    // emit can report closed vs open counts and the max auto-close edge
-    // length.
     let closedPolygonCount = 0;
-    let openPolygonCount = 0;
-    let maxAutoCloseLen = 0;
-    for (let start = 0; start < segments.length; start++) {
-        if (used[start]) continue;
-        used[start] = 1;
-        const startKey = segments[start].keyA;
-
-        // Forward walk: from seed.pA, step via keyB.
-        const forwardPoints: number[][] = [];
-        let nextKey = segments[start].keyB;
-        let nextPoint: [number, number] = segments[start].pB;
-        let safety = segments.length + 4;
-        let forwardClosed = false;
-        while (safety-- > 0) {
-            if (nextKey === startKey) { forwardClosed = true; break; }
-            forwardPoints.push([nextPoint[0], nextPoint[1]]);
-            const cands = adj.get(nextKey);
-            if (!cands) break;
-            let foundIdx = -1;
-            for (const ci of cands) {
-                if (!used[ci]) { foundIdx = ci; break; }
+    // d3-contour always emits closed rings, so the previous walker
+    // diagnostics (open chains, auto-close edges, boundary segments)
+    // are structurally zero. Keep the schema fields for log stability.
+    const openPolygonCount = 0;
+    const maxAutoCloseLen = 0;
+    const boundarySegmentCount = 0;
+    const segmentCount = 0;
+    if (features.length > 0) {
+        for (const poly of features[0].coordinates) {
+            // poly[0] = outer ring in grid coords; poly[1..] = holes.
+            const ring = poly[0];
+            if (!ring || ring.length < 4) continue; // GeoJSON closes ring, so >= 4 points
+            // Convert grid → world coords. d3-contour emits coordinates
+            // in the (col, row) space of the input grid; col = gx and
+            // row = gy here, matching our sampling layout.
+            const worldRing: number[][] = new Array(ring.length - 1);
+            for (let i = 0; i < ring.length - 1; i++) {
+                const [gx, gy] = ring[i];
+                worldRing[i] = [minX + gx * CELL_SIZE, minY + gy * CELL_SIZE];
             }
-            if (foundIdx === -1) break;
-            const seg = segments[foundIdx];
-            used[foundIdx] = 1;
-            if (seg.keyA === nextKey) {
-                nextKey = seg.keyB;
-                nextPoint = seg.pB;
-            } else {
-                nextKey = seg.keyA;
-                nextPoint = seg.pA;
-            }
-        }
-
-        if (forwardClosed) {
-            // Closed loop — polygon is [seed.pA, ...forwardPoints].
-            const poly: number[][] = [[segments[start].pA[0], segments[start].pA[1]]];
-            for (const p of forwardPoints) poly.push(p);
-            if (poly.length >= 3) {
-                polygons.push(poly);
-                closedPolygonCount++;
-            }
-            continue;
-        }
-
-        // Open chain — walk backward from seed via keyA.
-        const backwardPoints: number[][] = [];
-        let prevKey = segments[start].keyA;
-        safety = segments.length + 4;
-        while (safety-- > 0) {
-            const cands = adj.get(prevKey);
-            if (!cands) break;
-            let foundIdx = -1;
-            for (const ci of cands) {
-                if (!used[ci]) { foundIdx = ci; break; }
-            }
-            if (foundIdx === -1) break;
-            const seg = segments[foundIdx];
-            used[foundIdx] = 1;
-            let nextBackPoint: [number, number];
-            if (seg.keyA === prevKey) {
-                nextBackPoint = seg.pB;
-                prevKey = seg.keyB;
-            } else {
-                nextBackPoint = seg.pA;
-                prevKey = seg.keyA;
-            }
-            backwardPoints.push([nextBackPoint[0], nextBackPoint[1]]);
-        }
-
-        // Combined polygon order: reverse(backward) ++ [seed.pA] ++ forward.
-        // backwardPoints[0] = first step backward (near seed); last = furthest.
-        // Reverse so chain reads furthest-back → near-back → seed → near-fwd → furthest-fwd.
-        const poly: number[][] = [];
-        for (let i = backwardPoints.length - 1; i >= 0; i--) poly.push(backwardPoints[i]);
-        poly.push([segments[start].pA[0], segments[start].pA[1]]);
-        for (const p of forwardPoints) poly.push(p);
-        if (poly.length >= 3) {
-            polygons.push(poly);
-            openPolygonCount++;
-            // P048 — canvas auto-closes by drawing an implicit edge from
-            // poly[last] back to poly[0]. Length of that edge = the
-            // sliver length the user sees. Track the max so we know
-            // whether residual slivers are large or just hairlines.
-            const first = poly[0], last = poly[poly.length - 1];
-            const acLen = Math.hypot(first[0] - last[0], first[1] - last[1]);
-            if (acLen > maxAutoCloseLen) maxAutoCloseLen = acLen;
+            polygons.push(worldRing);
+            closedPolygonCount++;
         }
     }
 
@@ -448,7 +261,7 @@ function marchAndStitch(
         layer,
         gridW: gw,
         gridH: gh,
-        segmentCount: segments.length,
+        segmentCount,
         boundarySegmentCount,
         closedPolygonCount,
         openPolygonCount,
@@ -457,10 +270,3 @@ function marchAndStitch(
     return { blobs, stats };
 }
 
-function lerpEdge(
-    x1: number, y1: number, f1: number,
-    x2: number, y2: number, f2: number,
-): [number, number] {
-    const t = (f1 === f2) ? 0.5 : Math.max(0, Math.min(1, (ISO_THRESHOLD - f1) / (f2 - f1)));
-    return [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t];
-}
