@@ -56,3 +56,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P054 | mountain perf wins — cached AABB at bake + Path2D cache + viewport cull on fill loop + addPath(DOMMatrix) for receiver shadows. A/B vs mountainless track showed mountains were costing ~3.4ms avg / ~15ms max | Done | a1d7adc |
 | P055 | spark blend mode `overlay` → `source-over` — overlay reads+blends underlying pixels, making sparks 2.7× more expensive on the mountain track. Try-it-and-see visual change | Done | 4f75991 |
 | P056 | jitter diagnostic — per-frame ring buffer (dtRender, dtStep, car/cam pos, raw + floored transform origin, sub-pixel remainder) + `J` hotkey to dump the last ~4s to `jitterMark` in live-debug. debug=1 only | Done | 69916cf |
+| P057 | jitterMark transport fix — bump express body limit 1mb → 10mb + force-flush jitterMark client-side so multiple taps don't batch past the cap; was silently 413ing and dropping the dumps | WIP | — |

@@ -12,7 +12,11 @@ const app = express();
 const server = http.createServer(app);
 
 app.use(cors());
-app.use(express.json({ limit: '1mb' }));
+// P057 — bumped from 1mb. A single `jitterMark` event is ~55KB (240
+// frames × ~13 fields). When users tap J multiple times in quick
+// succession, multiple marks get batched into one POST body and
+// blow past the old 1mb cap → silent 413, no entries land in the log.
+app.use(express.json({ limit: '10mb' }));
 
 const wss = new WS.Server({ server, path: '/ws' });
 
