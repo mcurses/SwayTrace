@@ -356,7 +356,7 @@ class Game {
             fixedStepMs: STEP_MS,
             maxSteps: MAX_STEPS,
             onStep: (stepMs) => this.simStep(stepMs),
-            onFrame: (now) => this.renderFrame()
+            onFrame: (now) => this.renderFrame(now)
         });
         this.loop.start();
 
@@ -552,7 +552,14 @@ class Game {
         }
     }
 
-    private renderFrame(): void {
+    private _lastRenderT = 0;
+
+    private renderFrame(now: number = performance.now()): void {
+        // P060 — wall-clock dt between render frames, used by Camera so
+        // its lerp is frame-rate independent. First-frame guard keeps
+        // the initial frame from snapping the camera to the player.
+        const renderDtMs = this._lastRenderT > 0 ? Math.max(0, now - this._lastRenderT) : 1000 / 60;
+        this._lastRenderT = now;
         // E21 — recompute light + atmosphere + shadow strength every
         // render frame so the slider override applies even when the
         // sim loop is paused (probes, editor pause).
@@ -602,7 +609,7 @@ class Game {
 
         // Update camera with current world scale
         this.camera.setScale(this.worldScale);
-        this.camera.moveTowards(car.position);
+        this.camera.moveTowards(car.position, renderDtMs);
 
         const renderTime = this.net.getServerTime() - REMOTE_INTERPOLATION_DELAY_MS;
         this.playerManager.interpolateRemotes(renderTime, renderTime - 1000, this.net.socketId);

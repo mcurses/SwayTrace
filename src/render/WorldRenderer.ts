@@ -408,8 +408,8 @@ export class WorldRenderer {
             ctx.save();
             ctx.setTransform(
                 k, 0, 0, k,
-                Math.floor(canvasCenterX - pivotX * k),
-                Math.floor(canvasCenterY - pivotY * k),
+                canvasCenterX - pivotX * k,
+                canvasCenterY - pivotY * k,
             );
             ctx.globalAlpha = layer.alpha ?? 1;
 
@@ -549,8 +549,8 @@ export class WorldRenderer {
         sctx.clearRect(0, 0, this.shadowCanvas.width, this.shadowCanvas.height);
         sctx.setTransform(
             k, 0, 0, k,
-            Math.floor(canvasCenterX - pivotX * k),
-            Math.floor(canvasCenterY - pivotY * k),
+            canvasCenterX - pivotX * k,
+            canvasCenterY - pivotY * k,
         );
         // P031 — order: fill shadow shapes FIRST with source-over (so
         // overlaps merge to solid black), THEN clip to the road via
@@ -772,8 +772,8 @@ export class WorldRenderer {
         // 6. Restore main ctx to the per-layer state the loop expects.
         ctx.setTransform(
             k, 0, 0, k,
-            Math.floor(canvasCenterX - pivotX * k),
-            Math.floor(canvasCenterY - pivotY * k),
+            canvasCenterX - pivotX * k,
+            canvasCenterY - pivotY * k,
         );
         ctx.globalAlpha = layerAlpha;
         ctx.globalCompositeOperation = 'source-over';
@@ -1591,8 +1591,8 @@ export class WorldRenderer {
             ctx.save();
             ctx.setTransform(
                 k, 0, 0, k,
-                Math.floor(canvasCenterX - pivotX * k),
-                Math.floor(canvasCenterY - pivotY * k),
+                canvasCenterX - pivotX * k,
+                canvasCenterY - pivotY * k,
             );
             ctx.globalAlpha = alpha;
             // P053 — phase timers. Each `if (debugOn) tX = performance.now()`
