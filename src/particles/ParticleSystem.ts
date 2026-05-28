@@ -4,6 +4,18 @@ import { SmokeStageConfig } from "./SmokeConfig";
 import { HSLColor } from "../utils/HSLColor";
 import { clamp } from "../utils/Utils";
 
+// P062 — auto-set the spark-disable flag from the URL param so the user
+// just adds `&nosparks=1` to the page URL. Also queryable in DevTools as
+// `window.__SWAYTRACE_NOSPARKS__` to toggle mid-session.
+if (typeof window !== 'undefined') {
+    try {
+        const p = new URLSearchParams(window.location.search);
+        if (p.get('nosparks') === '1') {
+            (window as unknown as { __SWAYTRACE_NOSPARKS__?: boolean }).__SWAYTRACE_NOSPARKS__ = true;
+        }
+    } catch (_) { /* ignore */ }
+}
+
 interface Particle {
     x: number;
     y: number;
@@ -280,8 +292,17 @@ export class ParticleSystem {
         // sparks 2.7× more expensive on the mountain track via the
         // painted scene complexity beneath). Revert this one line if
         // the look is too flat.
+        // P062 — `?nosparks=1` (or window.__SWAYTRACE_NOSPARKS__ = true
+        // in DevTools) skips this pass entirely. A/B toggle so the user
+        // can compare framerate feel with and without spark draws.
+        const skipSparks = typeof window !== 'undefined'
+            && (window as unknown as { __SWAYTRACE_NOSPARKS__?: boolean }).__SWAYTRACE_NOSPARKS__;
         const tSpark = performance.now();
         let sparkDrawn = 0;
+        if (skipSparks) {
+            ctx.restore();
+            return { smokeMs, smokeDrawn, sparkMs: 0, sparkDrawn: 0, total: smokeMs };
+        }
         ctx.globalCompositeOperation = 'source-over';
         for (const particle of this.particles) {
             if (!particle.active || particle.type !== 'spark') continue;
