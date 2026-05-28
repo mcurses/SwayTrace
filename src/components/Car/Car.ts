@@ -37,6 +37,13 @@ class Car {
 
     angle: number;
     targetAngle: number | null;
+    // P058 — snapshot of position/angle at the START of the previous
+    // physics step. Used by Game.renderFrame to lerp the car's visible
+    // pose between fixed-step ticks so it stays smooth against the
+    // vsync-paced camera (was wobbling because the car only moves on
+    // 120Hz physics ticks while the camera lerps on every render frame).
+    prevPos: Vector;
+    prevAngle: number;
     color: HSLColor;
 
     handbrake: boolean;
@@ -81,6 +88,10 @@ class Car {
         this.velocity = new Vector(0, 0);
         this.acceleration = new Vector(0, 0);
         this.angle = angle;
+        // P058 — init prev to current so the first frame's interp lerps
+        // from the spawn point, not from (0,0).
+        this.prevPos = new Vector(posX, posY);
+        this.prevAngle = angle;
         this.isDrifting = false;
         this.handbrake = false;
         this.color = this.carType.baseColor;
@@ -117,6 +128,13 @@ class Car {
         if (!this.carType) {
             return;
         }
+
+        // P058 — snapshot pose at the START of this physics step so
+        // Game.renderFrame can lerp between (prev, current) on every
+        // render frame.
+        this.prevPos.x = this.position.x;
+        this.prevPos.y = this.position.y;
+        this.prevAngle = this.angle;
 
         this.acceleration.x = 0;
         this.acceleration.y = 0;

@@ -32,6 +32,17 @@ export class GameLoop {
         }
     }
 
+    /**
+     * P058 — fraction of the next fixed step already accumulated. Used
+     * by the renderer to interpolate the local car between physics
+     * ticks so its visible position stays smooth even when render
+     * frames don't align with the 120Hz physics rate (the classic
+     * fixed-step aliasing wobble).
+     */
+    getInterpAlpha(): number {
+        return this.config.fixedStepMs > 0 ? this.accMs / this.config.fixedStepMs : 0;
+    }
+
     private frame = (now: number): void => {
         const deltaTime = Math.min(now - this.lastNow, 250);
         this.lastNow = now;

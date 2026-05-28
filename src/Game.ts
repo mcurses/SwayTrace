@@ -573,9 +573,36 @@ class Game {
             return;
         }
         
+        // P058 — interpolate the local car between the last two physics
+        // ticks so its visible pose stays smooth at vsync rates. Physics
+        // runs at 120Hz (STEP_MS=8.33), render at vsync (~60Hz or higher);
+        // without this the car only moves on physics ticks while the
+        // camera lerps every render frame → visible wobble against the
+        // moving viewport.
+        // We TEMPORARILY mutate car.position/angle for the render path,
+        // then restore the authoritative physics state after. That keeps
+        // physics + collision authoritative on integer ticks while the
+        // visible pose is smoothly interpolated.
+        const car = localPlayer.car;
+        const alpha = this.loop
+            ? Math.max(0, Math.min(1, this.loop.getInterpAlpha()))
+            : 1;
+        const savedX = car.position.x;
+        const savedY = car.position.y;
+        const savedA = car.angle;
+        if (alpha < 1) {
+            car.position.x = car.prevPos.x + (savedX - car.prevPos.x) * alpha;
+            car.position.y = car.prevPos.y + (savedY - car.prevPos.y) * alpha;
+            // Shortest-arc angle lerp.
+            let dA = savedA - car.prevAngle;
+            while (dA > Math.PI) dA -= Math.PI * 2;
+            while (dA < -Math.PI) dA += Math.PI * 2;
+            car.angle = car.prevAngle + dA * alpha;
+        }
+
         // Update camera with current world scale
         this.camera.setScale(this.worldScale);
-        this.camera.moveTowards(localPlayer.car.position);
+        this.camera.moveTowards(car.position);
 
         const renderTime = this.net.getServerTime() - REMOTE_INTERPOLATION_DELAY_MS;
         this.playerManager.interpolateRemotes(renderTime, renderTime - 1000, this.net.socketId);
@@ -623,6 +650,15 @@ class Game {
             shadowStrength: this.currentShadowStrength,
             backgroundLayers: this.currentBackgroundLayers,
         });
+
+        // P058 — restore the authoritative physics pose. Any code that
+        // reads car.position after this point (lap timing, score, etc.)
+        // gets the physics value, not the interpolated render value.
+        if (alpha < 1) {
+            car.position.x = savedX;
+            car.position.y = savedY;
+            car.angle = savedA;
+        }
 
         // Update UI with scores
         const scores = this.playerManager.updateScoresForUI();
