@@ -70,11 +70,10 @@ class LiveDebugStream {
         }
         this.queue.push(ev);
         if (this.queue.length >= MAX_BATCH) this.flush();
-        // P057 — `jitterMark` carries ~55KB of frame data. If several
-        // get batched together they can blow past the server's POST
-        // body limit and the whole batch is silently dropped. Force-
-        // flush so each jitterMark goes out in its own request.
-        else if (ev.kind === 'jitterMark') this.flush();
+        // P057/P059 — large diagnostic dumps (`jitterMark`, `jitterStream`)
+        // can blow past the server's POST body limit if several get
+        // coalesced into one batch. Force-flush so each goes out alone.
+        else if (ev.kind === 'jitterMark' || ev.kind === 'jitterStream') this.flush();
     }
 
     private scheduleFlush(): void {

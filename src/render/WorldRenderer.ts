@@ -206,6 +206,17 @@ export class WorldRenderer {
     private jitterMarkCounter = 0;
     private jitterHotkeyRegistered = false;
     private jitterLastRenderT = 0;
+    // P059 — continuous jitter stream. Every JITTER_STREAM_MS we flush
+    // the most-recent N frames as `jitterStream`. No hotkey needed —
+    // the user plays normally, the log captures every render frame,
+    // we read post-hoc. Sized so we cover the full inter-flush window
+    // (so frames aren't lost between flushes); kept tight so payloads
+    // stay under the body limit even at high refresh rates.
+    private jitterStreamLastFlushT = 0;
+    private jitterStreamCounter = 0;
+    private readonly JITTER_STREAM_MS = 500;
+    private readonly JITTER_STREAM_FRAMES = 64;
+    private jitterStreamBuf: typeof this.jitterRing = [];
 
     /**
      * P056 — register the 'J' hotkey once. Idempotent.
@@ -1423,7 +1434,7 @@ export class WorldRenderer {
             const rawTy = canvasCenterY - pivotY * kPlayer;
             const txFloor = Math.floor(rawTx);
             const tyFloor = Math.floor(rawTy);
-            this.jitterRing.push({
+            const entry = {
                 t: +tNow.toFixed(2),
                 dtRender: +dtRender.toFixed(2),
                 dtStep: frameStepMs,
@@ -1439,9 +1450,31 @@ export class WorldRenderer {
                 subY: +(rawTy - tyFloor).toFixed(3),
                 worldScale,
                 layerFactor: playerFactor,
-            });
+            };
+            this.jitterRing.push(entry);
             if (this.jitterRing.length > this.jitterRingMax) {
                 this.jitterRing.shift();
+            }
+            // P059 — also append to the continuous stream buffer (debug=1
+            // only, since this writes ~10KB/s to the live-debug log).
+            // Buffer caps at JITTER_STREAM_FRAMES; oldest drops if a flush
+            // is overdue (window throttled).
+            if (debugOn) {
+                this.jitterStreamBuf.push(entry);
+                if (this.jitterStreamBuf.length > this.JITTER_STREAM_FRAMES) {
+                    this.jitterStreamBuf.shift();
+                }
+                if (tNow - this.jitterStreamLastFlushT >= this.JITTER_STREAM_MS) {
+                    this.jitterStreamCounter++;
+                    liveDebug.emit({
+                        t: tNow,
+                        kind: 'jitterStream',
+                        streamId: this.jitterStreamCounter,
+                        frames: this.jitterStreamBuf.slice(),
+                    });
+                    this.jitterStreamBuf.length = 0;
+                    this.jitterStreamLastFlushT = tNow;
+                }
             }
         }
         // P052 — reset mountain perf accumulator at the top of the frame.
