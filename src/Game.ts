@@ -223,7 +223,16 @@ class Game {
         this.trailsByLayer.clear();
         this.trailsOverdrawCounter = 0;
 
-        this.particleSystem = new ParticleSystem(2000, 150);
+        // P061 — pool cap 2000 → 1200. P053+P060's data showed
+        // sparkDrawn p95=1494, max=1729 → spark draw cost was 4.09ms
+        // avg / 15.9ms max, accounting for ~17ms decorParticles spikes
+        // (~10% of frames at 40-50fps instead of the 100-250fps
+        // baseline). At 1200 the existing per-burst shrink-on-cap
+        // (ParticleSystem.spawnFromBurst) kicks in earlier, capping
+        // alive particles ~40% lower. Smoke draws at most ~750/frame
+        // so it stays under cap; sparks bear the reduction. Per-player
+        // cap 150 → 100 to keep one-player bursts proportional.
+        this.particleSystem = new ParticleSystem(1200, 100);
 
         this.miniMapCanvas = document.createElement('canvas');
         this.miniMapCtx = this.miniMapCanvas.getContext('2d');
