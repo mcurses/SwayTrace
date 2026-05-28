@@ -58,6 +58,13 @@ export class ParticleSystem {
     // scan that the audit flagged — that was 2000 iterations per burst
     // call (every drift stamp, every collision, every remote sync).
     private activeCount: number = 0;
+    // P063 — color-bucket cache for the spark draw pass. Kept across
+    // frames so we don't allocate a fresh Map / bucket objects every
+    // frame; lists are cleared in-place at the top of each draw. Map
+    // entries persist forever (max ~57600 keys, in practice ~30-60
+    // bucket structures live across a typical drive) — small enough
+    // memory footprint that pruning isn't worth the bookkeeping.
+    private _sparkBuckets: Map<number, { css: string; list: Particle[] }> = new Map();
 
     constructor(maxParticles: number = 2000, maxPerPlayer: number = 150) {
         this.maxParticles = maxParticles;
@@ -304,6 +311,28 @@ export class ParticleSystem {
             return { smokeMs, smokeDrawn, sparkMs: 0, sparkDrawn: 0, total: smokeMs };
         }
         ctx.globalCompositeOperation = 'source-over';
+
+        // P063 — color-batched spark draw. Per-spark math is unchanged
+        // (alpha + brightness ease) but instead of allocating a fresh
+        // HSLColor, formatting toCSS, and assigning fillStyle on every
+        // single spark (~1000/frame × ~1.5µs CSS-parse cost = ~1.5ms),
+        // sparks are bucketed by quantized colour. Each bucket sets
+        // fillStyle ONCE then fillRects every spark in it.
+        //
+        // Bucket dimensions: H=24 × S=10 × B=12 × A=20 = 57600 possible
+        // keys; practical per-frame count is 30-60 (sparks tend to
+        // cluster around a few base colours). Key encoded as a single
+        // integer for Map-friendliness.
+        const H_STEP = 360 / 24;   // 15° per hue bucket
+        const S_STEP = 100 / 10;   // 10% per sat bucket
+        const B_STEP = 100 / 12;   // ~8.3% per brightness bucket
+        const A_BUCKETS = 20;      // 0.05 per alpha bucket
+        const buckets = this._sparkBuckets;
+        // Reset bucket lists in-place to avoid per-frame Map alloc.
+        // (Lists are kept around across frames; cap unused growth by
+        // never letting any single bucket exceed the active spark pool.)
+        for (const bucket of buckets.values()) bucket.list.length = 0;
+
         for (const particle of this.particles) {
             if (!particle.active || particle.type !== 'spark') continue;
             if (particle.x < cullMinX || particle.x > cullMaxX
@@ -323,14 +352,43 @@ export class ParticleSystem {
                 brightnessMult = (1 - ageRatio) / 0.2; // Ease out
             }
 
-            const color = new HSLColor(particle.h, particle.s, particle.b * brightnessMult, alpha);
-            ctx.fillStyle = color.toCSS();
+            const finalB = particle.b * brightnessMult;
+            // Clamp before quantizing so the integer indices stay in
+            // their declared ranges (a malformed source colour can't
+            // push us into a bucket outside the maps above).
+            const hIdx = Math.min(23, Math.max(0, Math.floor((((particle.h % 360) + 360) % 360) / H_STEP)));
+            const sIdx = Math.min(9, Math.max(0, Math.floor(particle.s / S_STEP)));
+            const bIdx = Math.min(11, Math.max(0, Math.floor(finalB / B_STEP)));
+            const aIdx = Math.min(A_BUCKETS - 1, Math.max(0, Math.floor(alpha * A_BUCKETS)));
+            const key = hIdx + sIdx * 24 + bIdx * 24 * 10 + aIdx * 24 * 10 * 12;
 
-            // Draw as small quad
-            const halfSize = particle.size / 2;
-            ctx.fillRect(particle.x - halfSize, particle.y - halfSize, particle.size, particle.size);
+            let bucket = buckets.get(key);
+            if (!bucket) {
+                // Bucket-center color as the representative — averages
+                // out the quantization error so sparks near the edge of
+                // their bucket aren't biased low.
+                const hMid = hIdx * H_STEP + H_STEP / 2;
+                const sMid = sIdx * S_STEP + S_STEP / 2;
+                const bMid = bIdx * B_STEP + B_STEP / 2;
+                const aMid = (aIdx + 0.5) / A_BUCKETS;
+                bucket = { css: new HSLColor(hMid, sMid, bMid, aMid).toCSS(), list: [] };
+                buckets.set(key, bucket);
+            }
+            bucket.list.push(particle);
             sparkDrawn++;
         }
+
+        // Draw pass — one fillStyle assignment per bucket, fillRect per
+        // spark within. fillRect itself is the irreducible cost.
+        for (const bucket of buckets.values()) {
+            if (bucket.list.length === 0) continue;
+            ctx.fillStyle = bucket.css;
+            for (const p of bucket.list) {
+                const halfSize = p.size / 2;
+                ctx.fillRect(p.x - halfSize, p.y - halfSize, p.size, p.size);
+            }
+        }
+
         const sparkMs = performance.now() - tSpark;
 
         ctx.restore(); // Restore composite operation
