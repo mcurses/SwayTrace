@@ -28,6 +28,17 @@ export interface MountainBlob {
     /** Closed ring of [x, y] world coords. First and last point are NOT duplicated. */
     polygon: number[][];
     /**
+     * P066 — decimated version of `polygon` capped at ~SIMPLE_TARGET
+     * vertices. Used by the ramp shadow path (drawShadowsForRamps →
+     * tracePolygon) which does non-affine per-vertex projection through
+     * the tilted warp. d3-contour blobs at peak layers can have 5500+
+     * verts; that path was projecting every one every frame for every
+     * visible ramp, spiking shadow cost to ~7ms when under a bridge.
+     * Step-decimated at bake time so this is free per frame.
+     * Visually identical for silhouette purposes (shadow only).
+     */
+    simplePolygon: number[][];
+    /**
      * P054 — axis-aligned bbox in world coords [minX, minY, maxX, maxY].
      * Precomputed at bake so the per-frame fill + shadow viewport-cull
      * checks don't iterate the polygon. Required so callers don't have
@@ -55,6 +66,27 @@ export interface MountainBlob {
 const CELL_SIZE = 12;
 const ISO_THRESHOLD = 1.0;
 const FIELD_Y_SQUISH = 0.7;
+// P066 — target vertex count for shadow-only simplified polygons. The
+// ramp shadow path projects every vertex through a non-affine warp
+// (tracePolygon), so the per-frame cost scales linearly with vert
+// count. 64 keeps silhouettes faithful for shadow purposes (where
+// only the outline matters) while cutting 5000-vert peak blobs
+// down 80×.
+const SIMPLE_TARGET = 64;
+
+/**
+ * P066 — step-decimate a polygon to ~target verts. Keeps every Nth
+ * vertex where N is chosen so the output length is just above target.
+ * Fast (O(n)) and good enough for silhouette work; if the perceptual
+ * loss ever shows up we can swap in Douglas-Peucker.
+ */
+function decimatePolygon(poly: number[][], target: number): number[][] {
+    if (poly.length <= target) return poly;
+    const step = Math.ceil(poly.length / target);
+    const out: number[][] = [];
+    for (let i = 0; i < poly.length; i += step) out.push(poly[i]);
+    return out;
+}
 
 interface FieldSource {
     cx: number; cy: number;
@@ -275,6 +307,7 @@ function marchAndStitch(
         blobs.push({
             layer,
             polygon: poly,
+            simplePolygon: decimatePolygon(poly, SIMPLE_TARGET),
             aabb: [bMinX, bMinY, bMaxX, bMaxY],
             dominantFeatureId: dom.featureId,
             fillCss: dom.fillCss,

@@ -1206,7 +1206,12 @@ export class WorldRenderer {
             const padX = Math.abs(lightDirX) * worstH;
             const padY = Math.abs(lightDirY) * worstH;
             for (const blob of blobs) {
-                const poly = blob.polygon;
+                // P066 — use the bake-time decimated polygon for ramp
+                // shadow projection. tracePolygon does per-vertex non-
+                // affine projection through the tilted warp, so cost
+                // scales linearly with vert count. Peak blobs were up
+                // to 5500 verts; SIMPLE_TARGET caps at ~64.
+                const poly = blob.simplePolygon;
                 if (poly.length < 3) continue;
                 const a = blob.aabb;
                 if (a[2] + padX < warpMinX || a[0] - padX > warpMaxX) { mRampC++; continue; }
