@@ -25,3 +25,4 @@ Last synced: 2026-05-24
 | 18 | ramps-first-class | 3/3 | Complete (2026-05-24 — smooth car renderLayer lerp + editable rampLengthFraction + portal-kind retired) |
 | 19 | simple-shadows | 5/5 | Complete (2026-05-24 — global light + per-track override, car / mountain / decoration shadows, visible-rect culling) |
 | 20 | parallax-bg-editor | 5/5 | Complete (2026-05-24 — BackgroundLayer model, renderer integration, editor panel, load-preset, legacy migration + deepBg absorption) |
+| 21 | collectibles-and-boost | 0/5 | In Progress (2026-05-29 — glowing orb collectibles, +10 boost with 5s exponential decay, multiplayer-synced) |

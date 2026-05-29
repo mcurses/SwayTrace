@@ -25,78 +25,87 @@ it returns to normal as the boost naturally decays away.
 
 ## Stories
 
-### 21.1 Data model + server spawn invariant
+### 21.1 Data model + deterministic spawn helper
 
-**Goal:** server owns the canonical list of alive collectibles and keeps
-exactly 2 alive at all times. Spawn picks a random centerline sample +
-lateral offset; pickup removes one and spawns a replacement.
-
-ACs:
-- [ ] `Collectible` interface: `{ id, x, y, layer }` (start with layer=0)
-- [ ] Server maintains an in-memory `Collectible[]` keyed by current track
-- [ ] On track-bundle load, server seeds the list to 2 alive
-- [ ] Server exposes a "pickup" message handler: removes the collectible by id and spawns a fresh one
-- [ ] Spawn helper: pick a random centerline sample from the track centerline (via track bundle), apply random lateral offset within `±(roadWidth/2 - SAFETY_MARGIN)` so orbs never touch the wall
-- [ ] Spawn helper rejects positions inside no-spawn zones if any are obvious (e.g., start/finish if relevant — best-effort)
-- [ ] Server broadcasts the current list to clients on connect + on every change
-
-### 21.2 Client receives collectibles + renders the glowing orb
-
-**Goal:** clients receive the spawn list, render orbs at the given world coords.
+**Goal:** pure unit-testable spawn logic. Given a seed + centerline data,
+returns a world XY on the road with a safe lateral offset. Multiplayer
+later piggybacks on this by broadcasting seeds.
 
 ACs:
-- [ ] Client subscribes to the collectibles broadcast
-- [ ] `CollectibleRenderer` (or extension of an existing decor renderer) draws each as a glowing orb at world coords, scaled by parallax of its layer
-- [ ] Orb look: radial gradient core + halo, gentle pulse animation (sine on radius/alpha, ~1Hz)
-- [ ] Drawn AFTER the layer surface + ABOVE trails so it sits on the road visibly
-- [ ] No visible jitter as the orb is fully world-positioned (no per-frame motion of its own besides the pulse)
-- [ ] Renders correctly under day-cycle (works in both bright noon and dim atmosphere)
+- [ ] `Collectible` interface: `{ id: string; seed: number; x: number; y: number; layer: number }` (v1: layer always 0)
+- [ ] Pure function `spawnCollectible(seed, centerline) → { x, y, layer }` in a new module (e.g. `src/game/collectibles/spawn.ts`)
+  - `centerline` = `{ samples: {x,y}[]; widthSeries: number[]; halfWidth: number }`
+  - Uses `mulberry32(seed)` (same PRNG family the project already uses for particles) so the same seed produces the same XY
+- [ ] Picks a random sample index, then a lateral offset within `±(localHalfWidth - SAFETY_MARGIN)` along the centerline normal (computed from neighboring samples) → orb sits on the road, not on the wall
+- [ ] `Track` exposes a public accessor `getCenterlineForSpawn()` returning the centerline data the spawn function needs
+- [ ] Jest tests cover: same seed = same xy; lateral offset stays within road; degenerate single-sample centerline returns the sample point unmoved
 
-### 21.3 Pickup detection + multiplayer race resolution
+### 21.2 Client-local collectible list + render the glowing orb
 
-**Goal:** when a local player's car drives over an orb, fire the pickup
-message to the server. Server adjudicates (first-write-wins), broadcasts
-the removal, and the visual disappears for everyone.
-
-ACs:
-- [ ] Per-frame circle-collision check between local car bbox and each orb (small fixed pickup radius, e.g. 25 world units, tuned to feel generous but not vacuum-cleaner)
-- [ ] On hit, client sends `pickup` message with `collectibleId`
-- [ ] Server removes the collectible if still present; otherwise drops the message (race with another player who picked up first)
-- [ ] All clients see the orb disappear within one server-broadcast cycle
-- [ ] No double-pickup: if two players hit on the same frame, only one gets the boost
-
-### 21.4 Pickup VFX — sparkle + smoke burst
-
-**Goal:** when a collectible is removed, every client renders a burst of
-sparks + smoke at its position. Generous but not GPU-killing — respect
-the particle pool cap (P061: 1200) so big multi-player chains don't
-blow the budget.
+**Goal:** client-only MVP — locally maintain 2 collectibles, render
+them as glowing orbs. No network yet; just see them on screen.
 
 ACs:
-- [ ] New particle stage `pickupBurst` (or `collectibleBurst`) defined in `SparkConfig` + `SmokeConfig`
-  - Sparks: ~40-60 per burst, fast outward radial speed, ~600ms TTL, bright warm colour matching the orb glow
-  - Smoke: ~15-25 per burst, slower upward bias, ~1500ms TTL, soft colour
-- [ ] Burst spawned from server broadcast (so all clients see it at the same spot, not just the picker)
-- [ ] Burst position = orb's last known position
-- [ ] Particle counts tuned so the burst feels celebratory but never pushes the active count past the existing pool cap
-- [ ] Burst includes BOTH sparks and smoke (user explicitly asked for both)
+- [ ] `Game` (or a new `CollectibleController`) owns a `Collectible[]` (always exactly 2 alive locally, no server yet)
+- [ ] Initial seed via `Math.random()` for v1; later replaced by server-broadcast seed in 21.5
+- [ ] Orb rendered each frame at each collectible's world XY:
+  - Radial gradient core (bright warm colour) + soft halo
+  - Gentle pulse: radius and alpha modulated by `sin(now / 500)` at ~1Hz amplitude
+- [ ] Drawn AFTER the layer surface + AFTER trails so it visually sits on the road
+- [ ] No frame-to-frame jitter (orb position is static in world coords)
+- [ ] Works under both bright and dim day-cycle (no atmosphere-mode-specific bugs)
 
-### 21.5 Local speed boost: +10 unit impulse with exponential decay
+### 21.3 Pickup detection + particle burst
+
+**Goal:** drive over an orb, the orb disappears, sparkle+smoke burst at
+that spot, a fresh orb spawns elsewhere. Still single-player; no
+network arbitration yet.
+
+ACs:
+- [ ] Per-frame circle-collision check between local car position and each collectible (PICKUP_RADIUS = 25 world units — generous but not vacuum-cleaner)
+- [ ] On hit: emit a `collectiblePickup` event with the collectible's XY, remove from list, spawn replacement (with fresh seed)
+- [ ] New particle stage `collectibleBurst` defined in `SparkConfig` + `SmokeConfig`:
+  - Sparks: 40-60 per burst, fast radial speed, ~600ms TTL, bright warm colour
+  - Smoke: 15-25 per burst, slow upward bias, ~1500ms TTL, soft colour
+- [ ] Burst spawned at the pickup XY via the existing `SparkEmitter` so it rides the established replication pathway
+- [ ] Particle counts respect P061 pool cap (well under 1200 even when both orbs picked simultaneously)
+- [ ] List invariant: ALWAYS exactly 2 orbs alive after any pickup
+
+### 21.4 Local speed boost: +10 impulse with exponential decay
 
 **Goal:** the picking player gets an instant velocity bump of +10
-units/sec along their current heading. Max-speed cap is lifted during
-the boost. Velocity decays back to the natural cap via exponential
-decay over ~5s.
+units/sec along current heading. Max-speed cap is lifted during the
+boost so the overshoot survives. Velocity decays back to the natural
+cap via exponential decay over ~5s.
 
 ACs:
-- [ ] Picking player's `Car` velocity gets +10 units added in the direction of current velocity (no direction change if stationary — degenerate case: skip the impulse or apply along car.angle)
-- [ ] New `boostOvershootMs` field on Car (or similar) — starts at 5000ms when picked
-- [ ] While `boostOvershootMs > 0`: physics max-speed cap is lifted (or set to `current_speed`, whichever is higher, so we never snap-cap downward)
-- [ ] `boostOvershootMs` decreases by `dt` each physics step
-- [ ] Decay: at the start of each physics step, if `speed > natural_max`, apply `speed *= exp(-dt/τ)` toward natural_max, with τ chosen so 5s ≈ 99% return to baseline (τ ≈ 1000ms gives `exp(-5) ≈ 0.7%` residual)
-- [ ] Once `boostOvershootMs == 0` AND `speed <= natural_max`, cap returns to normal hard cap
-- [ ] Pickup during an already-active boost STACKS (adds another +10, resets the 5s timer) — feels rewarding for chained pickups
-- [ ] Boost state does NOT need to be networked for v1 — only the picker feels it; remote players see normal-speed remote car (they get their own boost if they pick)
+- [ ] On pickup, Car's velocity gets +10 added along its CURRENT velocity direction (use `car.angle` as fallback if stationary)
+- [ ] New `boostOvershootMs: number` field on Car, set to 5000 on pickup
+- [ ] While `boostOvershootMs > 0`: the natural max-speed cap is **lifted** — i.e. don't clamp the car's velocity magnitude downward
+- [ ] Each physics step: `boostOvershootMs -= dt`. Also: if current speed > natural_max, apply `speed *= exp(-dt / τ)` with τ such that ~99% return after 5s (τ ≈ 1000ms)
+- [ ] When `boostOvershootMs ≤ 0` AND speed ≤ natural_max: normal hard cap resumes
+- [ ] Stacking: pickup during an active boost adds another +10 and resets the timer to 5000ms (rewards chains)
+- [ ] Boost state is purely local — no protocol change. Remote players see the picker's normal `vx/vy` from `CarState` (already serialised post-cap), so the overshoot is the picker's own visual + handling
+- [ ] Jest test on a pure helper for the decay math: given starting speed > natural_max, after 5 sim seconds at dt=8.33ms, speed is within 1% of natural_max
+
+### 21.5 Server-authoritative spawn + multiplayer sync
+
+**Goal:** swap the local "always 2 alive" logic for a server-owned list.
+All clients see the same orbs at the same positions because the server
+broadcasts the seeds; each client computes XY locally with the shared
+spawn helper from 21.1.
+
+ACs:
+- [ ] Server holds an in-memory `Collectible[]` (always exactly 2; ids unique). Seed list seeded at startup
+- [ ] New WS message types (added to `player.proto` or via a new envelope message):
+  - server → client: `CollectiblesState { items: { id, seed }[] }` broadcast on connect + on every change
+  - client → server: `CollectiblePickup { id }`
+- [ ] Server pickup handler: if id is still in list, remove it and add a fresh `{ id, seed: random32() }` so length stays 2. If id is gone (lost race), no-op. Broadcast the new list either way (idempotent)
+- [ ] Client subscribes to `CollectiblesState` and replaces its local list with the server's
+- [ ] Client pickup: instead of removing locally, sends `CollectiblePickup { id }` and waits for the server broadcast to actually remove (or removes optimistically + reconciles)
+- [ ] Particle burst still plays for all clients on the pickup point — server broadcast triggers it (or piggyback on existing SparkBurst replication if we emit the burst on the picker side)
+- [ ] Boost only applies to the picker (no networking needed for that — covered in 21.4)
+- [ ] Two clients in the same room: see the same 2 orbs at the same XY; if one picks, both see it disappear within one broadcast cycle; new orb appears elsewhere in same broadcast
 
 ## Out of scope (v1)
 
