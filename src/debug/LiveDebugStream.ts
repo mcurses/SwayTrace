@@ -116,4 +116,20 @@ if (typeof window !== 'undefined') {
         }
     } catch (_) { /* SSR or malformed URL — ignore */ }
     (window as any).__SWAYTRACE_LIVE_DEBUG__ = liveDebug;
+    // P065 — global helper to tag a run with a human-readable label so
+    // the analyst can find it in the log later. Each call emits a
+    // `debugLabel` event with `label`, the current performance.now(), and
+    // tServer (set on the server side). The intended workflow:
+    //   1. user reloads with ?debug=1
+    //   2. user types `debugLabel('myExperiment')` in DevTools
+    //   3. user plays
+    //   4. user reloads (= ends the labeled run)
+    // The analyst pairs label tServers with subsequent stream/perfFrame
+    // events up to the next page-reload gap.
+    (window as any).debugLabel = (label: string) => {
+        const ev = { t: performance.now(), kind: 'debugLabel', label: String(label) };
+        liveDebug.emit(ev);
+        // eslint-disable-next-line no-console
+        console.log(`[debugLabel] ${label}`);
+    };
 }
