@@ -431,6 +431,19 @@ class Track {
     }
 
     /**
+     * E21.1 — Read-only centerline data shaped for the collectible
+     * spawn helper. Returns the same arrays held privately; callers
+     * must not mutate them.
+     */
+    public getCenterlineForSpawn(): { samples: { x: number; y: number }[]; widthSeries: number[]; halfWidth: number } {
+        return {
+            samples: this.centerlineSamples,
+            widthSeries: this.centerlineWidthSeries,
+            halfWidth: this.centerlineHalfWidth,
+        };
+    }
+
+    /**
      * E12.2 — Walk the centerline ahead of (x, y) in the (vx, vy) direction
      * and return the MAX layer seen across the next `lookahead` samples.
      * Returns null when no centerline has been installed.

@@ -32,13 +32,13 @@ returns a world XY on the road with a safe lateral offset. Multiplayer
 later piggybacks on this by broadcasting seeds.
 
 ACs:
-- [ ] `Collectible` interface: `{ id: string; seed: number; x: number; y: number; layer: number }` (v1: layer always 0)
-- [ ] Pure function `spawnCollectible(seed, centerline) → { x, y, layer }` in a new module (e.g. `src/game/collectibles/spawn.ts`)
-  - `centerline` = `{ samples: {x,y}[]; widthSeries: number[]; halfWidth: number }`
-  - Uses `mulberry32(seed)` (same PRNG family the project already uses for particles) so the same seed produces the same XY
-- [ ] Picks a random sample index, then a lateral offset within `±(localHalfWidth - SAFETY_MARGIN)` along the centerline normal (computed from neighboring samples) → orb sits on the road, not on the wall
-- [ ] `Track` exposes a public accessor `getCenterlineForSpawn()` returning the centerline data the spawn function needs
-- [ ] Jest tests cover: same seed = same xy; lateral offset stays within road; degenerate single-sample centerline returns the sample point unmoved
+- [x] `Collectible` interface: `{ id: string; seed: number; x: number; y: number; layer: number }` (v1: layer always 0) — `src/collectibles/spawn.ts`
+- [x] Pure function `spawnCollectible(seed, centerline) → { x, y, layer }` in a new module (`src/collectibles/spawn.ts`)
+  - `centerline` = `{ samples: {x,y}[]; widthSeries: number[]; halfWidth: number }` (typed as `CenterlineForSpawn`)
+  - Uses `mulberry32(seed)` re-implemented locally (matching the particle system's family) so same seed = same XY
+- [x] Picks a random sample index, then a lateral offset within `±(localHalfWidth - SAFETY_MARGIN)` along the centerline normal (derived from neighbouring samples)
+- [x] `Track.getCenterlineForSpawn()` added — returns the private centerline data shaped for the spawn helper
+- [x] 7 Jest tests cover: same seed = same xy; different seeds = different xy; lateral within road; x within span; layer == 0; single-sample returns sample unmoved; empty centerline returns origin
 
 ### 21.2 Client-local collectible list + render the glowing orb
 
