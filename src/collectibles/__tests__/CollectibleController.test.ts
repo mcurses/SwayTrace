@@ -7,7 +7,7 @@ function straightCenterline(): CenterlineForSpawn {
     const widthSeries = [];
     for (let i = 0; i <= 20; i++) {
         samples.push({ x: i * 50, y: 0 });
-        widthSeries.push(80);
+        widthSeries.push(1); // unitless multiplier — matches production
     }
     return { samples, widthSeries, halfWidth: 40 };
 }

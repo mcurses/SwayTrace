@@ -20,9 +20,14 @@ export interface Collectible {
 export interface CenterlineForSpawn {
     /** Resampled centerline points in world coords. */
     samples: { x: number; y: number }[];
-    /** Per-sample full road width (same length as `samples`). */
+    /**
+     * Per-sample WIDTH MULTIPLIER (unitless, typically ~1.0). Same length
+     * as `samples`. The actual half-width at sample i is
+     *     halfWidth * widthSeries[i]
+     * (matching the convention in AutoShrink.ts:53 and Track.ts:792).
+     */
     widthSeries: number[];
-    /** Default half-width fallback when widthSeries is absent or zero. */
+    /** Base half-width in world units (multiplied by widthSeries[i] for the local value). */
     halfWidth: number;
 }
 
@@ -78,9 +83,16 @@ export function spawnCollectible(
     const ny = tx / tLen;
 
     // Lateral offset ∈ [-1, 1] × usable half-width (after safety margin).
-    const fullWidth = centerline.widthSeries[idx] ?? centerline.halfWidth * 2;
-    const localHalf = fullWidth * 0.5;
-    const usable = Math.max(0, localHalf - SAFETY_MARGIN);
+    // P067 — widthSeries[idx] is a unitless MULTIPLIER (~1.0), NOT a
+    // world-unit width. Real road half-width at this sample is
+    // `halfWidth * widthSeries[idx]`. Previous code treated the multiplier
+    // as a width directly, which collapsed `usable` to 0 (orbs always
+    // landed on the centerline) — or worse, ended up on the wrong scale
+    // entirely. See AutoShrink.ts:53 / Track.ts:792 for the same
+    // formula used by collision + grain rendering.
+    const widthMult = centerline.widthSeries[idx] ?? 1;
+    const localHalfWidth = centerline.halfWidth * widthMult;
+    const usable = Math.max(0, localHalfWidth - SAFETY_MARGIN);
     const lateral = (rng() * 2 - 1) * usable;
 
     return {

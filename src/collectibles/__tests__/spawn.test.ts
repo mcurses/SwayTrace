@@ -4,13 +4,14 @@ import { spawnCollectible, CenterlineForSpawn, SAFETY_MARGIN } from "../spawn";
 /**
  * Synthetic straight centerline along +X, constant width.
  * Sample at (0,0), (50,0), (100,0), ..., (1000,0).
+ * widthSeries entries are unitless multipliers (production: ~1.0).
  */
-function straightCenterline(halfWidth = 40): CenterlineForSpawn {
+function straightCenterline(halfWidth = 40, widthMult = 1): CenterlineForSpawn {
     const samples: { x: number; y: number }[] = [];
     const widthSeries: number[] = [];
     for (let i = 0; i <= 20; i++) {
         samples.push({ x: i * 50, y: 0 });
-        widthSeries.push(halfWidth * 2);
+        widthSeries.push(widthMult);
     }
     return { samples, widthSeries, halfWidth };
 }
@@ -33,12 +34,33 @@ describe("spawnCollectible", () => {
     });
 
     test("spawn point sits inside the road (lateral offset clamped to halfWidth - margin)", () => {
-        const c = straightCenterline(40);
+        const c = straightCenterline(40); // halfWidth=40, multiplier defaults to 1
         // Straight along +X means the centerline normal is along ±Y.
         // The spawn's y coord IS the lateral offset for this centerline.
         for (let seed = 1; seed < 100; seed++) {
             const p = spawnCollectible(seed, c);
             expect(Math.abs(p.y)).toBeLessThanOrEqual(40 - SAFETY_MARGIN + 1e-6);
+        }
+    });
+
+    test("P067 — widthSeries entries are multipliers, not absolute widths", () => {
+        // Production: halfWidth = defaultWidth/2 * EDITOR_TO_WORLD_SCALE,
+        // widthSeries[i] is a unitless multiplier (~1.0). Local half-width
+        // at sample i should be halfWidth * widthSeries[i].
+        const c = straightCenterline(360, 1.0); // 360 = 120/2 * 6 (production-ish)
+        for (let seed = 1; seed < 100; seed++) {
+            const p = spawnCollectible(seed, c);
+            // Expect lateral within ±(360 - 20) = ±340
+            expect(Math.abs(p.y)).toBeLessThanOrEqual(340 + 1e-6);
+        }
+    });
+
+    test("P067 — narrowed sample (multiplier 0.5) shrinks the spawn band proportionally", () => {
+        const c = straightCenterline(360, 0.5);
+        // localHalf = 360 * 0.5 = 180, usable = 180 - 20 = 160
+        for (let seed = 1; seed < 100; seed++) {
+            const p = spawnCollectible(seed, c);
+            expect(Math.abs(p.y)).toBeLessThanOrEqual(160 + 1e-6);
         }
     });
 
