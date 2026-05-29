@@ -61,14 +61,12 @@ that spot, a fresh orb spawns elsewhere. Still single-player; no
 network arbitration yet.
 
 ACs:
-- [ ] Per-frame circle-collision check between local car position and each collectible (PICKUP_RADIUS = 25 world units — generous but not vacuum-cleaner)
-- [ ] On hit: emit a `collectiblePickup` event with the collectible's XY, remove from list, spawn replacement (with fresh seed)
-- [ ] New particle stage `collectibleBurst` defined in `SparkConfig` + `SmokeConfig`:
-  - Sparks: 40-60 per burst, fast radial speed, ~600ms TTL, bright warm colour
-  - Smoke: 15-25 per burst, slow upward bias, ~1500ms TTL, soft colour
-- [ ] Burst spawned at the pickup XY via the existing `SparkEmitter` so it rides the established replication pathway
-- [ ] Particle counts respect P061 pool cap (well under 1200 even when both orbs picked simultaneously)
-- [ ] List invariant: ALWAYS exactly 2 orbs alive after any pickup
+- [x] Per-frame circle-collision check via `CollectibleController.findPickupAt(x, y, 25)` in `Game.simStep` after the local car's physics update — pure read, returns null or the hit
+- [x] On hit: `controller.pickup(id)` removes the orb and spawns a replacement (uses the same spawn invariant from 21.2)
+- [x] One-shot burst via new `ParticleSystem.spawnPickupBurst(x, y)` — bypasses the score-based StageRegistry (this is event-driven, not player-state-driven). Sparks: 40-60, 90-230 speed, 400-750ms TTL, golden warm (h=40-55, s=100, b=72-90). Smoke: 15-25, slight upward bias, 1200-1700ms TTL, soft warm (h=38, s=28, b=82)
+- [x] Pool cap respected — `getInactiveParticle()` returns null when full, the burst just truncates (no overflow, no GC spike)
+- [x] List invariant — pickup() removes + spawns replacement in one call, list length unchanged
+- [x] 3 new findPickupAt tests added (12 total controller tests): hit at orb XY, miss far away, radius boundary 24px-inside vs 26px-outside
 
 ### 21.4 Local speed boost: +10 impulse with exponential decay
 

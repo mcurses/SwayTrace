@@ -83,6 +83,31 @@ describe("CollectibleController", () => {
         expect(c.getActive().length).toBe(0);
     });
 
+    test("findPickupAt returns the collectible when car is inside radius", () => {
+        const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4]) });
+        c.setCenterline(straightCenterline());
+        const first = c.getActive()[0];
+        // Standing exactly on the orb → hit.
+        const hit = c.findPickupAt(first.x, first.y, 25);
+        expect(hit?.id).toBe(first.id);
+    });
+
+    test("findPickupAt returns null when car is outside radius", () => {
+        const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4]) });
+        c.setCenterline(straightCenterline());
+        expect(c.findPickupAt(99999, 99999, 25)).toBeNull();
+    });
+
+    test("findPickupAt respects the radius boundary", () => {
+        const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4]) });
+        c.setCenterline(straightCenterline());
+        const first = c.getActive()[0];
+        // 24 units away → inside radius 25.
+        expect(c.findPickupAt(first.x + 24, first.y, 25)?.id).toBe(first.id);
+        // 26 units away → outside radius 25.
+        expect(c.findPickupAt(first.x + 26, first.y, 25)).toBeNull();
+    });
+
     test("ids never repeat across pickups", () => {
         const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) });
         c.setCenterline(straightCenterline());

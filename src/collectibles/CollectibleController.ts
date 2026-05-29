@@ -60,6 +60,21 @@ export class CollectibleController {
         return true;
     }
 
+    /**
+     * E21.3 — find the first alive collectible within `pickupRadius`
+     * of (x, y). Returns the matching collectible or null. Pure
+     * read (does not remove). Caller decides whether to `pickup(id)`.
+     */
+    findPickupAt(x: number, y: number, pickupRadius: number): Collectible | null {
+        const rSq = pickupRadius * pickupRadius;
+        for (const c of this.items) {
+            const dx = x - c.x;
+            const dy = y - c.y;
+            if (dx * dx + dy * dy <= rSq) return c;
+        }
+        return null;
+    }
+
     private spawnOne(): void {
         if (!this.centerline) return;
         const seed = (this.rng() * 0xffffffff) >>> 0;

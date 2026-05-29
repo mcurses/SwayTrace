@@ -164,9 +164,81 @@ export class ParticleSystem {
         }
 
         // Update player particle count
+        // (continues below — left intact)
         if (playerId) {
             const newCount = (this.playerParticleCounts.get(playerId) || 0) + burst.count;
             this.playerParticleCounts.set(playerId, newCount);
+        }
+    }
+
+    /**
+     * E21.3 — one-shot pickup burst at (x, y). Spawns 40-60 sparks
+     * radially + 15-25 smoke puffs with slight upward bias. Bypasses
+     * the score-based StageRegistry (this burst is event-driven, not
+     * player-state-driven) and writes directly into the particle pool.
+     * Respects the global pool cap; if the pool is full, the burst is
+     * truncated (no overflow, no GC spike).
+     */
+    spawnPickupBurst(x: number, y: number): void {
+        // Sparks — fast outward radial, warm warm warm.
+        const sparkCount = 40 + Math.floor(Math.random() * 21); // 40..60
+        for (let i = 0; i < sparkCount; i++) {
+            const p = this.getInactiveParticle();
+            if (!p) break;
+            const angle = (i / sparkCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
+            const speed = 90 + Math.random() * 140;
+            p.x = x; p.y = y;
+            p.vx = Math.cos(angle) * speed;
+            p.vy = Math.sin(angle) * speed;
+            p.size = 2 + Math.random() * 1.5;
+            p.ageMs = 0;
+            p.ttlMs = 400 + Math.floor(Math.random() * 350);
+            p.h = 40 + Math.random() * 15;  // golden warm
+            p.s = 100;
+            p.b = 72 + Math.random() * 18;
+            p.a0 = 0.9;
+            p.dragPerSecond = 0.35;
+            p.followFactor = 0;
+            p.type = 'spark';
+            p.composite = null;
+            p.growthRate = 0;
+            p.anisotropy = 1;
+            p.turbulenceAmp = 0;
+            p.turbulenceFreq = 0;
+            p.swirlPerSecond = 0;
+            p.noisePhase = 0;
+            if (!p.active) this.activeCount++;
+            p.active = true;
+        }
+        // Smoke — slower, slight upward bias.
+        const smokeCount = 15 + Math.floor(Math.random() * 11); // 15..25
+        for (let i = 0; i < smokeCount; i++) {
+            const p = this.getInactiveParticle();
+            if (!p) break;
+            const angle = (i / smokeCount) * Math.PI * 2 + Math.random() * 0.3;
+            const speed = 18 + Math.random() * 26;
+            p.x = x; p.y = y;
+            p.vx = Math.cos(angle) * speed;
+            p.vy = Math.sin(angle) * speed - 25;
+            p.size = 10 + Math.random() * 10;
+            p.ageMs = 0;
+            p.ttlMs = 1200 + Math.floor(Math.random() * 500);
+            p.h = 38;
+            p.s = 28;
+            p.b = 82;
+            p.a0 = 0.55;
+            p.dragPerSecond = 0.85;
+            p.followFactor = 0;
+            p.type = 'smoke';
+            p.composite = 'source-over';
+            p.growthRate = 28;
+            p.anisotropy = 1;
+            p.turbulenceAmp = 0;
+            p.turbulenceFreq = 0;
+            p.swirlPerSecond = 0;
+            p.noisePhase = Math.random() * Math.PI * 2;
+            if (!p.active) this.activeCount++;
+            p.active = true;
         }
     }
 

@@ -460,6 +460,15 @@ class Game {
         // Capture current position after physics update and update lap timing
         const curPosForLap = { x: localPlayer.car.position.x, y: localPlayer.car.position.y };
         const lapRes = this.playerManager.updateLapTiming(prevPosForLap, curPosForLap, Date.now(), this.session.trackName);
+
+        // E21.3 — collectible pickup detection (single-player MVP; 21.5
+        // moves arbitration server-side). Fires at most one pickup per
+        // physics step (rare to overlap two at the 25-unit radius).
+        const hit = this.collectibleController.findPickupAt(curPosForLap.x, curPosForLap.y, 25);
+        if (hit && this.collectibleController.pickup(hit.id)) {
+            this.particleSystem.spawnPickupBurst(hit.x, hit.y);
+            // boost: applied in E21.4 (next story)
+        }
         
         // Handle lap completion popup
         if (lapRes?.lapCompleted && lapRes.lastLapMs != null && lapRes.prevBestLapMs != null) {
