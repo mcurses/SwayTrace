@@ -46,14 +46,13 @@ ACs:
 them as glowing orbs. No network yet; just see them on screen.
 
 ACs:
-- [ ] `Game` (or a new `CollectibleController`) owns a `Collectible[]` (always exactly 2 alive locally, no server yet)
-- [ ] Initial seed via `Math.random()` for v1; later replaced by server-broadcast seed in 21.5
-- [ ] Orb rendered each frame at each collectible's world XY:
-  - Radial gradient core (bright warm colour) + soft halo
-  - Gentle pulse: radius and alpha modulated by `sin(now / 500)` at ~1Hz amplitude
-- [ ] Drawn AFTER the layer surface + AFTER trails so it visually sits on the road
-- [ ] No frame-to-frame jitter (orb position is static in world coords)
-- [ ] Works under both bright and dim day-cycle (no atmosphere-mode-specific bugs)
+- [x] New `CollectibleController` (`src/collectibles/CollectibleController.ts`) owns `Collectible[]`, always exactly `maxAlive` (default 2)
+- [x] Initial seeds via `Math.random()` injected via `rng` constructor option (tests use deterministic seqRng)
+- [x] Orb rendered each frame via `WorldRenderer.drawCollectibleOrb`: warm radial-gradient core (sun yellow) + soft halo, gentle ~1Hz pulse on core radius + alpha
+- [x] Drawn inside the per-layer parallax transform, AFTER trails (so it sits on top of trail wash) and before the next layer's surface (a bridge above can cover it)
+- [x] No frame-to-frame jitter — orb XY is computed at bake (spawn) time and never moves; only the pulse modulates the visual
+- [x] Works under bright/dim day-cycle (no shadow-or-atmosphere-specific code paths touched)
+- [x] 9 Jest tests on the controller cover: starts empty; spawns maxAlive on setCenterline; custom maxAlive; unique ids; pickup removes + respawns (invariant); pickup returns false on missing id; null centerline clears; empty centerline stays empty; ids never repeat
 
 ### 21.3 Pickup detection + particle burst
 

@@ -113,6 +113,8 @@ export interface DrawFrameArgs {
     shadowStrength?: number;
     /** E20 — editable parallax background layers. When present, replaces legacy preset BG. */
     backgroundLayers?: import('../editor/EditorState').BackgroundLayer[];
+    /** E21.2 — alive collectibles to render as glowing orbs on the road. */
+    collectibles?: readonly import('../collectibles/spawn').Collectible[];
 }
 
 export class WorldRenderer {
@@ -1342,12 +1344,45 @@ export class WorldRenderer {
         return img;
     }
 
+    /**
+     * E21.2 — draw a single collectible orb at world (x,y) in the
+     * current ctx transform. Bright warm core + soft halo, gentle
+     * ~1Hz pulse on the core's radius and alpha. tNowMs drives the
+     * pulse so the orb breathes at a constant rate regardless of fps.
+     */
+    private drawCollectibleOrb(ctx: CanvasRenderingContext2D, x: number, y: number, tNowMs: number): void {
+        // Pulse: 0..1, period ~1.2s, sin-based smooth oscillation.
+        const phase = (tNowMs / 600) % (Math.PI * 2);
+        const pulse = 0.5 + 0.5 * Math.sin(phase); // 0..1
+        const coreR = 10 + pulse * 3;     // base 10, pulses to ~13 world units
+        const haloR = 30;                  // constant halo radius
+        const coreAlpha = 0.85 + pulse * 0.15; // 0.85..1.0
+        // Halo gradient (large soft falloff).
+        const haloGrad = ctx.createRadialGradient(x, y, 0, x, y, haloR);
+        haloGrad.addColorStop(0, `rgba(255, 220, 130, ${0.45 * (0.7 + pulse * 0.3)})`);
+        haloGrad.addColorStop(0.4, `rgba(255, 200, 80, ${0.18 * (0.7 + pulse * 0.3)})`);
+        haloGrad.addColorStop(1, 'rgba(255, 200, 80, 0)');
+        ctx.fillStyle = haloGrad;
+        ctx.beginPath();
+        ctx.arc(x, y, haloR, 0, Math.PI * 2);
+        ctx.fill();
+        // Core (small bright disk on top of the halo).
+        const coreGrad = ctx.createRadialGradient(x, y, 0, x, y, coreR);
+        coreGrad.addColorStop(0, `rgba(255, 252, 220, ${coreAlpha})`);
+        coreGrad.addColorStop(0.6, `rgba(255, 220, 120, ${coreAlpha * 0.85})`);
+        coreGrad.addColorStop(1, 'rgba(255, 180, 60, 0)');
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(x, y, coreR, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
     /** P024 — debug HUD reads the prior frame's per-layer shadow state here. */
     public getLastShadowStats(): readonly ShadowStat[] {
         return this.lastShadowStats;
     }
 
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }): void {
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[]): void {
         // P024 — reset diagnostics; drawShadowsForReceiver appends per call.
         this.lastShadowStats = [];
         const MIN_ALPHA = 0.35;
@@ -1767,6 +1802,17 @@ export class WorldRenderer {
                     this.frameCompStats.trailMs += trlMs;
                 }
             }
+            // E21.2 — render any collectibles whose layer matches L.
+            // Drawn within this layer's parallax transform so the orb
+            // tracks the road's perspective. After trails so the orb
+            // sits visibly on top of any trail wash, before the next
+            // layer's surface so any higher layer (bridge) can cover it.
+            if (collectibles && collectibles.length > 0) {
+                for (const orb of collectibles) {
+                    if (orb.layer !== L) continue;
+                    this.drawCollectibleOrb(ctx, orb.x, orb.y, tNow);
+                }
+            }
             ctx.restore();
             if (debugOn) {
                 this.frameCompStats.layerIters++;
@@ -2006,7 +2052,7 @@ export class WorldRenderer {
         // E13.4 — composite renders surface and trails interleaved per
         // layer, so trails get covered by higher layers but revealed
         // alongside the surface when those layers fade.
-        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light, players);
+        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light, players, args.collectibles);
         const tCompositeEnd = mark();
 
         // E19.4 — decoration shadows. Drawn BEFORE the decoration

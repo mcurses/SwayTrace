@@ -21,6 +21,7 @@ import BackgroundData, { BACKGROUND_IMAGE_SOURCES } from "./components/Playfield
 import TiledCanvas from "./utils/TiledCanvas";
 import { Snapshot } from "./net/SnapshotBuffer";
 import { ParticleSystem } from "./particles/ParticleSystem";
+import { CollectibleController } from "./collectibles/CollectibleController";
 import { LapCounter } from "./race/LapCounter";
 import { ModeManager, Mode } from "./mode/ModeManager";
 import { EditorManager } from "./mode/EditorManager";
@@ -101,6 +102,10 @@ class Game {
     // alpha fade no longer fights the trails-wash overpaint.
     private trailsByLayer: Map<number, TiledCanvas> = new Map();
     private particleSystem: ParticleSystem;
+    // E21.2 — client-local collectibles list. Set/reset on track load
+    // via applyExtraRegions (where the centerline becomes available).
+    // E21.5 will replace local seeding with server broadcast.
+    private collectibleController: CollectibleController = new CollectibleController();
 
     private trailsOverdrawCounter: number;
     private background: Background;
@@ -684,6 +689,7 @@ class Game {
                 ? undefined : this.currentAtmosphere,
             shadowStrength: this.currentShadowStrength,
             backgroundLayers: this.currentBackgroundLayers,
+            collectibles: this.collectibleController.getActive(),
         });
 
         // P058 — restore the authoritative physics pose. Any code that
@@ -889,6 +895,11 @@ class Game {
             this.decorations = this.loadDecorationsForTrack(name);
             // E07.2: install extra layer regions and redraw the track surface.
             this.applyExtraRegions(name);
+            // E21.2 — seed the collectible list once the centerline is
+            // available (applyExtraRegions installs it on Track). For
+            // empty/legacy tracks without a centerline, the controller
+            // stays empty and the render pass no-ops.
+            this.collectibleController.setCenterline(this.track.getCenterlineForSpawn());
             // Chunked geometry exists only after applyExtraRegions runs — the
             // minimap was painted with empty/legacy bounds; repaint it now.
             if (this.miniMap && this.miniMapCtx) {

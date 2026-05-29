@@ -1,0 +1,99 @@
+import { describe, expect, test } from '@jest/globals';
+import { CollectibleController } from "../CollectibleController";
+import { CenterlineForSpawn } from "../spawn";
+
+function straightCenterline(): CenterlineForSpawn {
+    const samples = [];
+    const widthSeries = [];
+    for (let i = 0; i <= 20; i++) {
+        samples.push({ x: i * 50, y: 0 });
+        widthSeries.push(80);
+    }
+    return { samples, widthSeries, halfWidth: 40 };
+}
+
+// Deterministic rng for reproducible tests
+function seqRng(values: number[]): () => number {
+    let i = 0;
+    return () => values[i++ % values.length];
+}
+
+describe("CollectibleController", () => {
+    test("starts empty before centerline is set", () => {
+        const c = new CollectibleController();
+        expect(c.getActive().length).toBe(0);
+    });
+
+    test("setCenterline spawns maxAlive items", () => {
+        const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4]) });
+        c.setCenterline(straightCenterline());
+        expect(c.getActive().length).toBe(2);
+    });
+
+    test("custom maxAlive respected", () => {
+        const c = new CollectibleController({ maxAlive: 4, rng: seqRng([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]) });
+        c.setCenterline(straightCenterline());
+        expect(c.getActive().length).toBe(4);
+    });
+
+    test("each item has unique id + valid position fields", () => {
+        const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4]) });
+        c.setCenterline(straightCenterline());
+        const items = c.getActive();
+        expect(items[0].id).not.toBe(items[1].id);
+        for (const item of items) {
+            expect(typeof item.id).toBe('string');
+            expect(typeof item.seed).toBe('number');
+            expect(typeof item.x).toBe('number');
+            expect(typeof item.y).toBe('number');
+            expect(item.layer).toBe(0);
+        }
+    });
+
+    test("pickup removes the item and spawns a replacement (invariant: always maxAlive)", () => {
+        const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]) });
+        c.setCenterline(straightCenterline());
+        const before = c.getActive().slice();
+        expect(before.length).toBe(2);
+        const pickedId = before[0].id;
+        expect(c.pickup(pickedId)).toBe(true);
+        const after = c.getActive();
+        expect(after.length).toBe(2);
+        expect(after.find((x) => x.id === pickedId)).toBeUndefined();
+    });
+
+    test("pickup returns false when id not found (race already lost)", () => {
+        const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4]) });
+        c.setCenterline(straightCenterline());
+        expect(c.pickup("nonexistent")).toBe(false);
+        expect(c.getActive().length).toBe(2);
+    });
+
+    test("null centerline empties the list (track unload)", () => {
+        const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4]) });
+        c.setCenterline(straightCenterline());
+        expect(c.getActive().length).toBe(2);
+        c.setCenterline(null);
+        expect(c.getActive().length).toBe(0);
+    });
+
+    test("empty-sample centerline stays empty", () => {
+        const c = new CollectibleController();
+        c.setCenterline({ samples: [], widthSeries: [], halfWidth: 40 });
+        expect(c.getActive().length).toBe(0);
+    });
+
+    test("ids never repeat across pickups", () => {
+        const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) });
+        c.setCenterline(straightCenterline());
+        const seenIds = new Set<string>();
+        for (const item of c.getActive()) seenIds.add(item.id);
+        for (let i = 0; i < 5; i++) {
+            const target = c.getActive()[0].id;
+            c.pickup(target);
+            for (const item of c.getActive()) seenIds.add(item.id);
+        }
+        // Each unique id, plus the original 2, totals ≥ 7 (some overlap if any) — strict: 2 initial + 5 replacements = 7
+        expect(seenIds.size).toBe(7);
+    });
+});
