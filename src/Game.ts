@@ -280,7 +280,21 @@ class Game {
             },
             onRemove: (id) => this.playerManager.removePlayer(id),
             onDisconnect: () => this.eventBus.emit('network:disconnected'),
-            onError: (error) => this.eventBus.emit('runtime:error', { message: 'Network error', error })
+            onError: (error) => this.eventBus.emit('runtime:error', { message: 'Network error', error }),
+            // E21.5 — every PlayerState broadcast carries the server's
+            // authoritative collectibles list; reconcile locally.
+            onCollectiblesSnapshot: (items) => {
+                this.collectibleController.applyServerSnapshot(items);
+            },
+            // E21.5 — pickup-burst events from the server fire the burst
+            // on EVERY client at the orb's last XY. The picking client
+            // also rendered its own burst immediately for zero-latency
+            // feedback; duplicate visual on the picker is harmless.
+            onCollectibleBursts: (bursts) => {
+                for (const b of bursts) {
+                    this.particleSystem.spawnPickupBurst(b.x, b.y);
+                }
+            },
         }, this.effects);
 
         this.scheduler.add('netSend', SCHEDULER_INTERVALS.networkSendMs, () => {
@@ -462,21 +476,24 @@ class Game {
         const curPosForLap = { x: localPlayer.car.position.x, y: localPlayer.car.position.y };
         const lapRes = this.playerManager.updateLapTiming(prevPosForLap, curPosForLap, Date.now(), this.session.trackName);
 
-        // E21.3 — collectible pickup detection (single-player MVP; 21.5
-        // moves arbitration server-side). Fires at most one pickup per
-        // physics step (rare to overlap two at the 25-unit radius).
+        // E21.3 + E21.5 — collectible pickup detection.
+        // Picker effects (burst + boost) fire immediately for zero-RTT
+        // feedback. List arbitration is server-authoritative when
+        // connected: queue a pickup request and let the next server
+        // snapshot remove the orb + add the replacement. Offline
+        // fallback: remove locally so single-player still works.
         const hit = this.collectibleController.findPickupAt(curPosForLap.x, curPosForLap.y, 25);
-        if (hit && this.collectibleController.pickup(hit.id)) {
+        if (hit) {
             this.particleSystem.spawnPickupBurst(hit.x, hit.y);
-            // E21.4 — instant +10 impulse along current velocity. No
-            // explicit cap-lift or decay timer; the car's drag (linear
-            // + quadratic) provides the exponential falloff naturally,
-            // matching the "fast early, slow late" 5s feel the user asked
-            // for. Stacking via repeated pickup is implicit.
             localPlayer.car.velocity = applyBoostImpulse(
                 localPlayer.car.velocity,
                 localPlayer.car.angle,
             );
+            if (this.net.connected) {
+                this.net.queueCollectiblePickup(hit.id, hit.x, hit.y);
+            } else {
+                this.collectibleController.pickup(hit.id);
+            }
         }
         
         // Handle lap completion popup

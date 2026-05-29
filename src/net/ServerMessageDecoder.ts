@@ -19,6 +19,12 @@ export interface PlayerStateMessage {
   };
   stamps?: any[];
   bursts?: any[];
+  // E21.5 — server-authoritative collectibles broadcast attached to
+  // every PlayerState. `collectibles` = current alive list; `collectible
+  // Bursts` = pickup events the server just processed (each renders a
+  // burst at that XY on every client).
+  collectibles?: { id: string; seed: number }[];
+  collectibleBursts?: { x: number; y: number }[];
 }
 
 export class ServerMessageDecoder {

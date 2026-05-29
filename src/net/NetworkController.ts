@@ -21,6 +21,13 @@ export interface NetworkControllerCallbacks {
     onRemove: (id: string) => void;
     onDisconnect?: () => void;
     onError?: (error: unknown) => void;
+    // E21.5 — server broadcasts the authoritative collectibles list on
+    // every PlayerState (sender-agnostic). Clients reconcile their local
+    // CollectibleController.
+    onCollectiblesSnapshot?: (items: { id: string; seed: number }[]) => void;
+    // E21.5 — server attaches pickup-burst events so all clients render
+    // the burst at the orb's last XY, not just the picker.
+    onCollectibleBursts?: (bursts: { x: number; y: number }[]) => void;
 }
 
 /**
@@ -49,6 +56,10 @@ export class NetworkController {
     private pendingSmokeBursts: SparkBurst[] = [];
     private lastAngle: number = 0;
     private lastAngleTime: number = 0;
+    // E21.5 — one pending pickup request attached to the next outbound
+    // PlayerState. v1 assumes at most one pickup per network tick, which
+    // matches the per-physics-step "fires at most one pickup" guard.
+    private pendingPickup: { id: string; x: number; y: number } | null = null;
 
     constructor(callbacks: NetworkControllerCallbacks, effects: VisualEffectsController) {
         this.callbacks = callbacks;
@@ -73,6 +84,17 @@ export class NetworkController {
 
     stop(): void {
         // E04 will add explicit close + reconnect.
+    }
+
+    /**
+     * E21.5 — queue a pickup request to be attached to the next
+     * outbound PlayerState. Server arbitrates; if a remote client picked
+     * the same id first the request is a no-op there. The local client
+     * still gets its boost immediately (handled in Game), and reconciles
+     * the orb removal via the next broadcast.
+     */
+    queueCollectiblePickup(id: string, x: number, y: number): void {
+        this.pendingPickup = { id, x, y };
     }
 
     sendInput(player: Player): void {
@@ -139,6 +161,25 @@ export class NetworkController {
 
         this.effects.applyRemoteBursts(bursts, { score: snapshot.score }, playerState.id);
 
+        // E21.5 — surface the server's authoritative collectibles list +
+        // burst events to Game (via callbacks). Every PlayerState
+        // broadcast carries the full snapshot; the dispatch is idempotent
+        // so receiving from each player per frame is fine.
+        if (playerState.collectibles && playerState.collectibles.length > 0) {
+            this.callbacks.onCollectiblesSnapshot?.(
+                playerState.collectibles.map((c: { id: string; seed: number }) => ({
+                    id: c.id, seed: c.seed,
+                })),
+            );
+        }
+        if (playerState.collectibleBursts && playerState.collectibleBursts.length > 0) {
+            this.callbacks.onCollectibleBursts?.(
+                playerState.collectibleBursts.map((b: { x: number; y: number }) => ({
+                    x: b.x, y: b.y,
+                })),
+            );
+        }
+
         this.callbacks.onRemoteUpdate(playerState.id, snapshot, trailStamps);
     }
 
@@ -177,6 +218,11 @@ export class NetworkController {
 
         const score = player.score ? player.score : new Score();
 
+        // E21.5 — drain the pending pickup (if any) into the outbound
+        // message. The server processes it before stamping + broadcast.
+        const pickup = this.pendingPickup;
+        this.pendingPickup = null;
+
         const playerState = {
             id: player.id,
             name: player.name,
@@ -200,6 +246,9 @@ export class NetworkController {
                 targetTag: burst.targetTag,
             })),
             tMs: nowMs,
+            collectiblePickupId: pickup?.id ?? '',
+            collectiblePickupX: pickup?.x ?? 0,
+            collectiblePickupY: pickup?.y ?? 0,
         };
 
         const message = this.PlayerState.create(playerState);

@@ -61,6 +61,36 @@ export class CollectibleController {
     }
 
     /**
+     * E21.5 — replace the local list with the server's authoritative
+     * snapshot. Preserves XY of items whose id is already known (so
+     * the orb doesn't jitter if the server resends the same entry);
+     * computes XY from seed for newly-seen items using the current
+     * centerline. Items absent from the snapshot are removed.
+     * Caller must have called setCenterline first (otherwise newly-
+     * seen items can't be positioned and are skipped).
+     */
+    applyServerSnapshot(items: readonly { id: string; seed: number }[]): void {
+        if (!this.centerline || this.centerline.samples.length === 0) {
+            // Without centerline we can't position newly-seen items.
+            // Still drop unknown locals so we don't show stale orbs.
+            this.items = this.items.filter((c) => items.some((s) => s.id === c.id));
+            return;
+        }
+        const next: Collectible[] = [];
+        for (const srv of items) {
+            const existing = this.items.find((c) => c.id === srv.id);
+            if (existing) {
+                next.push(existing);
+                continue;
+            }
+            // New entry — compute XY from the server's seed locally.
+            const pos = spawnCollectible(srv.seed, this.centerline);
+            next.push({ id: srv.id, seed: srv.seed, x: pos.x, y: pos.y, layer: pos.layer });
+        }
+        this.items = next;
+    }
+
+    /**
      * E21.3 — find the first alive collectible within `pickupRadius`
      * of (x, y). Returns the matching collectible or null. Pure
      * read (does not remove). Caller decides whether to `pickup(id)`.

@@ -108,6 +108,38 @@ describe("CollectibleController", () => {
         expect(c.findPickupAt(first.x + 26, first.y, 25)).toBeNull();
     });
 
+    test("applyServerSnapshot adds new items + removes absent ones + preserves known XYs", () => {
+        const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4]) });
+        c.setCenterline(straightCenterline());
+        const localBefore = c.getActive().slice();
+        expect(localBefore.length).toBe(2);
+
+        // Server snapshot: includes one of our locals (preserves it) + a brand-new id.
+        c.applyServerSnapshot([
+            { id: localBefore[0].id, seed: localBefore[0].seed },
+            { id: 'server-new-1', seed: 0xdead1234 },
+        ]);
+        const after = c.getActive();
+        expect(after.length).toBe(2);
+        // Preserved entry keeps its position (no re-spawn).
+        const preserved = after.find((x) => x.id === localBefore[0].id);
+        expect(preserved?.x).toBeCloseTo(localBefore[0].x, 5);
+        expect(preserved?.y).toBeCloseTo(localBefore[0].y, 5);
+        // New entry computed from server seed.
+        const fresh = after.find((x) => x.id === 'server-new-1');
+        expect(fresh).toBeDefined();
+        // The other local item (not in snapshot) was removed.
+        expect(after.find((x) => x.id === localBefore[1].id)).toBeUndefined();
+    });
+
+    test("applyServerSnapshot with no centerline drops unknown locals", () => {
+        const c = new CollectibleController();
+        c.setCenterline({ samples: [], widthSeries: [], halfWidth: 40 });
+        c.applyServerSnapshot([{ id: 'srv-1', seed: 123 }]);
+        // Centerline empty → can't position new items; list stays empty.
+        expect(c.getActive().length).toBe(0);
+    });
+
     test("ids never repeat across pickups", () => {
         const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) });
         c.setCenterline(straightCenterline());

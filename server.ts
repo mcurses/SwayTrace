@@ -23,6 +23,24 @@ const wss = new WS.Server({ server, path: '/ws' });
 let PlayerState = null;
 const seqMap = new Map();
 
+// E21.5 — server-authoritative collectibles. Always MAX_ALIVE entries.
+// Each carries an opaque server-assigned id + a seed clients use to
+// compute world XY locally (server stays stateless w.r.t. track data).
+const COLLECTIBLE_MAX_ALIVE = 2;
+const collectibles: { id: string; seed: number }[] = [];
+function newCollectible(): { id: string; seed: number } {
+    return {
+        id: Math.random().toString(36).slice(2, 10),
+        seed: (Math.random() * 0xffffffff) >>> 0,
+    };
+}
+for (let i = 0; i < COLLECTIBLE_MAX_ALIVE; i++) collectibles.push(newCollectible());
+// Queue of pickup positions to attach to the next broadcast (so all
+// clients render the burst at the same world coord). Reset after each
+// broadcast. For v1 (~30 Hz traffic) a single-entry queue is enough;
+// `repeated` in the proto handles bursts arriving in the same tick.
+let pendingBurstQueue: { x: number; y: number }[] = [];
+
 protobuf.load(path.join(__dirname, 'src', 'assets', 'player.proto'), (err, root) => {
     if (err) {
         console.error("Failed to load protobuf:", err);
@@ -61,6 +79,39 @@ wss.on('connection', (ws) => {
 
             playerState.tServerMs = tServerMs;
             playerState.seq = seq;
+
+            // E21.5 — process the client's pickup request (if any) BEFORE
+            // attaching the broadcast snapshot, so the new collectibles
+            // list (with the replacement entry) is the one all clients
+            // see in this same broadcast cycle. Race: if two clients
+            // pickup the same id simultaneously, only the first arriving
+            // here removes it; the loser's id-not-in-list is a no-op.
+            const pickupId = playerState.collectiblePickupId || '';
+            const pickupX = playerState.collectiblePickupX || 0;
+            const pickupY = playerState.collectiblePickupY || 0;
+            // Strip the request fields so we don't echo them back on
+            // the broadcast (clients consume them only on outbound).
+            playerState.collectiblePickupId = '';
+            playerState.collectiblePickupX = 0;
+            playerState.collectiblePickupY = 0;
+            if (pickupId) {
+                const idx = collectibles.findIndex((c) => c.id === pickupId);
+                if (idx >= 0) {
+                    collectibles.splice(idx, 1);
+                    collectibles.push(newCollectible());
+                    // Picker reported the orb's world XY; queue a burst
+                    // event so all clients render the burst there. The
+                    // picker also renders locally (immediately, no RTT
+                    // wait) — duplicate visual on the picker is harmless.
+                    pendingBurstQueue.push({ x: pickupX, y: pickupY });
+                }
+            }
+
+            // E21.5 — attach the current collectibles snapshot + any
+            // pending burst events to every outgoing broadcast.
+            playerState.collectibles = collectibles.map((c) => ({ id: c.id, seed: c.seed }));
+            playerState.collectibleBursts = pendingBurstQueue.slice();
+            pendingBurstQueue = [];
 
             const stampedMessage = PlayerState.create(playerState);
             const stampedBuffer = PlayerState.encode(stampedMessage).finish();

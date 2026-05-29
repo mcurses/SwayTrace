@@ -92,16 +92,15 @@ broadcasts the seeds; each client computes XY locally with the shared
 spawn helper from 21.1.
 
 ACs:
-- [ ] Server holds an in-memory `Collectible[]` (always exactly 2; ids unique). Seed list seeded at startup
-- [ ] New WS message types (added to `player.proto` or via a new envelope message):
-  - server → client: `CollectiblesState { items: { id, seed }[] }` broadcast on connect + on every change
-  - client → server: `CollectiblePickup { id }`
-- [ ] Server pickup handler: if id is still in list, remove it and add a fresh `{ id, seed: random32() }` so length stays 2. If id is gone (lost race), no-op. Broadcast the new list either way (idempotent)
-- [ ] Client subscribes to `CollectiblesState` and replaces its local list with the server's
-- [ ] Client pickup: instead of removing locally, sends `CollectiblePickup { id }` and waits for the server broadcast to actually remove (or removes optimistically + reconciles)
-- [ ] Particle burst still plays for all clients on the pickup point — server broadcast triggers it (or piggyback on existing SparkBurst replication if we emit the burst on the picker side)
-- [ ] Boost only applies to the picker (no networking needed for that — covered in 21.4)
-- [ ] Two clients in the same room: see the same 2 orbs at the same XY; if one picks, both see it disappear within one broadcast cycle; new orb appears elsewhere in same broadcast
+- [x] Server holds an in-memory `Collectible[]` (always exactly 2, MAX_ALIVE constant). Seeded at startup with `newCollectible()`
+- [x] Protobuf extensions (player.proto): added `CollectibleEntry`, `CollectibleBurst` message types + 5 new PlayerState fields (collectibles, collectiblePickupId, collectiblePickupX, collectiblePickupY, collectibleBursts). Each PlayerState broadcast carries the server's authoritative snapshot.
+- [x] Server pickup handler: receives the broadcast (incl. pickupId + XY), if id is still in list removes + spawns replacement, queues a burst event with the picker-reported XY (server has no track data so the picker provides the XY). Re-broadcasts with new list + burst event attached.
+- [x] `CollectibleController.applyServerSnapshot(items)` replaces the local list with the server's, preserving XY of items whose id matches (no jitter on resends) and computing XY from seed for newly-seen items.
+- [x] Picker effects (burst + boost) fire immediately for zero-RTT feedback. List reconciliation waits for the next server snapshot (~30ms). Offline fallback: `controller.pickup(id)` runs locally if `net.connected` is false.
+- [x] Burst replication: server attaches `collectibleBursts: [{x, y}]` to the post-pickup broadcast. NetworkController dispatches via `onCollectibleBursts` → `particleSystem.spawnPickupBurst(x, y)` on every client. Picker also rendered immediately; duplicate visual on the picker is harmless.
+- [x] Boost stays local — no protocol change for the picker's overshoot. Remote players see normal vx/vy.
+- [x] Backward-compat guard: empty/missing `collectibles` field is ignored (so an old server doesn't accidentally clear the local list).
+- [x] 2 new applyServerSnapshot tests added (14 total controller tests): preserves known + adds new + removes absent; no-centerline case drops unknown locals.
 
 ## Out of scope (v1)
 

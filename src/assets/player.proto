@@ -46,6 +46,21 @@ message SparkBurst {
   uint32 tMs = 9;
 }
 
+// E21.5 — server-authoritative collectible. id is server-assigned;
+// seed is the deterministic spawn seed each client uses to compute
+// the orb's world XY locally (so the server doesn't need track data).
+message CollectibleEntry {
+  string id = 1;
+  uint32 seed = 2;
+}
+
+// E21.5 — burst event broadcast so all clients render the pickup
+// burst at the same XY (not just the picker).
+message CollectibleBurst {
+  float x = 1;
+  float y = 2;
+}
+
 message PlayerState {
   string id = 1;
   string name = 2;
@@ -56,4 +71,22 @@ message PlayerState {
   uint32 tServerMs = 7;
   uint32 seq = 8;
   repeated SparkBurst bursts = 9;
+  // E21.5 — server fills this in on every outgoing broadcast with the
+  // current alive collectibles. Clients reconcile their local list
+  // each time they receive a PlayerState.
+  repeated CollectibleEntry collectibles = 10;
+  // E21.5 — client fills this when its local pickup detection fires.
+  // Server processes (remove + replace) before re-broadcasting.
+  // Empty string = no pickup this message.
+  string collectiblePickupId = 11;
+  // Picker-side world XY of the just-picked orb. Server attaches this
+  // to the broadcast `collectibleBursts` so all clients render the burst
+  // at the correct spot (server has no track data to derive XY from).
+  float collectiblePickupX = 13;
+  float collectiblePickupY = 14;
+  // E21.5 — server attaches the just-picked orb's last position so
+  // all clients render the burst at that exact spot (regardless of
+  // which client did the picking). Sent on the broadcast right after
+  // a pickup is processed.
+  repeated CollectibleBurst collectibleBursts = 12;
 }
