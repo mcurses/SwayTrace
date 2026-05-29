@@ -57,6 +57,18 @@ export interface GameRuntimeServices {
     state?: GameState;
 }
 
+// P064 — `?noDaytime=1` URL param sets the runtime flag at startup,
+// suppressing shadow + atmosphere passes for the rest of the session.
+// Also toggleable mid-session via DevTools (`window.__SWAYTRACE_NODAYTIME__`).
+if (typeof window !== 'undefined') {
+    try {
+        const p = new URLSearchParams(window.location.search);
+        if (p.get('noDaytime') === '1') {
+            (window as unknown as { __SWAYTRACE_NODAYTIME__?: boolean }).__SWAYTRACE_NODAYTIME__ = true;
+        }
+    } catch (_) { /* ignore */ }
+}
+
 class Game {
     canvasSize: Dimensions;
     miniMapDimensions: Dimensions;
@@ -661,8 +673,15 @@ class Game {
             localPlayerLayer: localPlayer.car.layer ?? 0,
             deepBackground: this.deepBackgroundConfig,
             layerTransitions: this.layerTransitions,
-            light: this.currentLight,
-            atmosphere: this.currentAtmosphere,
+            // P064 — `?noDaytime=1` (or window.__SWAYTRACE_NODAYTIME__
+            // = true in DevTools) suppresses the day-cycle: light goes
+            // undefined → shadow pass short-circuits, atmosphere goes
+            // undefined → no multiply tint overlay. Lets the user A/B
+            // the entire shadow + atmosphere subsystem perf in isolation.
+            light: (window as unknown as { __SWAYTRACE_NODAYTIME__?: boolean }).__SWAYTRACE_NODAYTIME__
+                ? undefined : this.currentLight,
+            atmosphere: (window as unknown as { __SWAYTRACE_NODAYTIME__?: boolean }).__SWAYTRACE_NODAYTIME__
+                ? undefined : this.currentAtmosphere,
             shadowStrength: this.currentShadowStrength,
             backgroundLayers: this.currentBackgroundLayers,
         });
