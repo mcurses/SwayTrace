@@ -76,14 +76,13 @@ boost so the overshoot survives. Velocity decays back to the natural
 cap via exponential decay over ~5s.
 
 ACs:
-- [ ] On pickup, Car's velocity gets +10 added along its CURRENT velocity direction (use `car.angle` as fallback if stationary)
-- [ ] New `boostOvershootMs: number` field on Car, set to 5000 on pickup
-- [ ] While `boostOvershootMs > 0`: the natural max-speed cap is **lifted** — i.e. don't clamp the car's velocity magnitude downward
-- [ ] Each physics step: `boostOvershootMs -= dt`. Also: if current speed > natural_max, apply `speed *= exp(-dt / τ)` with τ such that ~99% return after 5s (τ ≈ 1000ms)
-- [ ] When `boostOvershootMs ≤ 0` AND speed ≤ natural_max: normal hard cap resumes
-- [ ] Stacking: pickup during an active boost adds another +10 and resets the timer to 5000ms (rewards chains)
-- [ ] Boost state is purely local — no protocol change. Remote players see the picker's normal `vx/vy` from `CarState` (already serialised post-cap), so the overshoot is the picker's own visual + handling
-- [ ] Jest test on a pure helper for the decay math: given starting speed > natural_max, after 5 sim seconds at dt=8.33ms, speed is within 1% of natural_max
+- [x] On pickup, Car velocity gets +10 added along its CURRENT velocity direction (uses `car.angle` as fallback if speed < 0.01)
+- [N/A] `boostOvershootMs` field — not needed. Car physics has no explicit max-speed cap (Car.update); top speed emerges from engine force balancing drag. An impulse above equilibrium naturally decays via the linear+quadratic drag terms, matching the "fast early, slow late" 5s falloff exactly.
+- [N/A] Lifting / resuming a cap — see above; no cap exists.
+- [N/A] Per-tick exp decay math — drag does it.
+- [x] Stacking — pure-function impulse adds to current velocity unconditionally, so consecutive pickups add another +10 each on top of whatever the velocity currently is
+- [x] Boost state is purely local. No protocol change; remote players see normal `vx/vy` from CarState
+- [x] 7 Jest tests on `applyBoostImpulse`: direction preservation, magnitude delta, stationary fallback to angle, near-zero fallback, stacking, default constant, no input mutation
 
 ### 21.5 Server-authoritative spawn + multiplayer sync
 

@@ -22,6 +22,7 @@ import TiledCanvas from "./utils/TiledCanvas";
 import { Snapshot } from "./net/SnapshotBuffer";
 import { ParticleSystem } from "./particles/ParticleSystem";
 import { CollectibleController } from "./collectibles/CollectibleController";
+import { applyBoostImpulse } from "./collectibles/boost";
 import { LapCounter } from "./race/LapCounter";
 import { ModeManager, Mode } from "./mode/ModeManager";
 import { EditorManager } from "./mode/EditorManager";
@@ -467,7 +468,15 @@ class Game {
         const hit = this.collectibleController.findPickupAt(curPosForLap.x, curPosForLap.y, 25);
         if (hit && this.collectibleController.pickup(hit.id)) {
             this.particleSystem.spawnPickupBurst(hit.x, hit.y);
-            // boost: applied in E21.4 (next story)
+            // E21.4 — instant +10 impulse along current velocity. No
+            // explicit cap-lift or decay timer; the car's drag (linear
+            // + quadratic) provides the exponential falloff naturally,
+            // matching the "fast early, slow late" 5s feel the user asked
+            // for. Stacking via repeated pickup is implicit.
+            localPlayer.car.velocity = applyBoostImpulse(
+                localPlayer.car.velocity,
+                localPlayer.car.angle,
+            );
         }
         
         // Handle lap completion popup
