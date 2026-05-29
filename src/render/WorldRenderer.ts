@@ -1329,6 +1329,14 @@ export class WorldRenderer {
         const existing = this.bgLayerSprites.get(src);
         if (existing) return existing;
         const img = new Image();
+        // E20 follow-up — warn once per failed sprite. Lazy-loading hides
+        // CDN / asset-rename problems behind a silent blank layer; a
+        // console.warn lets the author notice from DevTools without
+        // adding a UI toast that would pop up on every page.
+        img.onerror = () => {
+            // eslint-disable-next-line no-console
+            console.warn(`[bg-sprite] failed to load: ${src}`);
+        };
         img.src = src;
         this.bgLayerSprites.set(src, img);
         return img;
