@@ -27,3 +27,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 18 | [ramps-first-class](epics/18_ramps-first-class/STORIES.md) | High | ✅ Complete (2026-05-24) | 07, 14 |
 | 19 | [simple-shadows](epics/19_simple-shadows/STORIES.md) | Medium | ✅ Complete (2026-05-24) | 15 |
 | 20 | [parallax-bg-editor](epics/20_parallax-bg-editor/STORIES.md) | Medium | ✅ Complete (2026-05-24) | 16 |
+| 21 | [collectibles-and-boost](epics/21_collectibles-and-boost/STORIES.md) | Medium | Not Started | 07, 14 |
