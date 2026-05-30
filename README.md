@@ -41,6 +41,7 @@ npm run lint
 | `T` | Open the Track Manager (load / rename / delete / share / export tracks) |
 | `P` | Switch between Play mode and Editor mode |
 | `N` | Create a new track from your current best lap — turns the recorded path into a playable track |
+| `G` | Toggle the best-lap ghost car (translucent silhouette of your previous best, default ON) |
 | `J` | Dump the last 64-frame jitter ring buffer to the live-debug stream (works without `?debug=1`) |
 
 Hotkeys are ignored when typing in an input or textarea.
@@ -53,6 +54,7 @@ Hotkeys are ignored when typing in an input or textarea.
 | `?nosparks=1` | sparks on | Disables spark particles (perf escape hatch) |
 | `?noDaytime=1` | day-cycle on | Freezes the day/night ambient lighting cycle |
 | `?collectibles=1` | off (P070 disabled) | Re-enables the E21 boost-orb collectibles |
+| `?noghost=1` | ghost on | Disables the best-lap ghost (per-toggle persists via `G` to localStorage) |
 | `?track=<id>` | — | Bootstraps a shared track by ID (server-side lookup, cached to localStorage) |
 
 Runtime equivalents (toggle from DevTools): `window.__SWAYTRACE_DEBUG__`,
@@ -83,6 +85,11 @@ Runtime equivalents (toggle from DevTools): `window.__SWAYTRACE_DEBUG__`,
   - `N` to **synthesize a new track from your best lap** — fits a
     smoothed bezier centerline to the path and saves it as a new
     track bundle.
+  - The **best-lap ghost** (E23, default ON) — a translucent silhouette
+    of your last best lap that respawns on every start-line crossing
+    and vanishes when its replay finishes. Toggle with `G`, opt out
+    with `?noghost=1`. A `±s.mmm` delta under the best-lap HUD shows
+    your live gap (green = ahead, red = behind).
 - **Highscore panel** — table of best laps per player. Toggle with `U`.
 
 ### Visual
