@@ -64,20 +64,16 @@ so the ghost auto-restarts every start-line crossing; vanishes when
 its lap is finished.
 
 ACs:
-- [ ] URL param `?noghost=1` flips a `GHOST_DEFAULT_ON` constant off in `src/config/featureFlags.ts` (default true).
-- [ ] Hotkey `G` toggles a runtime `ghostVisible` boolean while playing (writes to `localStorage` as `swaytrace_ghost_visible` so it survives reloads). Ignored when typing in inputs. Wired in `Game.ts` alongside the other global hotkeys.
-- [ ] New `src/race/GhostController.ts`:
-  - `constructor(playerManager, getActiveLapState, trackName, playerId)`
-  - `setEnabled(enabled: boolean)` — flips the master toggle
-  - `setTrack(trackName)` — rebuilds replay handle from `playerManager.getBestPathFor(trackName, playerId)` and the matching `bestLap_ms` lookup
-  - `sample(nowMs): GhostFrame | null` — null when disabled, no PB, no active lap, or `lapClock > replay.totalMs` (ghost vanished after finish)
-  - Internally caches replay handle; rebuilds when the saved `bestLap_ms` changes (polled cheaply per call against PlayerManager).
-- [ ] ≥4 controller tests:
-  1. enabled + PB present + lap-clock mid-replay → returns frame
-  2. enabled + no PB → null
-  3. disabled → null
-  4. enabled + PB present + lap-clock > replay.totalMs → null (vanished)
-- [ ] Manual smoke: cross start line → ghost reappears at t=0; finish lap → ghost vanishes mid-air without snapping to start.
+- [x] URL param `?noghost=1` flips a `GHOST_DEFAULT_ON` constant off in `src/race/ghostConfig.ts` (default true). Also reads/writes `localStorage` so the choice persists.
+- [x] Hotkey `G` toggles `ghostController.isEnabled()` while playing; calls `persistGhostVisible` so the choice survives reloads. Ignored when typing in inputs (InputController already handles this). Wired in `Game.ts` alongside the other global hotkeys.
+- [x] New `src/race/GhostController.ts`:
+  - `constructor(deps, trackName, playerId)` where deps is `{ playerManager: { getBestPathFor, getBestFor } }`
+  - `setEnabled(enabled: boolean)` / `isEnabled()`
+  - `setTrack(trackName)` — rebuilds replay handle, short-circuits when track unchanged
+  - `sample(lapClockMs): GhostFrame | null` — null when disabled, no PB, lap-clock < 0, or lap-clock > totalMs (vanished after finish)
+  - Pulls fresh `getBestFor` on every sample to detect PB change → rebuilds replay handle.
+- [x] 8 controller tests: enabled+PB mid-lap; enabled+no-PB; disabled; lap-clock > totalMs (vanish); lap-clock < 0; PB update mid-session; setTrack swap; default-enabled.
+- [ ] Manual smoke: cross start line → ghost reappears at t=0; finish lap → ghost vanishes mid-air without snapping to start. _(awaiting user verification after 23.3 ships the renderer)_
 
 ### 23.3 Ghost renderer — translucent player silhouette
 

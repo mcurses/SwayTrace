@@ -25,6 +25,8 @@ import { CollectibleController } from "./collectibles/CollectibleController";
 import { applyBoostImpulse } from "./collectibles/boost";
 import { COLLECTIBLES_ENABLED } from "./collectibles/config";
 import { LapCounter } from "./race/LapCounter";
+import { GhostController } from "./race/GhostController";
+import { GHOST_DEFAULT_ON, persistGhostVisible } from "./race/ghostConfig";
 import { ModeManager, Mode } from "./mode/ModeManager";
 import { EditorManager } from "./mode/EditorManager";
 import { PlayModeController } from "./mode/PlayModeController";
@@ -120,6 +122,10 @@ class Game {
         updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null } }): void;
     };
     private lapCounter: LapCounter | null = null;
+    // E23.2 — best-lap ghost. Pulls saved PB path + ms from
+    // PlayerManager and samples per frame against the current lap
+    // clock. `null` until ensureLocalPlayer has resolved the player id.
+    private ghostController: GhostController | null = null;
     private decorations: TrackDecoration[] = [];
     private deepBackgroundConfig: { layer: number; sprite: string; depth: number } | undefined;
     // E19.1 — resolved light vector for shadow rendering. Re-read on
@@ -420,6 +426,16 @@ class Game {
             this.createTrackFromBestLap();
         });
 
+        // E23.2 — toggle the best-lap ghost. Persists to localStorage so
+        // the choice survives reloads; default is ON unless `?noghost=1`
+        // was set on the URL.
+        this.inputController.handleKey('KeyG', () => {
+            if (!this.ghostController) return;
+            const next = !this.ghostController.isEnabled();
+            this.ghostController.setEnabled(next);
+            persistGhostVisible(next);
+        });
+
         this.eventBus.on('session:carChanged', ({ carType }) => {
             this.playerManager.setCarType(carType);
         });
@@ -504,10 +520,25 @@ class Game {
                 minLapMs: 10000,
                 requireAllCheckpoints: true
             });
-            
+
             this.playerManager.setCarType(this.session.carType);
             this.playerManager.setPlayerName(this.session.playerName);
             this.playerManager.setTrackScore(this.session.scores[this.session.trackName]);
+        }
+
+        // E23.2 — spin up the ghost controller once the player id is known.
+        // setTrack on every step is cheap (it short-circuits when the name
+        // is unchanged) and covers in-session track switches.
+        if (localPlayer && !this.ghostController) {
+            this.ghostController = new GhostController(
+                { playerManager: this.playerManager },
+                this.session.trackName,
+                localPlayer.id,
+            );
+            this.ghostController.setEnabled(GHOST_DEFAULT_ON);
+        }
+        if (this.ghostController) {
+            this.ghostController.setTrack(this.session.trackName);
         }
 
         if (!localPlayer || !this.net.connected) {
