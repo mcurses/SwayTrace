@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { buildReplay } from '../GhostReplay';
+import { buildReplay, projectLapTime } from '../GhostReplay';
 
 const straightLine: [number, number][] = [
     [0, 0],
@@ -78,5 +78,35 @@ describe('GhostReplay.buildReplay', () => {
         const r = buildReplay(straightLine, 4321);
         expect(r.getTotalMs()).toBe(4321);
         expect(r.getWaypointCount()).toBe(5);
+    });
+});
+
+describe('projectLapTime', () => {
+    const straight: [number, number][] = [
+        [0, 0], [100, 0], [200, 0], [300, 0], [400, 0],
+    ];
+    const totalMs = 4000;
+
+    test('returns ~0 at first waypoint', () => {
+        expect(projectLapTime({ x: 0, y: 0 }, straight, totalMs)).toBeCloseTo(0, 1);
+    });
+
+    test('returns ~totalMs at last waypoint', () => {
+        expect(projectLapTime({ x: 400, y: 0 }, straight, totalMs)).toBeCloseTo(totalMs, 1);
+    });
+
+    test('returns ~halfway at the midpoint', () => {
+        expect(projectLapTime({ x: 200, y: 0 }, straight, totalMs)).toBeCloseTo(totalMs / 2, 1);
+    });
+
+    test('off-line point projects to the perpendicular foot', () => {
+        // (150, 50) projects onto x-axis at (150, 0), which is 37.5% along
+        // the 400-unit path → 1500ms
+        expect(projectLapTime({ x: 150, y: 50 }, straight, totalMs)).toBeCloseTo(1500, 1);
+    });
+
+    test('empty or 1-point path → 0', () => {
+        expect(projectLapTime({ x: 1, y: 1 }, [], totalMs)).toBe(0);
+        expect(projectLapTime({ x: 1, y: 1 }, [[0, 0]], totalMs)).toBe(0);
     });
 });

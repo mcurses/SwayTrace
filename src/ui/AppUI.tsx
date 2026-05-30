@@ -37,7 +37,10 @@ export default function AppUI(props: AppUIProps) {
 
   return (
     <>
-      <BestLapDisplay bestLapMs={props.hud.lap?.best ?? null} />
+      <BestLapDisplay
+        bestLapMs={props.hud.lap?.best ?? null}
+        ghostDeltaMs={props.hud.lap?.ghostDelta ?? null}
+      />
       {chromeVisible && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
       {chromeVisible && (
 

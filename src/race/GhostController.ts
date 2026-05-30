@@ -1,4 +1,4 @@
-import { buildReplay, GhostFrame, GhostReplay } from './GhostReplay';
+import { buildReplay, GhostFrame, GhostReplay, projectLapTime } from './GhostReplay';
 
 /**
  * E23.2 — Lifecycle owner for the best-lap ghost.
@@ -32,6 +32,7 @@ export class GhostController {
     private readonly deps: GhostControllerDeps;
     private replay: GhostReplay | null = null;
     private lastBuiltMs: number | null = null;
+    private cachedPath: [number, number][] | null = null;
 
     constructor(deps: GhostControllerDeps, trackName: string, playerId: string) {
         this.deps = deps;
@@ -74,15 +75,35 @@ export class GhostController {
         return this.replay.sample(lapClockMs);
     }
 
+    /**
+     * E23.4 — live gap between the player and the ghost. Projects the
+     * player position onto the saved best-lap path, returns
+     * `lapClockMs - projectedLapTime`. Positive = player is behind the
+     * ghost at the same point; negative = player is ahead. Null when
+     * disabled / no PB / no lap clock.
+     */
+    gapMs(pos: { x: number; y: number }, lapClockMs: number): number | null {
+        if (!this.enabled) return null;
+        const currentBestMs = this.deps.playerManager.getBestFor(this.trackName, this.playerId);
+        if (currentBestMs !== this.lastBuiltMs) {
+            this.rebuild();
+        }
+        if (!this.replay || !this.cachedPath) return null;
+        const projected = projectLapTime(pos, this.cachedPath, this.replay.getTotalMs());
+        return lapClockMs - projected;
+    }
+
     private rebuild(): void {
         const path = this.deps.playerManager.getBestPathFor(this.trackName, this.playerId);
         const ms = this.deps.playerManager.getBestFor(this.trackName, this.playerId);
         if (!path || path.length === 0 || ms === null || ms <= 0) {
             this.replay = null;
+            this.cachedPath = null;
             this.lastBuiltMs = null;
             return;
         }
         this.replay = buildReplay(path, ms);
+        this.cachedPath = path;
         this.lastBuiltMs = ms;
     }
 }

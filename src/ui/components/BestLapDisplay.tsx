@@ -2,6 +2,8 @@ import React from 'react';
 
 interface BestLapDisplayProps {
     bestLapMs: number | null;
+    /** E23.4 — live gap to ghost. Positive = behind, negative = ahead. */
+    ghostDeltaMs?: number | null;
 }
 
 function formatLapTime(ms: number): string {
@@ -10,6 +12,15 @@ function formatLapTime(ms: number): string {
     const seconds = Math.floor(totalSeconds % 60);
     const milliseconds = Math.floor(ms % 1000);
     return `${minutes}:${seconds.toString().padStart(2, '0')}.${milliseconds.toString().padStart(3, '0')}`;
+}
+
+function formatDelta(ms: number): string {
+    const sign = ms >= 0 ? '+' : '-';
+    const absMs = Math.abs(ms);
+    const totalSeconds = absMs / 1000;
+    const seconds = Math.floor(totalSeconds);
+    const millis = Math.floor(absMs % 1000);
+    return `${sign}${seconds}.${millis.toString().padStart(3, '0')}`;
 }
 
 /**
@@ -25,6 +36,14 @@ function formatLapTime(ms: number): string {
  */
 export default function BestLapDisplay(props: BestLapDisplayProps) {
     if (props.bestLapMs === null) return null;
+    const delta = props.ghostDeltaMs;
+    // E23.4 — green = ahead of ghost, red = behind. Same dim aesthetic
+    // as the lap time itself.
+    const deltaColor = delta == null
+        ? null
+        : delta < 0
+            ? 'rgba(120, 220, 140, 0.6)'
+            : 'rgba(230, 130, 130, 0.6)';
     return (
         <div style={{
             position: 'absolute',
@@ -43,8 +62,18 @@ export default function BestLapDisplay(props: BestLapDisplayProps) {
             letterSpacing: '0.04em',
             fontVariantNumeric: 'tabular-nums',
             userSelect: 'none',
+            textAlign: 'center',
         }}>
-            {formatLapTime(props.bestLapMs)}
+            <div>{formatLapTime(props.bestLapMs)}</div>
+            {delta != null && deltaColor && (
+                <div style={{
+                    marginTop: '8px',
+                    fontSize: '28px',
+                    color: deltaColor,
+                }}>
+                    {formatDelta(delta)}
+                </div>
+            )}
         </div>
     );
 }

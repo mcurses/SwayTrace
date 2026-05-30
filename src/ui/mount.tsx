@@ -22,7 +22,7 @@ export type MountDeps = {
   scores: Array<{ name: string; best: number; current: number; multiplier: number }>;
   hud: {
     boost: { charge: number; max: number; active: boolean };
-    lap: { best: number | null; last: number | null; current: number | null };
+    lap: { best: number | null; last: number | null; current: number | null; ghostDelta?: number | null };
   };
   events: GameEventBus;
 };
@@ -30,7 +30,7 @@ export type MountDeps = {
 function UIRoot(props: MountDeps & {
   visible: boolean;
   currentScores: Array<{ name: string; best: number; current: number; multiplier: number }>;
-  currentHUD: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null } };
+  currentHUD: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null; ghostDelta?: number | null } };
 }) {
   const [isTrackMgrOpen, setTrackMgrOpen] = useState(false);
 
@@ -75,7 +75,7 @@ function UIRoot(props: MountDeps & {
 export function mountUI(deps: MountDeps): {
   setVisible(v: boolean): void;
   updateScores(scores: Array<{ name: string; best: number; current: number; multiplier: number }>): void;
-  updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null } }): void;
+  updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null; ghostDelta?: number | null } }): void;
   openTrackManager(): void;
 } {
   const container = document.getElementById('ui-root');
@@ -120,7 +120,7 @@ export function mountUI(deps: MountDeps): {
       currentScores = scores;
       renderApp();
     },
-    updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null } }) {
+    updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null; ghostDelta?: number | null } }) {
       currentHUD = hud;
       renderApp();
     },

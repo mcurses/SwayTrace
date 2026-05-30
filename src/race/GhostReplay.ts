@@ -28,6 +28,49 @@ export interface GhostReplay {
     getWaypointCount(): number;
 }
 
+/**
+ * E23.4 — project a world-space position onto the best-lap path and
+ * return the virtual lap time at the closest point. Used by the HUD
+ * delta read-out: compare `lapClockMs - projectLapTime(carPos)` to
+ * see how the live driver is doing vs the ghost. Positive delta =
+ * behind, negative = ahead.
+ *
+ * Brute-force per-segment foot-of-perpendicular search. 800
+ * waypoints × 60 Hz = ~48k ops/sec, sub-ms even on weak hardware.
+ */
+export function projectLapTime(
+    pos: { x: number; y: number },
+    path: [number, number][],
+    totalMs: number,
+): number {
+    const n = path.length;
+    if (n < 2) return 0;
+    const segCount = n - 1;
+    let bestDist2 = Infinity;
+    let bestProgress = 0; // segment-units along the path (0..segCount)
+    for (let i = 0; i < segCount; i++) {
+        const ax = path[i][0], ay = path[i][1];
+        const bx = path[i + 1][0], by = path[i + 1][1];
+        const dx = bx - ax, dy = by - ay;
+        const len2 = dx * dx + dy * dy;
+        let t = 0;
+        if (len2 > 0) {
+            t = ((pos.x - ax) * dx + (pos.y - ay) * dy) / len2;
+            if (t < 0) t = 0;
+            else if (t > 1) t = 1;
+        }
+        const fx = ax + dx * t;
+        const fy = ay + dy * t;
+        const dxp = pos.x - fx, dyp = pos.y - fy;
+        const d2 = dxp * dxp + dyp * dyp;
+        if (d2 < bestDist2) {
+            bestDist2 = d2;
+            bestProgress = i + t;
+        }
+    }
+    return (bestProgress / segCount) * totalMs;
+}
+
 export function buildReplay(
     path: [number, number][],
     totalMs: number,

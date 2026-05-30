@@ -119,7 +119,7 @@ class Game {
     private ui: { 
         setVisible(v: boolean): void;
         updateScores(scores: Array<{ name: string; best: number; current: number; multiplier: number }>): void;
-        updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null } }): void;
+        updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null; ghostDelta?: number | null } }): void;
     };
     private lapCounter: LapCounter | null = null;
     // E23.2 — best-lap ghost. Pulls saved PB path + ms from
@@ -881,12 +881,24 @@ class Game {
             active: localPlayer.boostActive
         };
         
+        // E23.4 — live gap to ghost. Null when ghost disabled / no PB /
+        // lap not started. Positive ms = behind, negative = ahead.
+        let ghostDeltaMs: number | null = null;
+        if (this.ghostController) {
+            const lapState = this.playerManager.getLapCounter()?.getState();
+            if (lapState?.currentLapStartMs != null) {
+                const lapClock = Date.now() - lapState.currentLapStartMs;
+                ghostDeltaMs = this.ghostController.gapMs(localPlayer.car.position, lapClock);
+            }
+        }
+
         const lap = {
             best: bestLapMs,
             last: localPlayer.lapLastMs,
-            current: currentLapTime
+            current: currentLapTime,
+            ghostDelta: ghostDeltaMs,
         };
-        
+
         this.ui.updateHUD({ boost, lap });
     }
 

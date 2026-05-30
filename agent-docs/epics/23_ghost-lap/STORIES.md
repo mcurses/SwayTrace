@@ -94,10 +94,10 @@ ACs:
 between the player and the ghost ("+0.42" trailing, "-0.18" leading).
 
 ACs:
-- [ ] HighscorePanel (or BestLapDisplay) shows a green/red `±mm:ss.mmm` delta when the ghost is active.
-- [ ] Delta is computed by comparing the player's distance-along-best-path vs the ghost's; the simpler v1 is to compare elapsed lap time at the player's current waypoint-projection on the best path.
-- [ ] Hidden when no ghost is active.
-- [ ] ≥2 tests for the projection helper (`distanceAlongPath(currentXY, path)`), edge cases: closest waypoint, exact match, before-first / after-last.
+- [x] BestLapDisplay shows a green/red `±s.mmm` delta when the ghost is active.
+- [x] Delta is computed via `projectLapTime(playerPos, path, totalMs)` (foot-of-perpendicular brute-force per segment) and compared to the live lap clock.
+- [x] Hidden when no ghost is active (ghostController.gapMs returns null).
+- [x] 5 tests for projectLapTime: first waypoint → 0, last → totalMs, midpoint → halfway, off-line projects onto perpendicular foot, empty/single-point → 0.
 
 ### 23.5 Optional polish — extended schema + per-tick layer
 
