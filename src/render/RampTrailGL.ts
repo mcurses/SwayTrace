@@ -81,6 +81,18 @@ export class RampTrailGL {
     private uSrcLoc: WebGLUniformLocation | null = null;
     private enabled = false;
     private disposed = false;
+    // E22.4 — context-loss bookkeeping. On each `webglcontextlost` we
+    // suspend drawing; on `webglcontextrestored` we recompile shaders
+    // and re-enable. If we lose context too often (PERMANENT_LOSS_COUNT
+    // events inside PERMANENT_LOSS_WINDOW_MS), we give up permanently
+    // — the game falls back to flat-grey ramps.
+    private readonly PERMANENT_LOSS_COUNT = 5;
+    private readonly PERMANENT_LOSS_WINDOW_MS = 10_000;
+    private lossTimestamps: number[] = [];
+    private permanentlyDisabled = false;
+    private contextLost = false;
+    private boundOnLost: ((e: Event) => void) | null = null;
+    private boundOnRestored: ((e: Event) => void) | null = null;
 
     constructor(opts: RampTrailGLOptions) {
         if (typeof document === 'undefined') {
@@ -107,6 +119,13 @@ export class RampTrailGL {
             // checks isEnabled() and falls back to no-trails-on-ramps.
             return;
         }
+
+        // E22.4 — wire context-loss listeners. We hang onto the bound
+        // refs so dispose() can detach them.
+        this.boundOnLost = (e: Event) => this.handleContextLost(e);
+        this.boundOnRestored = () => this.handleContextRestored();
+        this.canvas.addEventListener('webglcontextlost', this.boundOnLost);
+        this.canvas.addEventListener('webglcontextrestored', this.boundOnRestored);
 
         const program = this.compileProgram(gl, VERTEX_SHADER_SRC, FRAGMENT_SHADER_SRC);
         if (!program) {
@@ -152,7 +171,10 @@ export class RampTrailGL {
     }
 
     isEnabled(): boolean {
-        return this.enabled && !this.disposed;
+        return this.enabled
+            && !this.disposed
+            && !this.contextLost
+            && !this.permanentlyDisabled;
     }
 
     getOutputCanvas(): HTMLCanvasElement {
@@ -168,14 +190,14 @@ export class RampTrailGL {
     }
 
     beginFrame(): void {
-        if (!this.gl) return;
+        if (!this.gl || !this.isEnabled()) return;
         this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
         this.gl.clearColor(0, 0, 0, 0);
         this.gl.clear(this.gl.COLOR_BUFFER_BIT);
     }
 
     setSourceFromCanvas(srcCanvas: HTMLCanvasElement | OffscreenCanvas): void {
-        if (!this.gl || !this.tex) return;
+        if (!this.gl || !this.tex || !this.isEnabled()) return;
         const gl = this.gl;
         gl.bindTexture(gl.TEXTURE_2D, this.tex);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
@@ -196,6 +218,7 @@ export class RampTrailGL {
         alpha = 1,
     ): void {
         if (!this.gl || !this.program || !this.vao || !this.vbo || !this.tex) return;
+        if (!this.isEnabled()) return;
         if (screenCorners.length !== 4 || textureUVs.length !== 4) return;
         const gl = this.gl;
         const w = this.canvas.width;
@@ -231,6 +254,14 @@ export class RampTrailGL {
     dispose(): void {
         if (this.disposed) return;
         this.disposed = true;
+        if (this.boundOnLost && this.canvas && typeof this.canvas.removeEventListener === 'function') {
+            this.canvas.removeEventListener('webglcontextlost', this.boundOnLost);
+        }
+        if (this.boundOnRestored && this.canvas && typeof this.canvas.removeEventListener === 'function') {
+            this.canvas.removeEventListener('webglcontextrestored', this.boundOnRestored);
+        }
+        this.boundOnLost = null;
+        this.boundOnRestored = null;
         const gl = this.gl;
         if (!gl) return;
         if (this.program) gl.deleteProgram(this.program);
@@ -243,6 +274,78 @@ export class RampTrailGL {
         this.tex = null;
         this.gl = null;
         this.enabled = false;
+    }
+
+    /**
+     * E22.4 — fire on `webglcontextlost`. The default event behaviour
+     * skips emitting `webglcontextrestored`; we have to preventDefault
+     * for the browser to attempt restoration. Record the timestamp so
+     * the next handler can decide whether the failure rate is high
+     * enough to give up.
+     */
+    private handleContextLost(e: Event): void {
+        e.preventDefault();
+        this.contextLost = true;
+        this.program = null;
+        this.vbo = null;
+        this.vao = null;
+        this.tex = null;
+        this.uAlphaLoc = null;
+        this.uSrcLoc = null;
+        const now = Date.now();
+        this.lossTimestamps.push(now);
+        const cutoff = now - this.PERMANENT_LOSS_WINDOW_MS;
+        while (this.lossTimestamps.length > 0 && this.lossTimestamps[0] < cutoff) {
+            this.lossTimestamps.shift();
+        }
+        if (this.lossTimestamps.length >= this.PERMANENT_LOSS_COUNT) {
+            this.permanentlyDisabled = true;
+            this.enabled = false;
+        }
+    }
+
+    /**
+     * E22.4 — fire on `webglcontextrestored`. Recompile the program,
+     * re-create buffers + texture, and re-enable drawing. If shader
+     * compilation fails this time, stay disabled until a future restore.
+     */
+    private handleContextRestored(): void {
+        if (this.permanentlyDisabled || this.disposed) return;
+        const gl = this.gl;
+        if (!gl) return;
+        const program = this.compileProgram(gl, VERTEX_SHADER_SRC, FRAGMENT_SHADER_SRC);
+        const vbo = gl.createBuffer();
+        const vao = gl.createVertexArray();
+        const tex = gl.createTexture();
+        if (!program || !vbo || !vao || !tex) {
+            return;
+        }
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+        const aPos = gl.getAttribLocation(program, 'a_pos');
+        const aUv = gl.getAttribLocation(program, 'a_uv');
+        const STRIDE = 4 * 4;
+        gl.enableVertexAttribArray(aPos);
+        gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, STRIDE, 0);
+        gl.enableVertexAttribArray(aUv);
+        gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, STRIDE, 2 * 4);
+        gl.bindVertexArray(null);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        this.program = program;
+        this.vbo = vbo;
+        this.vao = vao;
+        this.tex = tex;
+        this.uAlphaLoc = gl.getUniformLocation(program, 'u_alpha');
+        this.uSrcLoc = gl.getUniformLocation(program, 'u_src');
+        this.contextLost = false;
+        this.enabled = true;
     }
 
     private compileProgram(

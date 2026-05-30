@@ -59,4 +59,19 @@ describe('RampTrailGL — constructor + no-context fallback', () => {
         expect(() => gl.dispose()).not.toThrow();
         expect(() => gl.dispose()).not.toThrow();
     });
+
+    test('disabled instance no-ops draws without throwing', () => {
+        // E22.4 — context-loss + cull-cap paths exercise draw calls on a
+        // disabled instance; they must be safe.
+        const gl = new RampTrailGL({ width: 800, height: 600 });
+        expect(gl.isEnabled()).toBe(false);
+        expect(() => gl.setSourceFromCanvas({} as unknown as HTMLCanvasElement)).not.toThrow();
+        expect(() =>
+            gl.drawWarpQuad(
+                [[0, 0], [800, 0], [800, 600], [0, 600]],
+                [[0, 0], [1, 0], [1, 1], [0, 1]],
+                1,
+            ),
+        ).not.toThrow();
+    });
 });

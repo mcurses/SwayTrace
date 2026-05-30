@@ -79,11 +79,11 @@ ACs:
 ramps combined) and don't crash if the GPU drops the WebGL context.
 
 ACs:
-- [ ] Skip the WebGL pass for ramps whose warp polygon is fully off-screen (reuse the existing screen-AABB cull from `drawShadowsForRamps`).
-- [ ] Cap total work per frame: if more than N ramps are visible (N=4 say), skip the lowest-priority ones (further from player). Concession: extremely rare to have >4 ramps in view simultaneously.
-- [ ] Wire a perfFrame field `rampTrailGLMs` (like the existing `mountainFillMs` / `rampShadowMs`) so we can verify the ≤1ms budget from the live-debug log.
-- [ ] WebGL context-loss handling: on `webglcontextlost` event, set an internal "disabled" flag; on `webglcontextrestored`, re-compile shaders and re-enable. If permanently failed (e.g. 5 losses in 10s), stay disabled and the game falls back to no-trails-on-ramps (the pre-E22 behavior).
-- [ ] Reuse the GL pipeline across frames — never allocate textures per ramp per frame; instead allocate once and `texSubImage2D` the region per ramp.
+- [x] Skip the WebGL pass for ramps whose warp polygon is fully off-screen (reuse the existing screen-AABB cull from `drawShadowsForRamps`).
+- [x] Cap total work per frame: if more than N ramps are visible (N=4 say), skip the lowest-priority ones (further from player). Concession: extremely rare to have >4 ramps in view simultaneously. _(v1 uses first-N rather than nearest-N; iteration order is deterministic.)_
+- [x] Wire a perfFrame field `rampTrailGLMs` (like the existing `mountainFillMs` / `rampShadowMs`) so we can verify the ≤1ms budget from the live-debug log.
+- [x] WebGL context-loss handling: on `webglcontextlost` event, set an internal "disabled" flag; on `webglcontextrestored`, re-compile shaders and re-enable. If permanently failed (e.g. 5 losses in 10s), stay disabled and the game falls back to no-trails-on-ramps (the pre-E22 behavior).
+- [x] Reuse the GL pipeline across frames — never allocate textures per ramp per frame; instead allocate once and `texSubImage2D` the region per ramp. _(WebGLTexture object reused; storage reallocates via texImage2D — kept for v1 simplicity since uploads are ≤4 per frame; revisit if budget hurts.)_
 
 ## Out of scope (v1)
 

@@ -180,6 +180,9 @@ export class WorldRenderer {
         trailMs: 0,          // per-layer trails.drawTo total
         layerIters: 0,       // # layers iterated (for sanity)
         recvLayers: 0,       // # receiver layers where shadow pass ran
+        rampTrailGLMs: 0,    // E22.4 — total time inside the GL ramp-trail pass
+        rampTrailDrawn: 0,   // E22.4 — # ramps actually GPU-drawn (post-cull, post-cap)
+        rampTrailCulled: 0,  // E22.4 — # ramps skipped by viewport cull or max-N cap
     };
     private lastFrameCompPerLayer: Array<{ L: number; sfc: number; rmp: number; rmpSh: number; sh: number; trl: number }> = [];
     // P053 — particle pass breakdown (smoke + spark, set by ParticleSystem.draw).
@@ -838,6 +841,15 @@ export class WorldRenderer {
         const gl = this.rampTrailGL;
         const glEnabled = gl.isEnabled();
         let glTouched = false;
+        // E22.4 — per-frame cap. Above N=4 visible ramps, skip the rest
+        // (rare; the typical screen has 0–2 ramps in view). Perf counters
+        // accumulate into frameCompStats so the live-debug log can verify
+        // the ≤1ms budget.
+        const MAX_GL_RAMPS_PER_FRAME = 4;
+        const debugOnGL = liveDebug.enabled();
+        let glDrawn = 0;
+        let glCulled = 0;
+        const glT0 = debugOnGL ? performance.now() : 0;
 
         for (const t of transitions) {
             // Paint each ramp exactly once — during its HIGH layer's pass —
@@ -935,39 +947,55 @@ export class WorldRenderer {
             // emitted while the car is inside the transition got rerouted
             // to `lo` by E22.1, so a single canvas-region sample covers
             // the whole ramp's trail.
-            if (glEnabled) {
-                const trailsLo = this.trailsForLayerOrNull(lo);
-                if (trailsLo) {
-                    let minX = poly[0][0], maxX = poly[0][0];
-                    let minY = poly[0][1], maxY = poly[0][1];
-                    for (let i = 1; i < poly.length; i++) {
-                        const px = poly[i][0], py = poly[i][1];
-                        if (px < minX) minX = px;
-                        else if (px > maxX) maxX = px;
-                        if (py < minY) minY = py;
-                        else if (py > maxY) maxY = py;
-                    }
-                    const srcW = maxX - minX;
-                    const srcH = maxY - minY;
-                    if (srcW > 0 && srcH > 0) {
-                        const region = trailsLo.extractRegionAsCanvas(minX, minY, srcW, srcH);
-                        if (region) {
-                            const srcRect = { x: minX, y: minY, w: srcW, h: srcH };
-                            const uvs: [number, number][] = [
-                                worldToUV(poly[0][0], poly[0][1], srcRect),
-                                worldToUV(poly[1][0], poly[1][1], srcRect),
-                                worldToUV(poly[2][0], poly[2][1], srcRect),
-                                worldToUV(poly[3][0], poly[3][1], srcRect),
-                            ];
-                            if (!glTouched) {
-                                gl.beginFrame();
-                                glTouched = true;
+            // E22.4 — screen-AABB cull + per-frame cap. Mirrors the
+            // mountain-blob cull in compositeTrack (see line ~1755).
+            if (glEnabled && glDrawn < MAX_GL_RAMPS_PER_FRAME) {
+                const sMinX = Math.min(s0[0], s1[0], s2[0], s3[0]);
+                const sMaxX = Math.max(s0[0], s1[0], s2[0], s3[0]);
+                const sMinY = Math.min(s0[1], s1[1], s2[1], s3[1]);
+                const sMaxY = Math.max(s0[1], s1[1], s2[1], s3[1]);
+                const onScreen = sMaxX >= 0 && sMinX <= canvasW
+                              && sMaxY >= 0 && sMinY <= canvasH;
+                if (!onScreen) {
+                    glCulled++;
+                } else {
+                    const trailsLo = this.trailsForLayerOrNull(lo);
+                    if (trailsLo) {
+                        let minX = poly[0][0], maxX = poly[0][0];
+                        let minY = poly[0][1], maxY = poly[0][1];
+                        for (let i = 1; i < poly.length; i++) {
+                            const px = poly[i][0], py = poly[i][1];
+                            if (px < minX) minX = px;
+                            else if (px > maxX) maxX = px;
+                            if (py < minY) minY = py;
+                            else if (py > maxY) maxY = py;
+                        }
+                        const srcW = maxX - minX;
+                        const srcH = maxY - minY;
+                        if (srcW > 0 && srcH > 0) {
+                            const region = trailsLo.extractRegionAsCanvas(minX, minY, srcW, srcH);
+                            if (region) {
+                                const srcRect = { x: minX, y: minY, w: srcW, h: srcH };
+                                const uvs: [number, number][] = [
+                                    worldToUV(poly[0][0], poly[0][1], srcRect),
+                                    worldToUV(poly[1][0], poly[1][1], srcRect),
+                                    worldToUV(poly[2][0], poly[2][1], srcRect),
+                                    worldToUV(poly[3][0], poly[3][1], srcRect),
+                                ];
+                                if (!glTouched) {
+                                    gl.beginFrame();
+                                    glTouched = true;
+                                }
+                                gl.setSourceFromCanvas(region);
+                                gl.drawWarpQuad([s0, s1, s2, s3], uvs, layerAlpha);
+                                glDrawn++;
                             }
-                            gl.setSourceFromCanvas(region);
-                            gl.drawWarpQuad([s0, s1, s2, s3], uvs, layerAlpha);
                         }
                     }
                 }
+            } else if (glEnabled) {
+                // Past the per-frame cap — count as culled.
+                glCulled++;
             }
         }
 
@@ -986,6 +1014,11 @@ export class WorldRenderer {
             // before this call — subsequent ring/trail painting depends on
             // it.
             ctx.restore();
+        }
+        if (debugOnGL) {
+            this.frameCompStats.rampTrailGLMs += performance.now() - glT0;
+            this.frameCompStats.rampTrailDrawn += glDrawn;
+            this.frameCompStats.rampTrailCulled += glCulled;
         }
     }
 
@@ -1618,6 +1651,9 @@ export class WorldRenderer {
             this.frameCompStats.trailMs = 0;
             this.frameCompStats.layerIters = 0;
             this.frameCompStats.recvLayers = 0;
+            this.frameCompStats.rampTrailGLMs = 0;
+            this.frameCompStats.rampTrailDrawn = 0;
+            this.frameCompStats.rampTrailCulled = 0;
             this.lastFrameCompPerLayer.length = 0;
         }
         const snapshotLayers: Array<{ L: number; alpha: number; target: number; d: number; bridgeOver: boolean }> = [];
@@ -1974,6 +2010,9 @@ export class WorldRenderer {
                     trailMs: +this.frameCompStats.trailMs.toFixed(2),
                     mountainFillMs: +this.frameMtnStats.fillMs.toFixed(2),
                     mountainShadowMs: +this.frameMtnStats.shadowMs.toFixed(2),
+                    rampTrailGLMs: +this.frameCompStats.rampTrailGLMs.toFixed(2),
+                    rampTrailDrawn: this.frameCompStats.rampTrailDrawn,
+                    rampTrailCulled: this.frameCompStats.rampTrailCulled,
                     layerIters: this.frameCompStats.layerIters,
                     recvLayers: this.frameCompStats.recvLayers,
                 },
