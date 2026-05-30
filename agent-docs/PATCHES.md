@@ -74,4 +74,5 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P072 | HUD consolidation + F-hotkey fullscreen — lap times (Best/Last/Current) merged into HighscorePanel (above the scores table, monospace, matching table style). BoostBar removed from AppUI (component file kept). F key toggles real browser fullscreen (hides OS chrome); accepts e.key='f' or e.code='KeyF' for layout independence; ignored when typing in inputs and when modifiers are held | Done | 2d9d720 |
 | P073 | fullscreen polish — minimap re-anchors to bottom-left on resize (was static at init y, drifted mid-screen in fullscreen); UI-toggle hotkey moved Escape → KeyU so Escape stays free for browser-fullscreen exit | Done | 8035ba5 |
 | P074 | README: features + hotkeys map (replaces the one-line stub) | Done | 7cae0f5 |
-| P075 | Minimap polish: subtle near-black border, drop non-start checkpoints, mute start line to light grey | WIP | — |
+| P075 | Minimap polish: subtle near-black border, drop non-start checkpoints, mute start line to light grey | Done | 9488e59 |
+| P076 | Persistent best-lap HUD — large Orbitron digits, bottom-centre, digit-height > car length | WIP | — |

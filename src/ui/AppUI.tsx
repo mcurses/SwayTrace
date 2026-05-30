@@ -1,8 +1,12 @@
 import React from 'react';
 import { MountDeps } from './mount';
 import HighscorePanel from './components/HighscorePanel';
+import BestLapDisplay from './components/BestLapDisplay';
 // P072 — BoostBar removed from the UI (component file kept in case it
 // comes back). LapHUD merged into HighscorePanel.
+// P076 — BestLapDisplay added as a large always-on best-time readout
+// at the bottom centre; HighscorePanel still carries Best/Last/Current
+// in the corner table.
 
 export default function AppUI(props: MountDeps) {
   const handleNameChange = (e: React.FormEvent<HTMLInputElement>) => {
@@ -24,6 +28,7 @@ export default function AppUI(props: MountDeps) {
   return (
     <>
       <HighscorePanel scores={props.scores} lap={props.hud.lap} />
+      <BestLapDisplay bestLapMs={props.hud.lap?.best ?? null} />
 
       <div style={{
         position: 'absolute',
