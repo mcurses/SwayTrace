@@ -43,16 +43,16 @@ quad onto an offscreen canvas, with the source texture coming from a
 Pure infrastructure; no integration with the world render yet.
 
 ACs:
-- [ ] New module `src/render/RampTrailGL.ts` exposing a class with:
+- [x] New module `src/render/RampTrailGL.ts` exposing a class with:
   - constructor(canvasSize): allocates an offscreen `HTMLCanvasElement` + WebGL2 context. Compiles vertex + fragment shaders.
   - `setSourceFromCanvas(srcCanvas: HTMLCanvasElement, srcRect: { x, y, w, h })`: uploads a region of the source canvas as a texture.
   - `drawWarpQuad(screenCorners: [number, number][], textureUVs: [number, number][])`: renders the textured quad to the offscreen canvas at the given screen-space corners with the given UV coords.
   - `getOutputCanvas(): HTMLCanvasElement` so callers can `drawImage` it onto their 2D ctx.
   - `dispose()` for cleanup.
-- [ ] Vertex shader: position passthrough, varying = UV.
-- [ ] Fragment shader: `texture2D(srcTex, uv)` with simple alpha-preserving sample.
-- [ ] Math-only Jest test: given 4 world corners + a sample world-rect, the UVs computed for each corner are correct (0..1 maps to srcRect).
-- [ ] No-context fallback: if `getContext('webgl2')` returns null, the constructor logs a warning and methods become no-ops (caller can opt out of using GL).
+- [x] Vertex shader: position passthrough, varying = UV.
+- [x] Fragment shader: `texture2D(srcTex, uv)` with simple alpha-preserving sample.
+- [x] Math-only Jest test: given 4 world corners + a sample world-rect, the UVs computed for each corner are correct (0..1 maps to srcRect).
+- [x] No-context fallback: if `getContext('webgl2')` returns null, the constructor logs a warning and methods become no-ops (caller can opt out of using GL).
 
 ### 22.3 Per-ramp warp-quad pass — integrated into compositeTrack
 
