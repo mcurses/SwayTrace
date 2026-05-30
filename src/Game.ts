@@ -848,6 +848,14 @@ class Game {
             // start-line crossing (auto-restart) and the sampler returns
             // null when t > totalMs (vanish after finish).
             ghostFrame: this.sampleGhostFrame(),
+            // E24.1 — auto-placed street lamps from the track centerline.
+            // Bulb brightness driven by night-strength below.
+            streetLamps: this.track.getStreetLamps(),
+            // E24.4 — invert of shadow strength: 0 at noon, ~1 at night.
+            // Also drives the PointLightGL composite alpha (story 24.4).
+            nightStrength: (window as unknown as { __SWAYTRACE_NODAYTIME__?: boolean }).__SWAYTRACE_NODAYTIME__
+                ? 0
+                : Math.max(0, Math.min(1, 1 - this.currentShadowStrength)),
         });
 
         // P058 — restore the authoritative physics pose. Any code that

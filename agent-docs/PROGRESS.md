@@ -28,3 +28,4 @@ Last synced: 2026-05-29
 | 21 | collectibles-and-boost | 5/5 | Complete (2026-05-29 — glowing orb collectibles + deterministic spawn, controller invariant, pickup burst, +10 boost with natural drag decay, server-authoritative multiplayer sync) |
 | 22 | trails-on-ramps | 4/4 | Complete (2026-05-25 — perspective-correct trails on ramp warp surfaces via WebGL2 textured-quad pass; awaits user visual confirmation) |
 | 23 | ghost-lap | 4/4 | Complete (2026-05-30 — drive against your own best-lap ghost; default ON, restart per start-line crossing, vanish on finish; awaits user drive-test) |
+| 24 | street-lamps | 0/4 | In Progress (2026-05-30 — auto-placed lamps every 50m with WebGL2 point-light night shadows; day shadows free via decoration pipeline; perf gate: auto on ≤200ms bake, editor button always) |

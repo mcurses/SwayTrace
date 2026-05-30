@@ -117,6 +117,14 @@ export interface DrawFrameArgs {
     /** E21.2 — alive collectibles to render as glowing orbs on the road. */
     collectibles?: readonly import('../collectibles/spawn').Collectible[];
     /**
+     * E24.1 — auto-placed street lamps. Rendered after cars so they
+     * occlude players that pass under them; bulb glows warm at night
+     * (modulated by `nightStrength`).
+     */
+    streetLamps?: readonly import('../decor/streetLamps').StreetLamp[];
+    /** E24.4 — 0 = noon, 1 = midnight. Drives lamp bulb brightness + halo composite alpha. */
+    nightStrength?: number;
+    /**
      * E23.3 — current best-lap ghost pose for the local player. Null
      * when disabled, no PB exists, the lap hasn't started, or the
      * ghost has already finished its lap.
@@ -844,6 +852,73 @@ export class WorldRenderer {
         ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
         ctx.strokeRect(-w / 2, -l / 2, w, l);
         ctx.restore();
+    }
+
+    /**
+     * E24.1 — render auto-placed street lamps. Each lamp lives at its
+     * own `aboveLayer`, so we apply the matching parallax factor
+     * per-lamp (mirrors the per-car loop). Post + bulb are canvas
+     * primitives — no sprite asset. Bulb glows yellow at night
+     * (`nightStrength`); at noon it reads as dark grey.
+     */
+    private drawStreetLamps(
+        ctx: CanvasRenderingContext2D,
+        lamps: readonly import('../decor/streetLamps').StreetLamp[],
+        nightStrength: number,
+        worldScale: number,
+        canvasW: number,
+        canvasH: number,
+        carPivotX: number,
+        carPivotY: number,
+    ): void {
+        const CAMERA_HEIGHT_LAMPS = 20;
+        const MAX_FACTOR_LAMPS = 10;
+        for (const lamp of lamps) {
+            const distance = CAMERA_HEIGHT_LAMPS - lamp.layer;
+            const minDistance = CAMERA_HEIGHT_LAMPS / MAX_FACTOR_LAMPS;
+            const f = distance < minDistance ? MAX_FACTOR_LAMPS : CAMERA_HEIGHT_LAMPS / distance;
+            const k = worldScale * f;
+            ctx.save();
+            ctx.setTransform(
+                k, 0, 0, k,
+                Math.floor(canvasW / 2 - carPivotX * k),
+                Math.floor(canvasH / 2 - carPivotY * k),
+            );
+            // Post: thin dark rectangle from lamp.y to lamp.y - bulbHeight.
+            ctx.fillStyle = 'rgb(35, 35, 40)';
+            ctx.fillRect(lamp.x - 1, lamp.y - lamp.bulbHeight, 2, lamp.bulbHeight);
+            // Cap arm reaching out over the road (small horizontal stub).
+            const armSign = lamp.y > 0 ? -1 : 1; // points toward road centre
+            ctx.fillRect(lamp.x, lamp.y - lamp.bulbHeight, armSign * 6, 1.5);
+            // Bulb: blends from dark grey (day) → warm yellow (night).
+            const dayR = 90, dayG = 90, dayB = 95;
+            const nightR = 255, nightG = 220, nightB = 150;
+            const t = Math.max(0, Math.min(1, nightStrength));
+            const r = dayR + (nightR - dayR) * t;
+            const g = dayG + (nightG - dayG) * t;
+            const b = dayB + (nightB - dayB) * t;
+            ctx.fillStyle = `rgb(${r | 0}, ${g | 0}, ${b | 0})`;
+            ctx.beginPath();
+            ctx.arc(lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+            if (t > 0.1) {
+                // Soft additive bulb glow — small radius, doesn't try to
+                // be the real light spill (that's the PointLightGL bake).
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+                ctx.globalAlpha = 0.55 * t;
+                const grad = ctx.createRadialGradient(
+                    lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 0,
+                    lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 14,
+                );
+                grad.addColorStop(0, `rgb(${nightR}, ${nightG}, ${nightB})`);
+                grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(lamp.x + armSign * 6 - 16, lamp.y - lamp.bulbHeight - 16, 32, 32);
+                ctx.restore();
+            }
+            ctx.restore();
+        }
     }
 
     private drawRampSurfaces(
@@ -2291,6 +2366,21 @@ export class WorldRenderer {
             ctx.restore();
         }
         const tCarsEnd = mark();
+
+        // E24.1 — street lamps. Drawn after cars so a lamp on a bridge
+        // visibly occludes a car driving on the road below it.
+        if (args.streetLamps && args.streetLamps.length > 0) {
+            this.drawStreetLamps(
+                ctx,
+                args.streetLamps,
+                args.nightStrength ?? 0,
+                worldScale,
+                cs.width,
+                cs.height,
+                carPivotX,
+                carPivotY,
+            );
+        }
 
         if (decorations.length > 0) {
             this.decorationRenderer.drawAbove(ctx, this.camera, decorations, localPlayerLayer);

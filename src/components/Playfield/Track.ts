@@ -8,6 +8,7 @@ import { TerrainFeature } from "../../editor/EditorState";
 import { expandMountainRings, mountainLayers, MountainRing } from "../../editor/mountainTerrain";
 import { computeMountainBlobs, MountainBlob } from "../../editor/mountainMetaball";
 import { pointInPolygon, pointToSegmentDistance } from "../../utils/GeometryUtils";
+import { placeLampsAlongCenterline, StreetLamp } from "../../decor/streetLamps";
 
 // E17 — road grain tuning. Tweak here for global look adjustments.
 const GRAIN_STRIDE = 1;                  // every Nth centerline sample
@@ -166,6 +167,10 @@ class Track {
     // re-running the chunker per frame.
     private centerlineSamples: { x: number; y: number }[] = [];
     private centerlineAnnotations: SampleAnnotation[] = [];
+    // E24.1 — auto-placed street lamps along the centerline. Rebuilt
+    // whenever setCenterlineAnnotations runs.
+    private streetLamps: StreetLamp[] = [];
+    private static readonly STREET_LAMP_SPACING = 240;
     // E17 — width metadata for road grain. halfWidth in world units;
     // widthSeries is per-sample multipliers from EditorState's
     // widthProfile (so per-node widthScale survives into the grain).
@@ -418,6 +423,9 @@ class Track {
         }
         this.centerlineSamples = samples;
         this.centerlineAnnotations = annotations;
+        // E24.1 — recompute lamp placements whenever the centerline +
+        // annotations are refreshed. Cheap: O(samples) arc walk.
+        this.rebuildStreetLamps();
     }
 
     /**
@@ -441,6 +449,35 @@ class Track {
             widthSeries: this.centerlineWidthSeries,
             halfWidth: this.centerlineHalfWidth,
         };
+    }
+
+    /** E24.1 — auto-placed street lamps from the current centerline. */
+    public getStreetLamps(): readonly StreetLamp[] {
+        return this.streetLamps;
+    }
+
+    private rebuildStreetLamps(): void {
+        if (this.centerlineSamples.length < 2) {
+            this.streetLamps = [];
+            return;
+        }
+        // widthSeries / annotations may lag the samples install briefly;
+        // fall back to constant-1 / layer-0 if they haven't arrived yet.
+        const ws = this.centerlineWidthSeries.length === this.centerlineSamples.length
+            ? this.centerlineWidthSeries
+            : this.centerlineSamples.map(() => 1);
+        const ann = this.centerlineAnnotations.length === this.centerlineSamples.length
+            ? this.centerlineAnnotations
+            : this.centerlineSamples.map(() => ({ layer: 0, bridgeOver: false } as SampleAnnotation));
+        this.streetLamps = placeLampsAlongCenterline(
+            {
+                samples: this.centerlineSamples,
+                widthSeries: ws,
+                halfWidth: this.centerlineHalfWidth || 60,
+                annotations: ann.map(a => ({ layer: a.layer })),
+            },
+            { spacing: Track.STREET_LAMP_SPACING },
+        );
     }
 
     /**

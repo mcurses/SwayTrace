@@ -30,3 +30,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 21 | [collectibles-and-boost](epics/21_collectibles-and-boost/STORIES.md) | Medium | ✅ Complete (2026-05-29) | 07, 14 |
 | 22 | [trails-on-ramps](epics/22_trails-on-ramps/STORIES.md) | Medium | ✅ Complete (2026-05-25) | 18 |
 | 23 | [ghost-lap](epics/23_ghost-lap/STORIES.md) | Small | ✅ Complete (2026-05-30) | — |
+| 24 | [street-lamps](epics/24_street-lamps/STORIES.md) | Medium | In Progress (2026-05-30) | 18, 19 |
