@@ -32,14 +32,16 @@ export default function BestLapDisplay(props: BestLapDisplayProps) {
             left: '50%',
             transform: 'translateX(-50%)',
             pointerEvents: 'none',
-            color: 'rgba(255, 255, 255, 0.92)',
+            // P077 — was bright white with heavy drop-shadow (read as a
+            // toxic primary HUD element). Dim grey + low alpha + no
+            // shadow → ambient info, doesn't compete with driving.
+            color: 'rgba(200, 200, 200, 0.38)',
             fontFamily: "'Orbitron', 'SF Mono', 'Menlo', 'Consolas', monospace",
-            fontWeight: 700,
+            fontWeight: 500,
             fontSize: '64px',
             lineHeight: 1,
             letterSpacing: '0.04em',
             fontVariantNumeric: 'tabular-nums',
-            textShadow: '0 2px 12px rgba(0, 0, 0, 0.85), 0 0 4px rgba(0, 0, 0, 0.6)',
             userSelect: 'none',
         }}>
             {formatLapTime(props.bestLapMs)}

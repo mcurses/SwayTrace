@@ -390,7 +390,11 @@ class Game {
             events: this.eventBus
         });
 
-        let uiVisible = true;
+        // P077 — default OFF. The always-on minimap (on the game canvas)
+        // and BestLapDisplay (P076, rendered unconditionally in AppUI)
+        // are visible regardless; everything else (scoreboard, inputs)
+        // only appears once the user presses U.
+        let uiVisible = false;
         // P073 — UI toggle moved Escape → KeyU. Escape is reserved by
         // the browser for exiting fullscreen and we can't override it;
         // double-binding meant pressing Escape in fullscreen exited

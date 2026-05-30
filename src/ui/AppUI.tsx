@@ -8,7 +8,17 @@ import BestLapDisplay from './components/BestLapDisplay';
 // at the bottom centre; HighscorePanel still carries Best/Last/Current
 // in the corner table.
 
-export default function AppUI(props: MountDeps) {
+interface AppUIProps extends MountDeps {
+  visible?: boolean;
+}
+
+export default function AppUI(props: AppUIProps) {
+  // P077 — `visible` (from U-hotkey) gates the toggleable chrome
+  // (scoreboard, name/car/track inputs, editor button). BestLapDisplay
+  // renders unconditionally; the minimap is drawn by WorldRenderer onto
+  // the game canvas and is always visible regardless of this flag.
+  const chromeVisible = props.visible !== false;
+
   const handleNameChange = (e: React.FormEvent<HTMLInputElement>) => {
     const target = e.target as HTMLInputElement;
     const value = target.value.slice(0, 8);
@@ -27,8 +37,9 @@ export default function AppUI(props: MountDeps) {
 
   return (
     <>
-      <HighscorePanel scores={props.scores} lap={props.hud.lap} />
       <BestLapDisplay bestLapMs={props.hud.lap?.best ?? null} />
+      {chromeVisible && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
+      {chromeVisible && (
 
       <div style={{
         position: 'absolute',
@@ -116,6 +127,7 @@ export default function AppUI(props: MountDeps) {
         Editor
       </button>
       </div>
+      )}
     </>
   );
 }

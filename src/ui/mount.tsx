@@ -85,7 +85,10 @@ export function mountUI(deps: MountDeps): {
 
   const root = createRoot(container);
 
-  let visible = true;
+  // P077 — default OFF; the always-on layer (BestLapDisplay + the
+  // canvas-side minimap) is enough at game start. User presses U to
+  // reveal scoreboard / inputs / editor button.
+  let visible = false;
   let currentScores = deps.scores || [];
   let currentHUD = deps.hud || {
     boost: { charge: 0, max: 1, active: false },
@@ -103,17 +106,15 @@ export function mountUI(deps: MountDeps): {
     );
   };
 
-  const updateVisibility = () => {
-    container.style.display = visible ? 'block' : 'none';
-  };
-
+  // P077 — container stays display:block; AppUI itself gates its
+  // togglable parts on the `visible` prop while always-on elements
+  // (BestLapDisplay) render unconditionally.
   renderApp();
-  updateVisibility();
 
   return {
     setVisible(v: boolean) {
       visible = v;
-      updateVisibility();
+      renderApp();
     },
     updateScores(scores: Array<{ name: string; best: number; current: number; multiplier: number }>) {
       currentScores = scores;
