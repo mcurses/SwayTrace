@@ -316,6 +316,11 @@ class Game {
 
         this.effects = new VisualEffectsController();
         this.effects.setParticleSystem(this.particleSystem);
+        // E22.1 — trail stamps emitted inside a ramp polygon get
+        // re-routed to that ramp's lo layer so the WebGL warp pass
+        // (E22.3) only needs to sample a single trail canvas. Outside
+        // any ramp, returns null and the stamp uses car.layer (legacy).
+        this.effects.setTrailLayerResolver((x, y) => this.layerTransitions.loLayerForPoint(x, y));
 
         this.net = new NetworkController({
             onRemoteUpdate: (id, snapshot, stamps) => {

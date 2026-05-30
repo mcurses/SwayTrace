@@ -146,3 +146,50 @@ describe('LayerTransitionController — E18.1 smooth renderLayer', () => {
         expect(car.renderLayer).toBeLessThan(0.6);
     });
 });
+
+describe('LayerTransitionController.loLayerForPoint (E22.1)', () => {
+    const rampUp = {
+        id: 'rampUp',
+        polygon: [[0, 0], [10, 0], [10, 10], [0, 10]],
+        fromLayer: 0,
+        toLayer: 2,
+        kind: 'ramp' as const,
+    };
+    const rampDown = {
+        id: 'rampDown',
+        polygon: [[20, 20], [30, 20], [30, 30], [20, 30]],
+        fromLayer: 3,
+        toLayer: 1,
+        kind: 'ramp' as const,
+    };
+
+    it('returns min(from, to) for a point inside the ramp', () => {
+        const c = new LayerTransitionController();
+        c.setTransitions([rampUp, rampDown]);
+        expect(c.loLayerForPoint(5, 5)).toBe(0);   // inside rampUp; lo = min(0, 2)
+        expect(c.loLayerForPoint(25, 25)).toBe(1); // inside rampDown; lo = min(3, 1)
+    });
+
+    it('returns null for a point outside any ramp', () => {
+        const c = new LayerTransitionController();
+        c.setTransitions([rampUp, rampDown]);
+        expect(c.loLayerForPoint(50, 50)).toBeNull();
+    });
+
+    it('returns null when no transitions are installed', () => {
+        const c = new LayerTransitionController();
+        expect(c.loLayerForPoint(5, 5)).toBeNull();
+    });
+
+    it('skips degenerate same-layer transitions', () => {
+        const c = new LayerTransitionController();
+        c.setTransitions([{
+            id: 'degen',
+            polygon: [[0, 0], [10, 0], [10, 10], [0, 10]],
+            fromLayer: 2,
+            toLayer: 2,
+            kind: 'ramp' as const,
+        }]);
+        expect(c.loLayerForPoint(5, 5)).toBeNull();
+    });
+});

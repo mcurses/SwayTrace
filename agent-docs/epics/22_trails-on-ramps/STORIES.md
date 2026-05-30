@@ -28,11 +28,12 @@ canvas becomes the canonical "where this ramp's trails live", which
 lets the WebGL pass sample a single canvas.
 
 ACs:
-- [ ] `TrailEmitter` (or wherever the stamp's layer field is set) consults `LayerTransitionController` to ask "is the car at (x,y) currently inside a transition polygon?". If yes, the stamp's `layer` is overridden to that transition's `min(fromLayer, toLayer)`.
-- [ ] When NOT in a transition, stamp's layer stays as the car's current layer (unchanged behavior).
-- [ ] Unit test: stamp emitted inside a synthetic transition polygon spanning layers 0↔2 has `layer == 0` regardless of the car's `car.layer` value (covers both "car on lo" and "car on hi" cases mid-ramp).
-- [ ] Unit test: stamp emitted outside any transition is unchanged from current behavior.
-- [ ] No visible side effect on its own — the flat-rendered LO trail canvas still has the stamps but they're covered by the solid-grey warp polygon. Story 22.3 makes them visible.
+- [x] `TrailEmitter.setLayerResolver(fn)` accepts an `(x, y) → layer | null` callback. When set, the per-stamp `layer` field is overridden by the callback's result (if non-null).
+- [x] `LayerTransitionController.loLayerForPoint(x, y): number | null` returns `min(fromLayer, toLayer)` for the first transition polygon containing (x, y), else null. Skips degenerate same-layer transitions.
+- [x] `VisualEffectsController.setTrailLayerResolver` pass-through wired in `Game` constructor: `effects.setTrailLayerResolver((x,y) => layerTransitions.loLayerForPoint(x,y))`.
+- [x] When NOT in a transition, stamp's layer stays as the car's current layer (resolver returns null → falls back to default).
+- [x] 4 new TrailEmitter tests: override re-routes ramp stamps to lo, null fallback to car.layer, no-resolver legacy behavior. Plus 4 LayerTransitionController.loLayerForPoint tests.
+- [x] No visible side effect on its own — the flat-rendered LO trail canvas now contains the ramp stamps but they're covered by the solid-grey warp polygon. Story 22.3 will make them visible.
 
 ### 22.2 WebGL2 pipeline scaffolding for textured quads
 

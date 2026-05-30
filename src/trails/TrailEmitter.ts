@@ -6,9 +6,19 @@ import { clamp } from "../utils/Utils";
 export class TrailEmitter {
     private stages: TrailStageConfig[];
     private lastEmitMs: Map<string, number> = new Map();
+    // E22.1 — optional layer override for ramp-mid emits. When set, the
+    // resolver is called per stamp and (if non-null) replaces the
+    // stamp's `layer` field. Used to re-route ramp trail stamps onto
+    // the ramp's lo layer so the WebGL warp pass (E22.3) only needs
+    // to sample a single canvas.
+    private layerResolver: ((x: number, y: number) => number | null) | null = null;
 
     constructor(stages: TrailStageConfig[]) {
         this.stages = stages;
+    }
+
+    setLayerResolver(fn: ((x: number, y: number) => number | null) | null): void {
+        this.layerResolver = fn;
     }
 
     getStamps(nowMs: number, player: Player): TrailStamp[] {
@@ -55,6 +65,15 @@ export class TrailEmitter {
                 // Color can now depend on the specific target
                 const color = stage.color(player, x, target.tag);
 
+                // E22.1 — consult the layer resolver. If it returns a
+                // non-null layer, use that (= the ramp's lo layer when
+                // the car is mid-ramp). Otherwise fall back to the car's
+                // current integer layer.
+                const overrideLayer = this.layerResolver
+                    ? this.layerResolver(target.x, target.y)
+                    : null;
+                const stampLayer = overrideLayer ?? (player.car.layer ?? 0);
+
                 // Create stamp for this target
                 stamps.push({
                     x: target.x,
@@ -67,7 +86,7 @@ export class TrailEmitter {
                     overscore: player.score.driftScore > 30000,
                     tMs: nowMs,
                     a: color.a ?? 0.5,
-                    layer: player.car.layer ?? 0,
+                    layer: stampLayer,
                 });
             }
         }

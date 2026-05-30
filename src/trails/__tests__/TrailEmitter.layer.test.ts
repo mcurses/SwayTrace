@@ -63,4 +63,28 @@ describe('TrailEmitter — layer propagation', () => {
         const stamps = emitter.getStamps(30_000, player);
         expect(stamps[0].layer).toBe(0);
     });
+
+    // E22.1 — when the car is currently inside a ramp polygon, stamp's
+    // layer is overridden to the ramp's lo layer so the WebGL warp pass
+    // (E22.3) only needs to sample a single trail canvas.
+    it('E22.1 — layerResolver override re-routes ramp stamps to the ramp lo layer', () => {
+        const emitter = new TrailEmitter([passthroughStage]);
+        // Resolver returns 0 for any point (= the ramp's lo layer in this synthetic case).
+        emitter.setLayerResolver(() => 0);
+        const stamps = emitter.getStamps(40_000, makeStubPlayer(2)); // car is on layer 2 (mid-ramp)
+        expect(stamps[0].layer).toBe(0); // re-routed to lo
+    });
+
+    it('E22.1 — layerResolver returning null falls back to car.layer (off-ramp behavior)', () => {
+        const emitter = new TrailEmitter([passthroughStage]);
+        emitter.setLayerResolver(() => null);
+        const stamps = emitter.getStamps(50_000, makeStubPlayer(2));
+        expect(stamps[0].layer).toBe(2); // unchanged from car.layer
+    });
+
+    it('E22.1 — without setLayerResolver, behaves like before (uses car.layer)', () => {
+        const emitter = new TrailEmitter([passthroughStage]);
+        const stamps = emitter.getStamps(60_000, makeStubPlayer(2));
+        expect(stamps[0].layer).toBe(2);
+    });
 });

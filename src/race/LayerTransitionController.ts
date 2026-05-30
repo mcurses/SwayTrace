@@ -46,6 +46,22 @@ export class LayerTransitionController {
      *
      * Returns +Infinity when no relevant transition exists.
      */
+    /**
+     * E22.1 — return the LO layer of the transition polygon containing
+     * (x, y), or null if no transition contains the point. Used by the
+     * trail emitter to re-route ramp-mid trail stamps to the ramp's lo
+     * layer (so the WebGL warp pass only samples a single canvas).
+     */
+    loLayerForPoint(x: number, y: number): number | null {
+        for (const t of this.transitions) {
+            if (t.fromLayer === t.toLayer) continue;
+            if (pointInPolygon(x, y, t.polygon)) {
+                return Math.min(t.fromLayer, t.toLayer);
+            }
+        }
+        return null;
+    }
+
     distanceToNearestTransitionInvolving(x: number, y: number, layer: number): number {
         let best = Infinity;
         for (const t of this.transitions) {

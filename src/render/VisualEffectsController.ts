@@ -50,6 +50,18 @@ export class VisualEffectsController {
     }
 
     /**
+     * E22.1 — install a layer override for trail emits. The TrailEmitter
+     * calls the resolver per stamp; if it returns a non-null layer, the
+     * stamp's `layer` field is replaced. Game wires this to
+     * `LayerTransitionController.loLayerForPoint` so ramp-mid stamps
+     * land on the ramp's lo layer canvas (= single source for the
+     * WebGL warp pass in E22.3).
+     */
+    setTrailLayerResolver(fn: ((x: number, y: number) => number | null) | null): void {
+        this.trailEmitter.setLayerResolver(fn);
+    }
+
+    /**
      * Sample every emitter for the local player at this tick. NetworkController
      * is responsible for buffering and rate-limiting what actually goes out.
      */
