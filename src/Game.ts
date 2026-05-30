@@ -495,8 +495,16 @@ class Game {
         // server's authoritative replacement at a new XY.
         const hit = this.collectibleController.findPickupAt(curPosForLap.x, curPosForLap.y, 125);
         if (hit) {
-            const carVx = localPlayer.car.velocity.x;
-            const carVy = localPlayer.car.velocity.y;
+            // P069 — derive the picker's actual world-units-per-second
+            // velocity from the per-step position delta, NOT car.velocity
+            // (which is in internal car-physics units, not world u/sec).
+            // P058's prevPos snapshot is the start-of-step pose; (position
+            // - prevPos) / stepMs_sec is the right units. Without this
+            // the inherited burst momentum was tiny (off by ~200×) and
+            // particles looked static.
+            const stepSec = Math.max(0.001, stepMs / 1000);
+            const carVx = (localPlayer.car.position.x - localPlayer.car.prevPos.x) / stepSec;
+            const carVy = (localPlayer.car.position.y - localPlayer.car.prevPos.y) / stepSec;
             this.particleSystem.spawnPickupBurst(hit.x, hit.y, carVx, carVy);
             localPlayer.car.velocity = applyBoostImpulse(
                 localPlayer.car.velocity,

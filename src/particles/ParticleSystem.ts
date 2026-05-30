@@ -185,10 +185,13 @@ export class ParticleSystem {
      * +10 boost left the burst behind the screen instantly.
      */
     spawnPickupBurst(x: number, y: number, carVx: number = 0, carVy: number = 0): void {
-        // Momentum-transfer fractions. Sparks are fast + light → take
-        // a big chunk of the car's velocity. Smoke is fluffier → less.
-        const SPARK_MOMENTUM = 0.85;
-        const SMOKE_MOMENTUM = 0.55;
+        // P068/P069 — `carVx`/`carVy` are world-units-per-second (caller
+        // derived from position delta, not Car.velocity which is in
+        // internal units). Particles inherit a big fraction so the burst
+        // visibly travels with the car. Reduced the radial scatter so
+        // the inherited direction dominates the visual.
+        const SPARK_MOMENTUM = 0.8;   // user-specified ~80%
+        const SMOKE_MOMENTUM = 0.7;
         const sparkInheritVx = carVx * SPARK_MOMENTUM;
         const sparkInheritVy = carVy * SPARK_MOMENTUM;
         const smokeInheritVx = carVx * SMOKE_MOMENTUM;
