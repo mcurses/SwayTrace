@@ -96,6 +96,12 @@ Runtime equivalents (toggle from DevTools): `window.__SWAYTRACE_DEBUG__`,
 - **Trails on ramps (E22)** — trails sample through the warp polygon
   via a WebGL2 textured-quad pass so tire marks visibly follow the
   ramp tilt.
+- **Street lamps (E24)** — auto-placed lamps every ~240 world units
+  alternating sides along the centerline. Cast sun shadows by day;
+  emit warm point-light halos at night through a WebGL2 bake pass
+  that respects bridge silhouettes (lamp on a bridge → correct
+  shadow on the underpass). Bake is gated: auto on ≤200 ms; the
+  editor "Rebake lighting" button is always available.
 - **Particles** — sparks on drift entry + cycle, smoke on heavy drift,
   pool-capped to stay under the per-frame budget.
 - **Day-cycle lighting** — 5-minute ambient + shadow rotation. Sun is
