@@ -23,6 +23,7 @@ import { Snapshot } from "./net/SnapshotBuffer";
 import { ParticleSystem } from "./particles/ParticleSystem";
 import { CollectibleController } from "./collectibles/CollectibleController";
 import { applyBoostImpulse } from "./collectibles/boost";
+import { COLLECTIBLES_ENABLED } from "./collectibles/config";
 import { LapCounter } from "./race/LapCounter";
 import { ModeManager, Mode } from "./mode/ModeManager";
 import { EditorManager } from "./mode/EditorManager";
@@ -283,7 +284,11 @@ class Game {
             onError: (error) => this.eventBus.emit('runtime:error', { message: 'Network error', error }),
             // E21.5 — every PlayerState broadcast carries the server's
             // authoritative collectibles list; reconcile locally.
+            // Gated behind COLLECTIBLES_ENABLED so a disabled-client
+            // ignores the snapshot entirely (server-side state still
+            // ticks but doesn't manifest visually).
             onCollectiblesSnapshot: (items) => {
+                if (!COLLECTIBLES_ENABLED) return;
                 this.collectibleController.applyServerSnapshot(items);
             },
             // E21.5 — pickup-burst events from the server fire the burst
@@ -292,6 +297,7 @@ class Game {
             // feedback; duplicate visual on the picker is harmless.
             // P068 — vx/vy carry the picker's velocity for momentum.
             onCollectibleBursts: (bursts) => {
+                if (!COLLECTIBLES_ENABLED) return;
                 for (const b of bursts) {
                     this.particleSystem.spawnPickupBurst(b.x, b.y, b.vx, b.vy);
                 }
@@ -493,7 +499,9 @@ class Game {
         // optimistic local removal, the orb disappears immediately for
         // the picker; the next server snapshot reconciles to the
         // server's authoritative replacement at a new XY.
-        const hit = this.collectibleController.findPickupAt(curPosForLap.x, curPosForLap.y, 125);
+        const hit = COLLECTIBLES_ENABLED
+            ? this.collectibleController.findPickupAt(curPosForLap.x, curPosForLap.y, 125)
+            : null;
         if (hit) {
             // P069 — derive the picker's actual world-units-per-second
             // velocity from the per-step position delta, NOT car.velocity
@@ -746,7 +754,7 @@ class Game {
                 ? undefined : this.currentAtmosphere,
             shadowStrength: this.currentShadowStrength,
             backgroundLayers: this.currentBackgroundLayers,
-            collectibles: this.collectibleController.getActive(),
+            collectibles: COLLECTIBLES_ENABLED ? this.collectibleController.getActive() : undefined,
         });
 
         // P058 — restore the authoritative physics pose. Any code that
@@ -956,7 +964,12 @@ class Game {
             // available (applyExtraRegions installs it on Track). For
             // empty/legacy tracks without a centerline, the controller
             // stays empty and the render pass no-ops.
-            this.collectibleController.setCenterline(this.track.getCenterlineForSpawn());
+            // Gated behind COLLECTIBLES_ENABLED (E21 disabled per user
+            // 2026-05-30; flip the flag in collectibles/config.ts or
+            // pass `?collectibles=1` to the URL to re-enable).
+            if (COLLECTIBLES_ENABLED) {
+                this.collectibleController.setCenterline(this.track.getCenterlineForSpawn());
+            }
             // Chunked geometry exists only after applyExtraRegions runs — the
             // minimap was painted with empty/legacy bounds; repaint it now.
             if (this.miniMap && this.miniMapCtx) {
