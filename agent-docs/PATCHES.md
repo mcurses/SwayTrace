@@ -78,3 +78,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P076 | Persistent best-lap HUD — large Orbitron digits, bottom-centre, digit-height > car length | Done | b99fe99 |
 | P077 | HUD-toggle scope: split always-on (minimap, best-lap) from togglable (scoreboard, inputs); default hidden; best-lap dimmed | Done | a0876bc |
 | P078 | Street lamps: 5× spacing (240→1200), much larger radius (180→500), flatter shader falloff for brighter halo | Done | 775b25a |
+| P079 | Street lamps fix: drop saturation hack (flat-white disc artifact), shrink radius (500→280), lamps illuminate own-layer road too (>=) | WIP | — |

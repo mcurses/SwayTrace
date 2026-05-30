@@ -550,9 +550,14 @@ class Track {
         const roadLayers = this.getRoadLayers();
         for (const receiverLayer of roadLayers) {
             const receiverZ = receiverLayer * HEIGHT_PER_LAYER_FOR_LIGHTING;
-            // Lamps that can illuminate this receiver = those at layers strictly above.
+            // P079 — was `>` (skipped own-layer) which left the lamp's
+            // own road dark; the only lit case was the underpass. Now
+            // `>=` so a lamp on layer 1 also lights up layer 1 (its own
+            // road). Per-lamp occluder filter inside PointLightGL.bake
+            // already excludes same-layer or above-lamp occluders so
+            // the lamp doesn't shadow itself.
             const lights: PointLight[] = this.streetLamps
-                .filter(l => l.layer > receiverLayer)
+                .filter(l => l.layer >= receiverLayer)
                 .map(l => ({
                     x: l.x,
                     y: l.y,
