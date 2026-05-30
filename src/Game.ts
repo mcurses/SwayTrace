@@ -843,6 +843,11 @@ class Game {
             shadowStrength: this.currentShadowStrength,
             backgroundLayers: this.currentBackgroundLayers,
             collectibles: COLLECTIBLES_ENABLED ? this.collectibleController.getActive() : undefined,
+            // E23.3 — best-lap ghost pose. Lap-clock comes from
+            // LapCounter.state.currentLapStartMs which advances on every
+            // start-line crossing (auto-restart) and the sampler returns
+            // null when t > totalMs (vanish after finish).
+            ghostFrame: this.sampleGhostFrame(),
         });
 
         // P058 — restore the authoritative physics pose. Any code that
@@ -1444,6 +1449,22 @@ class Game {
 
     private checkIdlePlayers() {
         return
+    }
+
+    /**
+     * E23.3 — compute the current ghost pose for the local player.
+     * Returns null whenever the ghost shouldn't be drawn (controller
+     * disabled, no PB, pre-lap, post-finish). LapCounter owns the
+     * lap-clock origin (currentLapStartMs) — re-derived each frame so
+     * the ghost auto-restarts on start-line crossings.
+     */
+    private sampleGhostFrame(): import('./race/GhostReplay').GhostFrame | null {
+        if (!this.ghostController) return null;
+        const lap = this.playerManager.getLapCounter();
+        const lapStart = lap?.getState().currentLapStartMs;
+        if (lapStart == null) return null;
+        const lapClock = Date.now() - lapStart;
+        return this.ghostController.sample(lapClock);
     }
 
     private createTrackFromBestLap(): void {

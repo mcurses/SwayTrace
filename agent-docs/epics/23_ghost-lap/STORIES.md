@@ -80,13 +80,13 @@ ACs:
 **Goal:** draw the ghost in `WorldRenderer`, picked up via `GhostController.getCurrentFrame()`, using the same sprite + colour as the local player at reduced opacity.
 
 ACs:
-- [ ] New private method `WorldRenderer.drawGhost(ctx, ghostFrame, localPlayer, layerAlpha)` that:
-  - Skips entirely when `ghostFrame` is null.
-  - Draws at the local player's current `renderLayer` parallax factor.
-  - Reuses the existing player sprite render path with `globalAlpha = 0.45` and a 2-px contrast stroke around the silhouette so it stays readable on busy backgrounds.
-- [ ] Z-order: ghost renders **before** the local player so the live car always wins overlapping pixels; after trails so the ghost sits on top of trail wash.
-- [ ] Visual verification: drive a lap, set a PB, drive another lap → the ghost car visibly retraces the saved path at the same pace.
-- [ ] Performance: ghost render is one drawImage + one stroke per frame — negligible. Confirm in `compositeBreakdown` if a `ghostMs` field is worth adding (likely not; folded into player-render time).
+- [x] New private method `WorldRenderer.drawGhost(ctx, ghostFrame, car)` that:
+  - Skips entirely when `ghostFrame` is null (call-site guards).
+  - Draws at the local player's current `renderLayer` parallax factor (inherits the transform from the existing per-car loop).
+  - Reuses the same fillRect geometry as `Car.render`, with `globalAlpha = 0.45` and a 3-px contrast stroke.
+- [x] Z-order: ghost renders **before** `player.car.render` inside the local player's loop iteration so the live car always wins overlapping pixels.
+- [ ] Visual verification: drive a lap, set a PB, drive another lap → the ghost car visibly retraces the saved path at the same pace. _(awaiting user drive-test)_
+- [x] Performance: ghost render is one fillRect + one strokeRect per frame — negligible; no perf field added.
 
 ### 23.4 HUD readout — gap to ghost
 

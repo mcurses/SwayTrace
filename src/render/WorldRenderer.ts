@@ -116,6 +116,12 @@ export interface DrawFrameArgs {
     backgroundLayers?: import('../editor/EditorState').BackgroundLayer[];
     /** E21.2 — alive collectibles to render as glowing orbs on the road. */
     collectibles?: readonly import('../collectibles/spawn').Collectible[];
+    /**
+     * E23.3 — current best-lap ghost pose for the local player. Null
+     * when disabled, no PB exists, the lap hasn't started, or the
+     * ghost has already finished its lap.
+     */
+    ghostFrame?: import('../race/GhostReplay').GhostFrame | null;
 }
 
 export class WorldRenderer {
@@ -806,6 +812,40 @@ export class WorldRenderer {
      * identity for the trapezoid, then restore the L-transform for
      * subsequent ring/trail painting.
      */
+    /**
+     * E23.3 — draw the best-lap ghost as a translucent silhouette of
+     * the local player's car at the ghost frame's pose. Reuses the
+     * same fillRect geometry as `Car.render` so the silhouette
+     * matches the live car shape exactly; alpha is fixed at 0.45 and
+     * the stroke is bumped to 3 px for outline contrast on busy
+     * backgrounds.
+     *
+     * Called from `drawFrame` inside the local player's parallax
+     * transform; the ghost ALWAYS draws at the local car's
+     * renderLayer perspective so it scales with the player as they
+     * climb ramps. (It's the player's own past run, not a separate
+     * physical car — keeping it on the player's viewing plane is the
+     * least surprising thing.)
+     */
+    private drawGhost(
+        ctx: CanvasRenderingContext2D,
+        ghostFrame: import('../race/GhostReplay').GhostFrame,
+        car: import('../components/Car/Car').default,
+    ): void {
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+        ctx.translate(ghostFrame.x, ghostFrame.y);
+        ctx.rotate(ghostFrame.angle);
+        const w = car.carType.dimensions.width;
+        const l = car.carType.dimensions.length;
+        ctx.fillStyle = car.color.toCSS();
+        ctx.fillRect(-w / 2, -l / 2, w, l);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
+        ctx.strokeRect(-w / 2, -l / 2, w, l);
+        ctx.restore();
+    }
+
     private drawRampSurfaces(
         ctx: CanvasRenderingContext2D,
         receiverLayer: number,
@@ -2241,6 +2281,12 @@ export class WorldRenderer {
                 Math.floor(cs.width / 2 - carPivotX * k),
                 Math.floor(cs.height / 2 - carPivotY * k),
             );
+            // E23.3 — draw the local player's ghost first, in the same
+            // parallax transform as the live car, so any overlap is
+            // won by the live car (which paints right after).
+            if (player === localPlayer && args.ghostFrame) {
+                this.drawGhost(ctx, args.ghostFrame, player.car);
+            }
             player.car.render(ctx, light);
             ctx.restore();
         }
