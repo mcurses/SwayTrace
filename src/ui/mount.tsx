@@ -45,7 +45,11 @@ function UIRoot(props: MountDeps & {
   }, [props.events]);
 
   return (
-    <MantineProvider>
+    // P071 — defaultColorScheme="dark" so Mantine's body-background CSS
+    // variable resolves to a dark colour instead of white. Was painting
+    // a white border around the canvas (Mantine's @mantine/core/styles.css
+    // overrides the inline `body { background: black }` in index.html).
+    <MantineProvider defaultColorScheme="dark">
       <div style={{ pointerEvents: 'none' }}>
         <AppUI {...props} scores={props.currentScores} hud={props.currentHUD} />
       </div>

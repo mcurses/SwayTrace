@@ -163,9 +163,14 @@ class Game {
         this.eventBus = services.eventBus ?? new EventBus<GameEvents>();
         this.state = services.state ?? new GameState(this.eventBus, { defaultPlayerName: DEFAULT_PLAYER_NAME });
 
+        // P071 — fill the whole viewport. Was multiplying by
+        // DEFAULT_CANVAS_VISIBLE_FACTOR (0.996) which left a thin border
+        // on all sides; combined with body 99vw/99vh below + Mantine's
+        // light-theme body background this manifested as a visible
+        // white frame around the game.
         this.canvasSize = {
-            width: window.innerWidth * DEFAULT_CANVAS_VISIBLE_FACTOR,
-            height: window.innerHeight * DEFAULT_CANVAS_VISIBLE_FACTOR,
+            width: window.innerWidth,
+            height: window.innerHeight,
         }
         this.miniMapDimensions = {
             ...DEFAULT_MINIMAP_SIZE,
@@ -232,12 +237,25 @@ class Game {
         this.canvas = document.createElement('canvas');
         this.canvas.width = this.canvasSize.width;
         this.canvas.height = this.canvasSize.height;
-        document.querySelector('body').style.width = '99vw'
-        document.querySelector('body').style.height = '99vh'
-        document.querySelector('body').style.overflow = 'hidden'
+        // P071 — body fills the full viewport (was 99vw/99vh which
+        // exposed a strip of body background around the canvas).
+        document.querySelector('body').style.width = '100vw';
+        document.querySelector('body').style.height = '100vh';
+        document.querySelector('body').style.overflow = 'hidden';
 
         document.getElementById('sketch-holder').appendChild(this.canvas);
         this.ctx = this.canvas.getContext('2d');
+
+        // P071 — re-fit the canvas on window resize so the game stays
+        // fullscreen when the user resizes / un-maximises the browser.
+        // canvasSize is the shared ref the renderer + camera read from,
+        // so mutating it in place propagates without further wiring.
+        window.addEventListener('resize', () => {
+            this.canvasSize.width = window.innerWidth;
+            this.canvasSize.height = window.innerHeight;
+            this.canvas.width = this.canvasSize.width;
+            this.canvas.height = this.canvasSize.height;
+        });
 
         this.trailsByLayer.clear();
         this.trailsOverdrawCounter = 0;
