@@ -250,11 +250,17 @@ class Game {
         // fullscreen when the user resizes / un-maximises the browser.
         // canvasSize is the shared ref the renderer + camera read from,
         // so mutating it in place propagates without further wiring.
+        // P073 — also re-anchor the minimap to the new bottom-left.
+        // Its position.y was set once at init; without this, entering
+        // fullscreen leaves it floating mid-screen.
         window.addEventListener('resize', () => {
             this.canvasSize.width = window.innerWidth;
             this.canvasSize.height = window.innerHeight;
             this.canvas.width = this.canvasSize.width;
             this.canvas.height = this.canvasSize.height;
+            if (this.miniMap) {
+                this.miniMap.position.y = this.canvasSize.height - 200;
+            }
         });
 
         // P072 — F toggles browser fullscreen (real fullscreen, hides
@@ -380,7 +386,12 @@ class Game {
         });
 
         let uiVisible = true;
-        this.inputController.handleKey('Escape', () => {
+        // P073 — UI toggle moved Escape → KeyU. Escape is reserved by
+        // the browser for exiting fullscreen and we can't override it;
+        // double-binding meant pressing Escape in fullscreen exited
+        // fullscreen AND toggled the UI, never letting the user
+        // hide-only the UI while staying immersive.
+        this.inputController.handleKey('KeyU', () => {
             uiVisible = !uiVisible;
             this.ui.setVisible(uiVisible);
         });
