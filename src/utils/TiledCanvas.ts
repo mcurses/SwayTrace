@@ -137,6 +137,42 @@ export default class TiledCanvas {
         }
     }
 
+    /**
+     * E22.3 — flatten the region of tiles overlapping a world-rect into a
+     * single fresh canvas. Caller maps world coords inside the rect to
+     * canvas-local coords by subtracting (x, y). Returns null if the
+     * rect collapses to zero area.
+     */
+    extractRegionAsCanvas(
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+    ): HTMLCanvasElement | null {
+        const outW = Math.max(1, Math.ceil(w));
+        const outH = Math.max(1, Math.ceil(h));
+        if (outW <= 0 || outH <= 0) return null;
+        const out = document.createElement('canvas');
+        out.width = outW;
+        out.height = outH;
+        const ctx = out.getContext('2d');
+        if (!ctx) return null;
+        const startTileX = Math.max(0, Math.floor(x / this.tileSize));
+        const endTileX = Math.min(this.tilesX - 1, Math.floor((x + w) / this.tileSize));
+        const startTileY = Math.max(0, Math.floor(y / this.tileSize));
+        const endTileY = Math.min(this.tilesY - 1, Math.floor((y + h) / this.tileSize));
+        for (let tileY = startTileY; tileY <= endTileY; tileY++) {
+            for (let tileX = startTileX; tileX <= endTileX; tileX++) {
+                const tile = this.tiles[tileY][tileX];
+                if (tile.width === 0 || tile.height === 0) continue;
+                const tileOriginX = tileX * this.tileSize;
+                const tileOriginY = tileY * this.tileSize;
+                ctx.drawImage(tile, tileOriginX - x, tileOriginY - y);
+            }
+        }
+        return out;
+    }
+
     overlayImage(imageCanvas: HTMLCanvasElement, globalAlpha: number = 1): void {
         for (let tileY = 0; tileY < this.tilesY; tileY++) {
             for (let tileX = 0; tileX < this.tilesX; tileX++) {

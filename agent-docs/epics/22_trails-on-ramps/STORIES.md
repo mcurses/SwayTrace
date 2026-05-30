@@ -62,16 +62,16 @@ projected texture composites onto the main 2D ctx on top of the
 solid-grey warp.
 
 ACs:
-- [ ] In `drawRampSurfaces` (or a sibling `drawRampTrails`), after the solid-grey warp is filled, do for each visible ramp:
+- [x] In `drawRampSurfaces` (or a sibling `drawRampTrails`), after the solid-grey warp is filled, do for each visible ramp:
   - Compute the warp's WORLD bbox (4 corner xy).
   - Build the source region: composite the LO layer's trail canvas region covered by the warp bbox into the GL source-texture intake.
   - Compute SCREEN coords of the 4 warp corners (already done in drawRampSurfaces — share the math).
   - Call `rampTrailGL.drawWarpQuad(screenCorners, textureUVs)`.
-- [ ] After all ramps for this layer pass: `ctx.drawImage(rampTrailGL.getOutputCanvas(), 0, 0)` at identity transform onto the main ctx.
-- [ ] Output canvas is cleared at the start of each frame so stale ramps don't bleed.
-- [ ] Same `layerAlpha` semantics: warp trails fade with the bridge fade when the player is under (sample existing `layerAlpha` for the GL composite alpha).
-- [ ] Visible verification: driving up a ramp leaves trails that visibly follow the tilt.
-- [ ] Game still works (no crashes, no visual regressions on flat tracks) when no ramps are present.
+- [x] After all ramps for this layer pass: `ctx.drawImage(rampTrailGL.getOutputCanvas(), 0, 0)` at identity transform onto the main ctx.
+- [x] Output canvas is cleared at the start of each frame so stale ramps don't bleed.
+- [x] Same `layerAlpha` semantics: warp trails fade with the bridge fade when the player is under (sample existing `layerAlpha` for the GL composite alpha).
+- [ ] Visible verification: driving up a ramp leaves trails that visibly follow the tilt. _(awaiting user verification — math/typecheck/tests green)_
+- [x] Game still works (no crashes, no visual regressions on flat tracks) when no ramps are present.
 
 ### 22.4 Viewport cull + perf budget + WebGL context-loss resilience
 

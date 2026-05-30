@@ -11,6 +11,7 @@ import { REMOTE_INTERPOLATION_DELAY_MS } from "../net/NetworkController";
 import { TrackDecoration } from "../editor/EditorState";
 import { DecorationRenderer } from "./DecorationRenderer";
 import { DeepBackgroundConfig, DeepBackgroundRenderer } from "./DeepBackgroundRenderer";
+import { RampTrailGL, worldToUV } from "./RampTrailGL";
 import { liveDebug } from "../debug/LiveDebugStream";
 import { LayerTransitionController } from "../race/LayerTransitionController";
 import type { MountainBlob } from "../editor/mountainMetaball";
@@ -291,6 +292,12 @@ export class WorldRenderer {
     // shadow union pass. Allocated lazily at the main canvas size.
     private shadowCanvas: HTMLCanvasElement | null = null;
     private performanceMode: 'normal' | 'fast' = 'normal';
+    // E22.2 — WebGL2 textured-quad pass for perspective-correct ramp
+    // trails. Lazily constructed on first ramp render so jsdom tests
+    // that never enter compositeTrack don't pay for it. Self-disables
+    // when WebGL2 is unavailable; the caller's drawRampSurfaces path
+    // checks isEnabled() before using it.
+    private rampTrailGL: RampTrailGL | null = null;
 
     constructor(deps: WorldRendererDeps) {
         this.camera = deps.camera;
@@ -817,6 +824,21 @@ export class WorldRenderer {
             canvasCenterY + (wy - pivotY) * k,
         ];
 
+        // E22.3 — perspective-correct trail pass. Lazily build the WebGL
+        // helper sized to the current canvas; resize() is a no-op when
+        // the size is already correct. Touched flag means: a ramp at
+        // this receiverLayer actually had trail content to sample.
+        const canvasW = this.canvasSizeRef.width;
+        const canvasH = this.canvasSizeRef.height;
+        if (!this.rampTrailGL) {
+            this.rampTrailGL = new RampTrailGL({ width: canvasW, height: canvasH });
+        } else {
+            this.rampTrailGL.resize(canvasW, canvasH);
+        }
+        const gl = this.rampTrailGL;
+        const glEnabled = gl.isEnabled();
+        let glTouched = false;
+
         for (const t of transitions) {
             // Paint each ramp exactly once — during its HIGH layer's pass —
             // so the seam visually meets the high layer's road. Skip
@@ -907,9 +929,59 @@ export class WorldRenderer {
             ctx.moveTo(s3[0], s3[1]);
             ctx.lineTo(s2[0], s2[1]);
             ctx.stroke();
+
+            // E22.3 — sample the LO layer's trail canvas through this
+            // warp polygon and rasterise into the GL offscreen. Stamps
+            // emitted while the car is inside the transition got rerouted
+            // to `lo` by E22.1, so a single canvas-region sample covers
+            // the whole ramp's trail.
+            if (glEnabled) {
+                const trailsLo = this.trailsForLayerOrNull(lo);
+                if (trailsLo) {
+                    let minX = poly[0][0], maxX = poly[0][0];
+                    let minY = poly[0][1], maxY = poly[0][1];
+                    for (let i = 1; i < poly.length; i++) {
+                        const px = poly[i][0], py = poly[i][1];
+                        if (px < minX) minX = px;
+                        else if (px > maxX) maxX = px;
+                        if (py < minY) minY = py;
+                        else if (py > maxY) maxY = py;
+                    }
+                    const srcW = maxX - minX;
+                    const srcH = maxY - minY;
+                    if (srcW > 0 && srcH > 0) {
+                        const region = trailsLo.extractRegionAsCanvas(minX, minY, srcW, srcH);
+                        if (region) {
+                            const srcRect = { x: minX, y: minY, w: srcW, h: srcH };
+                            const uvs: [number, number][] = [
+                                worldToUV(poly[0][0], poly[0][1], srcRect),
+                                worldToUV(poly[1][0], poly[1][1], srcRect),
+                                worldToUV(poly[2][0], poly[2][1], srcRect),
+                                worldToUV(poly[3][0], poly[3][1], srcRect),
+                            ];
+                            if (!glTouched) {
+                                gl.beginFrame();
+                                glTouched = true;
+                            }
+                            gl.setSourceFromCanvas(region);
+                            gl.drawWarpQuad([s0, s1, s2, s3], uvs, layerAlpha);
+                        }
+                    }
+                }
+            }
         }
 
         if (touchedAny) {
+            // Composite the GL-rendered warp trails on top of the solid
+            // grey warp fill. Still in the identity transform that the
+            // first-ramp branch set up, so a direct drawImage at (0, 0)
+            // lands on screen pixels.
+            if (glTouched) {
+                const prevAlpha = ctx.globalAlpha;
+                ctx.globalAlpha = 1;
+                ctx.drawImage(gl.getOutputCanvas(), 0, 0);
+                ctx.globalAlpha = prevAlpha;
+            }
             // Restore the L-specific transform compositeTrack established
             // before this call — subsequent ring/trail painting depends on
             // it.
