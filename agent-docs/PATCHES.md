@@ -76,4 +76,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P074 | README: features + hotkeys map (replaces the one-line stub) | Done | 7cae0f5 |
 | P075 | Minimap polish: subtle near-black border, drop non-start checkpoints, mute start line to light grey | Done | 9488e59 |
 | P076 | Persistent best-lap HUD — large Orbitron digits, bottom-centre, digit-height > car length | Done | b99fe99 |
-| P077 | HUD-toggle scope: split always-on (minimap, best-lap) from togglable (scoreboard, inputs); default hidden; best-lap dimmed | WIP | — |
+| P077 | HUD-toggle scope: split always-on (minimap, best-lap) from togglable (scoreboard, inputs); default hidden; best-lap dimmed | Done | a0876bc |
