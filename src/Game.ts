@@ -257,6 +257,25 @@ class Game {
             this.canvas.height = this.canvasSize.height;
         });
 
+        // P072 — F toggles browser fullscreen (real fullscreen, hides
+        // browser chrome + OS taskbar). Accepts both layout-mapped 'f'
+        // and physical KeyF so non-QWERTY layouts still hit it. Skips
+        // when typing in an input field so player-name entry isn't
+        // hijacked. Bare-modifier presses only (Ctrl-F is browser find).
+        window.addEventListener('keydown', (e) => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            const target = e.target as HTMLElement | null;
+            const tag = target?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+            if (e.key !== 'f' && e.key !== 'F' && e.code !== 'KeyF') return;
+            e.preventDefault();
+            if (document.fullscreenElement) {
+                document.exitFullscreen?.();
+            } else {
+                document.documentElement.requestFullscreen?.();
+            }
+        });
+
         this.trailsByLayer.clear();
         this.trailsOverdrawCounter = 0;
 

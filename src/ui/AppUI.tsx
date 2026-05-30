@@ -1,8 +1,8 @@
 import React from 'react';
 import { MountDeps } from './mount';
 import HighscorePanel from './components/HighscorePanel';
-import BoostBar from './components/BoostBar';
-import LapHUD from './components/LapHUD';
+// P072 — BoostBar removed from the UI (component file kept in case it
+// comes back). LapHUD merged into HighscorePanel.
 
 export default function AppUI(props: MountDeps) {
   const handleNameChange = (e: React.FormEvent<HTMLInputElement>) => {
@@ -23,18 +23,8 @@ export default function AppUI(props: MountDeps) {
 
   return (
     <>
-      <HighscorePanel scores={props.scores} />
-      <BoostBar 
-        charge={props.hud.boost.charge} 
-        max={props.hud.boost.max} 
-        active={props.hud.boost.active} 
-      />
-      <LapHUD 
-        best={props.hud.lap.best} 
-        last={props.hud.lap.last} 
-        current={props.hud.lap.current} 
-      />
-      
+      <HighscorePanel scores={props.scores} lap={props.hud.lap} />
+
       <div style={{
         position: 'absolute',
         right: '16px',

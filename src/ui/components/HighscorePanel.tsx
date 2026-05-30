@@ -2,6 +2,7 @@ import React from 'react';
 
 interface HighscorePanelProps {
   scores: Array<{ name: string; best: number; current: number; multiplier: number }>;
+  lap?: { best: number | null; last: number | null; current: number | null };
 }
 
 function formatScore(score: number): string {
@@ -24,7 +25,19 @@ function formatScore(score: number): string {
   }
 }
 
+// P072 — lap-time formatter pulled in from the old standalone LapHUD
+// (component now unused; integrated above the scores table here).
+function formatLapTime(ms: number | null): string {
+  if (ms === null) return '—';
+  const totalSeconds = ms / 1000;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = Math.floor(totalSeconds % 60);
+  const milliseconds = Math.floor(ms % 1000);
+  return `${minutes}:${seconds.toString().padStart(2, '0')}.${milliseconds.toString().padStart(3, '0')}`;
+}
+
 export default function HighscorePanel(props: HighscorePanelProps) {
+  const lap = props.lap;
   return (
     <div style={{
       position: 'absolute',
@@ -37,6 +50,27 @@ export default function HighscorePanel(props: HighscorePanelProps) {
       borderRadius: '6px',
       font: '12px monospace'
     }}>
+      {lap && (
+        <>
+          <div style={{ marginBottom: '4px', fontWeight: 'bold' }}>Lap</div>
+          <table style={{ borderCollapse: 'collapse', fontSize: '12px', marginBottom: '8px' }}>
+            <tbody>
+              <tr>
+                <td style={{ padding: '2px 12px 2px 0' }}>Best</td>
+                <td style={{ padding: '2px 0', textAlign: 'right' }}>{formatLapTime(lap.best)}</td>
+              </tr>
+              <tr>
+                <td style={{ padding: '2px 12px 2px 0' }}>Last</td>
+                <td style={{ padding: '2px 0', textAlign: 'right' }}>{formatLapTime(lap.last)}</td>
+              </tr>
+              <tr>
+                <td style={{ padding: '2px 12px 2px 0' }}>Current</td>
+                <td style={{ padding: '2px 0', textAlign: 'right' }}>{formatLapTime(lap.current)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </>
+      )}
       <div style={{ marginBottom: '8px', fontWeight: 'bold' }}>High Scores</div>
       <table style={{ borderCollapse: 'collapse', fontSize: '12px' }}>
         <thead>
