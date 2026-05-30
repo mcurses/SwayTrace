@@ -24,7 +24,7 @@ export interface PlayerStateMessage {
   // Bursts` = pickup events the server just processed (each renders a
   // burst at that XY on every client).
   collectibles?: { id: string; seed: number }[];
-  collectibleBursts?: { x: number; y: number }[];
+  collectibleBursts?: { x: number; y: number; vx?: number; vy?: number }[];
 }
 
 export class ServerMessageDecoder {

@@ -62,6 +62,18 @@ describe("CollectibleController", () => {
         expect(after.find((x) => x.id === pickedId)).toBeUndefined();
     });
 
+    test("pickup(id, false) removes WITHOUT spawning a replacement (online mode)", () => {
+        const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]) });
+        c.setCenterline(straightCenterline());
+        const before = c.getActive().slice();
+        expect(before.length).toBe(2);
+        const pickedId = before[0].id;
+        expect(c.pickup(pickedId, false)).toBe(true);
+        // No replacement — server snapshot will provide it.
+        expect(c.getActive().length).toBe(1);
+        expect(c.getActive().find((x) => x.id === pickedId)).toBeUndefined();
+    });
+
     test("pickup returns false when id not found (race already lost)", () => {
         const c = new CollectibleController({ rng: seqRng([0.1, 0.2, 0.3, 0.4]) });
         c.setCenterline(straightCenterline());

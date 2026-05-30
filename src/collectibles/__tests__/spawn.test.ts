@@ -64,6 +64,22 @@ describe("spawnCollectible", () => {
         }
     });
 
+    test("P068 — center-biased: most spawns sit near the centerline, not at the wall", () => {
+        const c = straightCenterline(360, 1.0);
+        // usable = 340; "inner half" = ±170, "outer half" = ±170..340
+        let inner = 0, outer = 0;
+        const N = 2000;
+        for (let seed = 1; seed <= N; seed++) {
+            const p = spawnCollectible(seed, c);
+            if (Math.abs(p.y) <= 170) inner++; else outer++;
+        }
+        // Triangular distribution: P(|x| ≤ 0.5) = 0.75. So inner should
+        // be ~75% — well above the uniform 50%.
+        const innerFrac = inner / N;
+        expect(innerFrac).toBeGreaterThan(0.65);
+        expect(innerFrac).toBeLessThan(0.85);
+    });
+
     test("spawn x sits within the centerline span (no extrapolation past ends)", () => {
         const c = straightCenterline();
         const minX = c.samples[0].x;

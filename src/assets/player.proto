@@ -56,9 +56,13 @@ message CollectibleEntry {
 
 // E21.5 — burst event broadcast so all clients render the pickup
 // burst at the same XY (not just the picker).
+// P068 — vx/vy = picker's velocity at pickup, so the burst inherits
+// momentum on every client (water-barrel "through-driven" feel).
 message CollectibleBurst {
   float x = 1;
   float y = 2;
+  float vx = 3;
+  float vy = 4;
 }
 
 message PlayerState {
@@ -84,6 +88,10 @@ message PlayerState {
   // at the correct spot (server has no track data to derive XY from).
   float collectiblePickupX = 13;
   float collectiblePickupY = 14;
+  // P068 — picker's velocity at pickup so the burst inherits momentum
+  // for every client, not just the picker.
+  float collectiblePickupVx = 15;
+  float collectiblePickupVy = 16;
   // E21.5 — server attaches the just-picked orb's last position so
   // all clients render the burst at that exact spot (regardless of
   // which client did the picking). Sent on the broadcast right after

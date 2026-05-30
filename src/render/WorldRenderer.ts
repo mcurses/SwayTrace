@@ -1351,11 +1351,13 @@ export class WorldRenderer {
      * pulse so the orb breathes at a constant rate regardless of fps.
      */
     private drawCollectibleOrb(ctx: CanvasRenderingContext2D, x: number, y: number, tNowMs: number): void {
-        // Pulse: 0..1, period ~1.2s, sin-based smooth oscillation.
+        // P068 — 5× diameter so the orb is easy to spot and easy to pick
+        // up at race speed. Core base 50 (was 10) pulsing to ~65; halo
+        // 150 (was 30).
         const phase = (tNowMs / 600) % (Math.PI * 2);
         const pulse = 0.5 + 0.5 * Math.sin(phase); // 0..1
-        const coreR = 10 + pulse * 3;     // base 10, pulses to ~13 world units
-        const haloR = 30;                  // constant halo radius
+        const coreR = 50 + pulse * 15;
+        const haloR = 150;
         const coreAlpha = 0.85 + pulse * 0.15; // 0.85..1.0
         // Halo gradient (large soft falloff).
         const haloGrad = ctx.createRadialGradient(x, y, 0, x, y, haloR);

@@ -39,7 +39,9 @@ for (let i = 0; i < COLLECTIBLE_MAX_ALIVE; i++) collectibles.push(newCollectible
 // clients render the burst at the same world coord). Reset after each
 // broadcast. For v1 (~30 Hz traffic) a single-entry queue is enough;
 // `repeated` in the proto handles bursts arriving in the same tick.
-let pendingBurstQueue: { x: number; y: number }[] = [];
+// P068 — also carries the picker's velocity so the burst inherits
+// momentum on every client.
+let pendingBurstQueue: { x: number; y: number; vx: number; vy: number }[] = [];
 
 protobuf.load(path.join(__dirname, 'src', 'assets', 'player.proto'), (err, root) => {
     if (err) {
@@ -89,21 +91,26 @@ wss.on('connection', (ws) => {
             const pickupId = playerState.collectiblePickupId || '';
             const pickupX = playerState.collectiblePickupX || 0;
             const pickupY = playerState.collectiblePickupY || 0;
+            const pickupVx = playerState.collectiblePickupVx || 0;
+            const pickupVy = playerState.collectiblePickupVy || 0;
             // Strip the request fields so we don't echo them back on
             // the broadcast (clients consume them only on outbound).
             playerState.collectiblePickupId = '';
             playerState.collectiblePickupX = 0;
             playerState.collectiblePickupY = 0;
+            playerState.collectiblePickupVx = 0;
+            playerState.collectiblePickupVy = 0;
             if (pickupId) {
                 const idx = collectibles.findIndex((c) => c.id === pickupId);
                 if (idx >= 0) {
                     collectibles.splice(idx, 1);
                     collectibles.push(newCollectible());
-                    // Picker reported the orb's world XY; queue a burst
-                    // event so all clients render the burst there. The
-                    // picker also renders locally (immediately, no RTT
-                    // wait) — duplicate visual on the picker is harmless.
-                    pendingBurstQueue.push({ x: pickupX, y: pickupY });
+                    // Picker reported the orb's world XY + velocity; queue
+                    // a burst event with momentum so every client renders
+                    // it traveling in the picker's direction. The picker
+                    // also renders locally immediately — duplicate visual
+                    // on the picker is harmless.
+                    pendingBurstQueue.push({ x: pickupX, y: pickupY, vx: pickupVx, vy: pickupVy });
                 }
             }
 

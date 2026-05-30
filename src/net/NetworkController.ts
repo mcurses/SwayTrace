@@ -27,7 +27,8 @@ export interface NetworkControllerCallbacks {
     onCollectiblesSnapshot?: (items: { id: string; seed: number }[]) => void;
     // E21.5 — server attaches pickup-burst events so all clients render
     // the burst at the orb's last XY, not just the picker.
-    onCollectibleBursts?: (bursts: { x: number; y: number }[]) => void;
+    // P068 — vx/vy carry the picker's velocity for momentum inheritance.
+    onCollectibleBursts?: (bursts: { x: number; y: number; vx: number; vy: number }[]) => void;
 }
 
 /**
@@ -59,7 +60,9 @@ export class NetworkController {
     // E21.5 — one pending pickup request attached to the next outbound
     // PlayerState. v1 assumes at most one pickup per network tick, which
     // matches the per-physics-step "fires at most one pickup" guard.
-    private pendingPickup: { id: string; x: number; y: number } | null = null;
+    // P068 — vx/vy carry the picker's velocity so the server-broadcast
+    // burst event inherits momentum on every client.
+    private pendingPickup: { id: string; x: number; y: number; vx: number; vy: number } | null = null;
 
     constructor(callbacks: NetworkControllerCallbacks, effects: VisualEffectsController) {
         this.callbacks = callbacks;
@@ -93,8 +96,8 @@ export class NetworkController {
      * still gets its boost immediately (handled in Game), and reconciles
      * the orb removal via the next broadcast.
      */
-    queueCollectiblePickup(id: string, x: number, y: number): void {
-        this.pendingPickup = { id, x, y };
+    queueCollectiblePickup(id: string, x: number, y: number, vx: number = 0, vy: number = 0): void {
+        this.pendingPickup = { id, x, y, vx, vy };
     }
 
     sendInput(player: Player): void {
@@ -174,8 +177,8 @@ export class NetworkController {
         }
         if (playerState.collectibleBursts && playerState.collectibleBursts.length > 0) {
             this.callbacks.onCollectibleBursts?.(
-                playerState.collectibleBursts.map((b: { x: number; y: number }) => ({
-                    x: b.x, y: b.y,
+                playerState.collectibleBursts.map((b: { x: number; y: number; vx?: number; vy?: number }) => ({
+                    x: b.x, y: b.y, vx: b.vx ?? 0, vy: b.vy ?? 0,
                 })),
             );
         }
@@ -249,6 +252,8 @@ export class NetworkController {
             collectiblePickupId: pickup?.id ?? '',
             collectiblePickupX: pickup?.x ?? 0,
             collectiblePickupY: pickup?.y ?? 0,
+            collectiblePickupVx: pickup?.vx ?? 0,
+            collectiblePickupVy: pickup?.vy ?? 0,
         };
 
         const message = this.PlayerState.create(playerState);

@@ -290,9 +290,10 @@ class Game {
             // on EVERY client at the orb's last XY. The picking client
             // also rendered its own burst immediately for zero-latency
             // feedback; duplicate visual on the picker is harmless.
+            // P068 — vx/vy carry the picker's velocity for momentum.
             onCollectibleBursts: (bursts) => {
                 for (const b of bursts) {
-                    this.particleSystem.spawnPickupBurst(b.x, b.y);
+                    this.particleSystem.spawnPickupBurst(b.x, b.y, b.vx, b.vy);
                 }
             },
         }, this.effects);
@@ -479,20 +480,33 @@ class Game {
         // E21.3 + E21.5 — collectible pickup detection.
         // Picker effects (burst + boost) fire immediately for zero-RTT
         // feedback. List arbitration is server-authoritative when
-        // connected: queue a pickup request and let the next server
-        // snapshot remove the orb + add the replacement. Offline
-        // fallback: remove locally so single-player still works.
-        const hit = this.collectibleController.findPickupAt(curPosForLap.x, curPosForLap.y, 25);
+        // connected: queue a pickup request, and the server's broadcast
+        // will replace the orb with a fresh one at a new location.
+        // P068 — pickup radius 25 → 125 (5× diameter); car velocity
+        // passed so the burst inherits momentum (water-barrel feel) and
+        // stays visible during the speed boost.
+        // P068 — also CRITICAL: remove the orb locally on hit (always,
+        // not just offline). Without this, the next physics tick (8ms
+        // later) re-runs findPickupAt against the same orb, fires
+        // another burst + boost + pickup-request → multiple bursts +
+        // multiple boosts during the ~30ms server round-trip. With
+        // optimistic local removal, the orb disappears immediately for
+        // the picker; the next server snapshot reconciles to the
+        // server's authoritative replacement at a new XY.
+        const hit = this.collectibleController.findPickupAt(curPosForLap.x, curPosForLap.y, 125);
         if (hit) {
-            this.particleSystem.spawnPickupBurst(hit.x, hit.y);
+            const carVx = localPlayer.car.velocity.x;
+            const carVy = localPlayer.car.velocity.y;
+            this.particleSystem.spawnPickupBurst(hit.x, hit.y, carVx, carVy);
             localPlayer.car.velocity = applyBoostImpulse(
                 localPlayer.car.velocity,
                 localPlayer.car.angle,
             );
+            // Optimistic local removal (without spawning a local
+            // replacement when online — server will provide the new orb).
+            this.collectibleController.pickup(hit.id, !this.net.connected);
             if (this.net.connected) {
-                this.net.queueCollectiblePickup(hit.id, hit.x, hit.y);
-            } else {
-                this.collectibleController.pickup(hit.id);
+                this.net.queueCollectiblePickup(hit.id, hit.x, hit.y, carVx, carVy);
             }
         }
         

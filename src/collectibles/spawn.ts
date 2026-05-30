@@ -82,18 +82,16 @@ export function spawnCollectible(
     const nx = -ty / tLen;
     const ny = tx / tLen;
 
-    // Lateral offset ∈ [-1, 1] × usable half-width (after safety margin).
-    // P067 — widthSeries[idx] is a unitless MULTIPLIER (~1.0), NOT a
-    // world-unit width. Real road half-width at this sample is
-    // `halfWidth * widthSeries[idx]`. Previous code treated the multiplier
-    // as a width directly, which collapsed `usable` to 0 (orbs always
-    // landed on the centerline) — or worse, ended up on the wrong scale
-    // entirely. See AutoShrink.ts:53 / Track.ts:792 for the same
-    // formula used by collision + grain rendering.
+    // Lateral offset within the usable band, **center-biased** so orbs
+    // mostly land near the centerline and only rarely close to the wall.
+    // P068 — triangular distribution: `rng() - rng()` is uniform on
+    // [-1, 1] with PDF peaking at 0 and falling linearly to 0 at ±1.
+    // (Previously uniform → orbs frequently spawned right at the wall.)
     const widthMult = centerline.widthSeries[idx] ?? 1;
     const localHalfWidth = centerline.halfWidth * widthMult;
     const usable = Math.max(0, localHalfWidth - SAFETY_MARGIN);
-    const lateral = (rng() * 2 - 1) * usable;
+    const lateralUnit = rng() - rng(); // triangular, peak at 0
+    const lateral = lateralUnit * usable;
 
     return {
         x: here.x + nx * lateral,

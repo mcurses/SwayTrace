@@ -178,8 +178,21 @@ export class ParticleSystem {
      * player-state-driven) and writes directly into the particle pool.
      * Respects the global pool cap; if the pool is full, the burst is
      * truncated (no overflow, no GC spike).
+     *
+     * P068 — `carVx`/`carVy` are the picker's velocity at pickup time;
+     * particles inherit a fraction of it so the burst "travels with"
+     * the car (water-barrel through-driving feel). Without this the
+     * +10 boost left the burst behind the screen instantly.
      */
-    spawnPickupBurst(x: number, y: number): void {
+    spawnPickupBurst(x: number, y: number, carVx: number = 0, carVy: number = 0): void {
+        // Momentum-transfer fractions. Sparks are fast + light → take
+        // a big chunk of the car's velocity. Smoke is fluffier → less.
+        const SPARK_MOMENTUM = 0.85;
+        const SMOKE_MOMENTUM = 0.55;
+        const sparkInheritVx = carVx * SPARK_MOMENTUM;
+        const sparkInheritVy = carVy * SPARK_MOMENTUM;
+        const smokeInheritVx = carVx * SMOKE_MOMENTUM;
+        const smokeInheritVy = carVy * SMOKE_MOMENTUM;
         // Sparks — fast outward radial, warm warm warm.
         const sparkCount = 40 + Math.floor(Math.random() * 21); // 40..60
         for (let i = 0; i < sparkCount; i++) {
@@ -188,8 +201,8 @@ export class ParticleSystem {
             const angle = (i / sparkCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
             const speed = 90 + Math.random() * 140;
             p.x = x; p.y = y;
-            p.vx = Math.cos(angle) * speed;
-            p.vy = Math.sin(angle) * speed;
+            p.vx = Math.cos(angle) * speed + sparkInheritVx;
+            p.vy = Math.sin(angle) * speed + sparkInheritVy;
             p.size = 2 + Math.random() * 1.5;
             p.ageMs = 0;
             p.ttlMs = 400 + Math.floor(Math.random() * 350);
@@ -218,8 +231,8 @@ export class ParticleSystem {
             const angle = (i / smokeCount) * Math.PI * 2 + Math.random() * 0.3;
             const speed = 18 + Math.random() * 26;
             p.x = x; p.y = y;
-            p.vx = Math.cos(angle) * speed;
-            p.vy = Math.sin(angle) * speed - 25;
+            p.vx = Math.cos(angle) * speed + smokeInheritVx;
+            p.vy = Math.sin(angle) * speed - 25 + smokeInheritVy;
             p.size = 10 + Math.random() * 10;
             p.ageMs = 0;
             p.ttlMs = 1200 + Math.floor(Math.random() * 500);

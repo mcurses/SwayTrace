@@ -47,16 +47,21 @@ export class CollectibleController {
     }
 
     /**
-     * Remove a collectible by id and spawn a replacement so the alive
-     * count returns to maxAlive. Returns true if the id was found and
-     * removed (= caller's pickup was authoritative), false if it was
-     * already gone (e.g. multiplayer race already adjudicated).
+     * Remove a collectible by id. By default also spawns a replacement
+     * so the alive count returns to maxAlive (used for single-player /
+     * offline). Pass `spawnReplacement = false` in online mode so the
+     * server's snapshot is the source of truth for the replacement
+     * (avoids a brief "wrong-XY local replacement → server XY" jump).
+     *
+     * Returns true if the id was found and removed (= caller's pickup
+     * was authoritative), false if it was already gone (e.g. race
+     * already adjudicated).
      */
-    pickup(id: string): boolean {
+    pickup(id: string, spawnReplacement: boolean = true): boolean {
         const idx = this.items.findIndex((c) => c.id === id);
         if (idx < 0) return false;
         this.items.splice(idx, 1);
-        if (this.centerline) this.spawnOne();
+        if (spawnReplacement && this.centerline) this.spawnOne();
         return true;
     }
 
