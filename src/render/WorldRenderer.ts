@@ -921,6 +921,51 @@ export class WorldRenderer {
         }
     }
 
+    /**
+     * E24.2 — daytime sun shadows for lamps. Lamps are tall and thin,
+     * so the shadow is essentially a sheared line from the post foot
+     * to the projected bulb. Drawn in the SAME flat camera transform
+     * the decoration shadows use (ctx is already pre-translated by
+     * `floor(camera.position)` at call time); the lamp's own
+     * parallax-per-layer scaling is dropped here so the shadow lands
+     * on the ground cleanly. Faded out as `nightStrength` rises so we
+     * don't double up with the night halo.
+     */
+    private drawStreetLampShadows(
+        ctx: CanvasRenderingContext2D,
+        lamps: readonly import('../decor/streetLamps').StreetLamp[],
+        light: { angle: number; elevation: number },
+        nightStrength: number,
+    ): void {
+        const dayFactor = Math.max(0, 1 - nightStrength);
+        if (dayFactor < 0.05) return;
+        const lightAngle = light.angle * Math.PI / 180;
+        const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
+        const sx = Math.sin(lightAngle) / lightElevation;
+        const sy = -Math.cos(lightAngle) / lightElevation;
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha = 0.35 * dayFactor;
+        ctx.lineCap = 'round';
+        for (const lamp of lamps) {
+            const armSign = lamp.y > 0 ? -1 : 1;
+            const baseX = lamp.x;
+            const baseY = lamp.y;
+            // Bulb world position relative to lamp foot: armSign*6 along x,
+            // -bulbHeight along y (lamp top). Add z-shear by light dir.
+            const bulbZ = lamp.bulbHeight + lamp.layer * HEIGHT_PER_LAYER;
+            const shadowX = baseX + armSign * 6 + sx * bulbZ;
+            const shadowY = baseY - lamp.bulbHeight + sy * bulbZ;
+            ctx.strokeStyle = 'rgb(20, 20, 20)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(baseX, baseY);
+            ctx.lineTo(shadowX, shadowY);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
     private drawRampSurfaces(
         ctx: CanvasRenderingContext2D,
         receiverLayer: number,
@@ -2297,6 +2342,15 @@ export class WorldRenderer {
         }
         if (decorations.length > 0) {
             this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);
+        }
+
+        // E24.2 — sun shadows for street lamps. Thin sheared line from
+        // post foot to projected bulb position. Suppressed when night
+        // takes over (shadows fade out with the sun).
+        if (args.streetLamps && args.streetLamps.length > 0 && light) {
+            this.drawStreetLampShadows(
+                ctx, args.streetLamps, light, args.nightStrength ?? 0,
+            );
         }
 
         // Skip particles in fast mode

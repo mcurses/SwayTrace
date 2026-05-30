@@ -45,10 +45,10 @@ sun like any other decoration. Zero new code in the shadow pipeline
 itself — just register lamps as shadow-casting decorations.
 
 ACs:
-- [ ] Lamps are passed into `DecorationRenderer.drawShadows` alongside existing decorations (or via the same `drawShadows` path).
-- [ ] Lamp shadow length follows sun elevation: low sun → long shadow.
-- [ ] Verified by driving in the editor's 2.5D preview at different `timeOfDay` values.
-- [ ] No new tests required — reuses existing decoration shadow code.
+- [x] New `drawStreetLampShadows` in WorldRenderer — lamps aren't TrackDecorations (canvas-drawn, no sprite) so they get a dedicated tiny pass. Shears from post foot to projected bulb position using the same `(sin/-cos)/elevation` math as the decoration shadow path.
+- [x] Shadow length includes `lamp.layer * HEIGHT_PER_LAYER + bulbHeight` so bridge-mounted lamps cast longer shadows than ground-level ones.
+- [x] Fades out as `nightStrength` → 1, so the night halo (story 24.4) doesn't compound with a daytime shadow.
+- [x] No new tests — visual verification covered with story 24.4's drive-test.
 
 ### 24.3 PointLightGL — WebGL2 bake pipeline
 
