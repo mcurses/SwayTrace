@@ -9,6 +9,15 @@ import { expandMountainRings, mountainLayers, MountainRing } from "../../editor/
 import { computeMountainBlobs, MountainBlob } from "../../editor/mountainMetaball";
 import { pointInPolygon, pointToSegmentDistance } from "../../utils/GeometryUtils";
 import { placeLampsAlongCenterline, StreetLamp } from "../../decor/streetLamps";
+import { PointLightGL, OccluderPolygon, PointLight } from "../../render/PointLightGL";
+
+// E24.4 — KEEP IN SYNC with WorldRenderer's HEIGHT_PER_LAYER. World
+// units of vertical height per integer layer. Used by the lighting
+// bake to position lamps + occluders in 3D for point-light projection.
+const HEIGHT_PER_LAYER_FOR_LIGHTING = 50;
+const LIGHTING_BAKE_AUTO_THRESHOLD_MS = 200;
+const LIGHTING_BAKE_TIME_KEY_PREFIX = 'lighting_bake_ms__';
+const LIGHTING_BAKE_RES_FACTOR = 0.5; // bake at half-res of map size
 
 // E17 — road grain tuning. Tweak here for global look adjustments.
 const GRAIN_STRIDE = 1;                  // every Nth centerline sample
@@ -171,6 +180,11 @@ class Track {
     // whenever setCenterlineAnnotations runs.
     private streetLamps: StreetLamp[] = [];
     private static readonly STREET_LAMP_SPACING = 240;
+    // E24.4 — point-light bake. One canvas per road layer (the receiver).
+    private lightingCanvases: Map<number, HTMLCanvasElement> = new Map();
+    private lightingBakeMs: number | null = null;
+    private lightingGL: PointLightGL | null = null;
+    private lightingTrackName: string = '';
     // E17 — width metadata for road grain. halfWidth in world units;
     // widthSeries is per-sample multipliers from EditorState's
     // widthProfile (so per-node widthScale survives into the grain).
@@ -454,6 +468,134 @@ class Track {
     /** E24.1 — auto-placed street lamps from the current centerline. */
     public getStreetLamps(): readonly StreetLamp[] {
         return this.streetLamps;
+    }
+
+    /** E24.4 — baked lighting canvas for a receiver layer, if available. */
+    public getLightingCanvas(layer: number): HTMLCanvasElement | null {
+        return this.lightingCanvases.get(layer) ?? null;
+    }
+
+    public getLastLightingBakeMs(): number | null {
+        return this.lightingBakeMs;
+    }
+
+    public setLightingTrackName(name: string): void {
+        this.lightingTrackName = name;
+    }
+
+    /**
+     * E24.4 — bake the point-light night lighting for every road layer.
+     *
+     * Auto-bake is gated: if a prior bake took > 200 ms (per
+     * `lighting_bake_ms__<trackName>` in localStorage), we skip the
+     * auto-bake on track load and require an explicit user trigger
+     * via the editor button. `force = true` bypasses the gate.
+     *
+     * Returns the wall-clock time taken in ms. A negative value
+     * indicates the bake was skipped (gated, no lamps, no GL).
+     */
+    public bakeLighting(force: boolean = false): number {
+        if (this.streetLamps.length === 0) {
+            this.lightingCanvases.clear();
+            return -1;
+        }
+        // Lazy-init GL helper (no-op when WebGL2 unavailable).
+        if (!this.lightingGL) {
+            this.lightingGL = new PointLightGL({
+                width: Math.max(1, Math.floor(this.mapSize.width * LIGHTING_BAKE_RES_FACTOR)),
+                height: Math.max(1, Math.floor(this.mapSize.height * LIGHTING_BAKE_RES_FACTOR)),
+            });
+        }
+        if (!this.lightingGL.isEnabled()) {
+            return -1;
+        }
+        if (!force && this.lightingTrackName) {
+            const cachedKey = LIGHTING_BAKE_TIME_KEY_PREFIX + this.lightingTrackName;
+            try {
+                const cached = parseFloat(localStorage.getItem(cachedKey) ?? '');
+                if (!Number.isNaN(cached) && cached > LIGHTING_BAKE_AUTO_THRESHOLD_MS) {
+                    // Last time exceeded the auto-bake budget; user
+                    // must press the editor "Rebake lighting" button.
+                    return -1;
+                }
+            } catch { /* ignore */ }
+        }
+
+        const startedAt = (typeof performance !== 'undefined' && performance.now)
+            ? performance.now()
+            : Date.now();
+        this.lightingCanvases.clear();
+
+        const worldRect = { x: 0, y: 0, w: this.mapSize.width, h: this.mapSize.height };
+        const bakeW = Math.max(1, Math.floor(this.mapSize.width * LIGHTING_BAKE_RES_FACTOR));
+        const bakeH = Math.max(1, Math.floor(this.mapSize.height * LIGHTING_BAKE_RES_FACTOR));
+
+        // All-occluder bridge polygons keyed by layer, gathered once.
+        const occludersByLayer = new Map<number, { vertices: [number, number][]; topZ: number }[]>();
+        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
+            if (!this.extraBridgeOverForRender[i]) continue;
+            const L = this.extraLayerForRender[i];
+            const topZ = L * HEIGHT_PER_LAYER_FOR_LIGHTING;
+            const list = occludersByLayer.get(L) ?? [];
+            for (const ring of this.extraBoundariesForRender[i]) {
+                if (ring.length < 3) continue;
+                list.push({ vertices: ring.map(v => [v[0], v[1]] as [number, number]), topZ });
+            }
+            occludersByLayer.set(L, list);
+        }
+
+        const roadLayers = this.getRoadLayers();
+        for (const receiverLayer of roadLayers) {
+            const receiverZ = receiverLayer * HEIGHT_PER_LAYER_FOR_LIGHTING;
+            // Lamps that can illuminate this receiver = those at layers strictly above.
+            const lights: PointLight[] = this.streetLamps
+                .filter(l => l.layer > receiverLayer)
+                .map(l => ({
+                    x: l.x,
+                    y: l.y,
+                    height: l.layer * HEIGHT_PER_LAYER_FOR_LIGHTING + l.bulbHeight,
+                    radius: l.radius,
+                    colorCss: l.colorCss,
+                }));
+            if (lights.length === 0) continue;
+
+            // Occluders: bridge polygons at layers between receiver and the highest lamp.
+            const maxLampLayer = Math.max(...lights.map(l => l.height));
+            const occluders: OccluderPolygon[] = [];
+            for (const [L, list] of occludersByLayer) {
+                const z = L * HEIGHT_PER_LAYER_FOR_LIGHTING;
+                if (z > receiverZ && z < maxLampLayer) {
+                    occluders.push(...list);
+                }
+            }
+
+            const baked = this.lightingGL.bake(
+                lights,
+                occluders,
+                receiverZ,
+                worldRect,
+                { width: bakeW, height: bakeH },
+            );
+            if (baked) {
+                this.lightingCanvases.set(receiverLayer, baked);
+            }
+        }
+
+        const endedAt = (typeof performance !== 'undefined' && performance.now)
+            ? performance.now()
+            : Date.now();
+        this.lightingBakeMs = endedAt - startedAt;
+
+        if (this.lightingTrackName) {
+            try {
+                localStorage.setItem(
+                    LIGHTING_BAKE_TIME_KEY_PREFIX + this.lightingTrackName,
+                    String(Math.round(this.lightingBakeMs)),
+                );
+            } catch { /* ignore */ }
+        }
+
+        return this.lightingBakeMs;
     }
 
     private rebuildStreetLamps(): void {

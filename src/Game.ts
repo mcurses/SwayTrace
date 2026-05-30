@@ -942,6 +942,12 @@ class Game {
                         t: this.getActiveTimeOfDay(),
                         auto: this.isDayCycleAuto(),
                     }),
+                    // E24.4 — editor toolbar "Rebake lighting" button.
+                    // force=true bypasses the 200ms auto-bake perf gate.
+                    onRebakeLighting: () => {
+                        const ms = this.track.bakeLighting(true);
+                        console.log(`[lighting] manual rebake: ${ms.toFixed(1)}ms`);
+                    },
                 },
             },
             callbacks: {
@@ -1413,6 +1419,19 @@ class Game {
             baseRadius: t.baseRadius * s,
         }));
         this.track.setTerrainFeatures(terrain);
+
+        // E24.4 — kick the lighting bake. setLightingTrackName feeds the
+        // localStorage perf-gate cache; bakeLighting(false) respects it
+        // (skips auto-bake when prior measurement > 200ms; user-clicked
+        // editor button passes force=true).
+        this.track.setLightingTrackName(this.session.trackName || 'unknown');
+        const lightBakeMs = this.track.bakeLighting(false);
+        if (lightBakeMs > 0) {
+            console.log(`[lighting] baked in ${lightBakeMs.toFixed(1)}ms`);
+        } else if (lightBakeMs === -1 && this.track.getStreetLamps().length > 0) {
+            console.log('[lighting] auto-bake skipped (use editor Rebake button)');
+        }
+
         this.rerenderTrack();
     }
 

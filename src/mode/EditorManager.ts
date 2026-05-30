@@ -49,6 +49,10 @@ export interface EditorManagerConfig {
         // chrome so the slider tracks the auto cycle.
         setTimeOfDay?: (t: number | null) => void;
         getTimeOfDay?: () => { t: number; auto: boolean };
+        // E24.4 — editor "Rebake lighting" button delegates here. The
+        // runtime owner (Game.ts) calls Track.bakeLighting(true) on
+        // its currently-loaded Track.
+        onRebakeLighting?: () => void;
     };
 }
 
@@ -294,6 +298,7 @@ export class EditorManager {
             onExport: () => this.exportCurrent(),
             onImport: (file) => this.importFile(file),
             onRebuildFromCenterline: () => this.rebuildFromCenterline(),
+            onRebakeLighting: () => this.config.callbacks?.onRebakeLighting?.(),
             onUndo: () => this.restoreFromHistory(this.history?.undo() ?? null),
             onRedo: () => this.restoreFromHistory(this.history?.redo() ?? null),
             onMountainSettingsChange: (s) => { this.mountainSettings = { ...s }; },

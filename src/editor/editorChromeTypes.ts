@@ -145,4 +145,12 @@ export interface EditorUICallbacks {
     // (e.g. "#3f5e3d"). EditorManager mirrors the per-field path:
     // walks the selection, sets the field, commits one history entry.
     onSelectedMountainsColorEdit: (field: 'baseColor' | 'peakColor', value: string) => void;
+    /**
+     * E24.4 — force a re-bake of the per-track point-light night
+     * lighting. The chrome button is the only entry point when the
+     * prior bake exceeded the 200ms auto-threshold (cached in
+     * localStorage); otherwise it's still useful for "refresh after
+     * placing decorations / editing bridge geometry".
+     */
+    onRebakeLighting: () => void;
 }

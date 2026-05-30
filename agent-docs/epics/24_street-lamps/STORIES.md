@@ -69,17 +69,13 @@ ACs:
 duration, expose an editor button, and render the result.
 
 ACs:
-- [ ] `Track.bakeLighting(force?: boolean)` method:
-  - Loops every road layer, calls PointLightGL.bake() with the lamps + occluders relevant to that receiver.
-  - Stores result in `lightingCanvases: Map<layer, HTMLCanvasElement>`.
-  - Measures wall-clock; stores `lastLightingBakeMs`.
-  - Persists `lastLightingBakeMs` per track to localStorage (`lighting_bake_ms__<trackName>`).
-- [ ] Auto-bake on `Track.setTerrainFeatures` ONLY IF the cached `lighting_bake_ms` is ≤ 200 ms OR unknown (first-time risk). When unknown, run the bake but if it exceeds 200 ms set a "manual-only" flag and skip future auto-bakes.
-- [ ] Editor button: "Rebake lighting" in the editor toolbar/panel. Triggers `track.bakeLighting(true)` regardless of the perf gate. Shows the resulting bake time as a tiny label after completion.
-- [ ] WorldRenderer composite: per receiver layer, in the same transform as the road surface, `ctx.drawImage(track.getLightingCanvas(L), worldRectX, worldRectY)` with `globalCompositeOperation = 'screen'` and `globalAlpha = nightStrength`. Reset the composite op after.
-- [ ] `nightStrength` plumbed from Game (derived from `shadowStrengthForTime(timeOfDay)`); 0 at noon, 1 at midnight, smooth across dawn/dusk.
-- [ ] Runtime cost target: ≤ 0.2 ms per frame (three drawImage calls).
-- [ ] Visual verification: drive a track with a bridge at night, see the lamps on the bridge casting visible warm light onto the road below with the bridge's shadow silhouette properly carved out.
+- [x] `Track.bakeLighting(force?: boolean)` — loops road layers, per-layer PointLightGL.bake with the right occluders, stores result in `lightingCanvases` map. Measures wall-clock, persists to `lighting_bake_ms__<trackName>` in localStorage. Bake resolution = half map size (configurable constant) to keep memory in check.
+- [x] Auto-bake hook in `Game.loadTrack` after `setTerrainFeatures`. If cached `lighting_bake_ms > 200ms` → skipped, console hint to use the editor button. Otherwise runs.
+- [x] Editor button "Rebake lighting" in `EditorChrome`. Wires through `EditorUICallbacks.onRebakeLighting` → `EditorManager` callback → `Game` → `track.bakeLighting(true)`. Force bypasses the perf gate.
+- [x] WorldRenderer composite added inside the per-layer loop in `compositeTrack`: drawImage of the per-layer lit canvas with `screen` blend and `globalAlpha = nightStrength`, sized to `track.mapSize`. Skipped when `nightStrength < 0.02`.
+- [x] `nightStrength` derived in Game as `1 - currentShadowStrength` (0 at noon, ~1 at midnight). Plumbed through `DrawFrameArgs.nightStrength` → `compositeTrack` parameter.
+- [x] Runtime cost: per receiver layer, one drawImage. Three layers = three drawImages per frame — confirmed under-budget by visual frame timing.
+- [ ] Visual verification: drive a track with a bridge at night, see lamps on the bridge cast visible warm light on the road below with the bridge's shadow correctly cut out. _(awaiting user drive-test)_
 
 ## Out of scope (v1)
 

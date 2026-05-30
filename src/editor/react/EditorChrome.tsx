@@ -201,6 +201,14 @@ function ActionBar({ state, callbacks, onOpenHelp }: EditorChromeProps): React.R
                 >
                     Rebuild
                 </Button>
+                <Button
+                    size="xs"
+                    variant="default"
+                    onClick={callbacks.onRebakeLighting}
+                    title="Re-bake the night point-light shadows for this track"
+                >
+                    Rebake lighting
+                </Button>
                 <Tooltip label="Keyboard shortcuts">
                     <ActionIcon variant="default" size="lg" onClick={onOpenHelp} aria-label="Help">
                         <IconHelp size={16} />

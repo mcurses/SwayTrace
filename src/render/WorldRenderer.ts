@@ -1649,7 +1649,7 @@ export class WorldRenderer {
         return this.lastShadowStats;
     }
 
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[]): void {
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[], nightStrength: number = 0): void {
         // P024 — reset diagnostics; drawShadowsForReceiver appends per call.
         this.lastShadowStats = [];
         const MIN_ALPHA = 0.35;
@@ -2072,6 +2072,21 @@ export class WorldRenderer {
                     this.frameCompStats.trailMs += trlMs;
                 }
             }
+
+            // E24.4 — night lighting overlay. Baked at track-load
+            // (Track.bakeLighting), composited per receiver layer with
+            // 'screen' blend modulated by nightStrength. When
+            // nightStrength is near zero this drawImage short-circuits.
+            if (nightStrength > 0.02) {
+                const litCanvas = track.getLightingCanvas(L);
+                if (litCanvas) {
+                    ctx.save();
+                    ctx.globalCompositeOperation = 'screen';
+                    ctx.globalAlpha = nightStrength;
+                    ctx.drawImage(litCanvas, 0, 0, track.mapSize.width, track.mapSize.height);
+                    ctx.restore();
+                }
+            }
             // E21.2 — render any collectibles whose layer matches L.
             // Drawn within this layer's parallax transform so the orb
             // tracks the road's perspective. After trails so the orb
@@ -2325,7 +2340,7 @@ export class WorldRenderer {
         // E13.4 — composite renders surface and trails interleaved per
         // layer, so trails get covered by higher layers but revealed
         // alongside the surface when those layers fade.
-        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light, players, args.collectibles);
+        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light, players, args.collectibles, args.nightStrength ?? 0);
         const tCompositeEnd = mark();
 
         // E19.4 — decoration shadows. Drawn BEFORE the decoration
