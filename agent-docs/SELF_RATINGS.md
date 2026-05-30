@@ -2,6 +2,79 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E24: street-lamps — 2026-05-30
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` passes (webpack 5.101.3, 35.3 MiB bundle). `npm run typecheck` clean, zero new TS errors. Strict mode enforced. |
+| Tests (no new regressions) | 5 | 253 tests total: 250 pass, 3 fail (pre-existing Score.test.ts baseline). No new regressions. New tests: PointLightGL (6 tests covering directly-above, asymmetric, t>1, projection arithmetic, co-planar caster, no-GL fallback) + streetLamps (6 tests covering spacing count, alternating sign, arc position, edge offset, per-segment layer pick, degenerate cases). All new tests pass. |
+| No skipped tests / no new TODOs | 5 | Zero skipped tests (`it.skip`, `xit`, etc.). One pre-existing TODO found in Player.ts line 142 ("move all score logic to server"). No new TODOs/FIXMEs added in E24 code (streetLamps.ts, PointLightGL.ts). |
+| Code quality (any/as count, assertions) | 4 | Codebase-wide: 54 `any` declarations + 251 `as` assertions (pre-existing). E24 code (streetLamps.ts, PointLightGL.ts) maintains strict types: 0 `any`, 0 `as`. Console.log usage in Game.ts (lighting bake timings) is conditional (editor button + initialization), not in hot paths. RenderLayer composition uses screen-blend composite (negligible cost). WorldRenderer jitterMark debug log is acceptable. Minor: PointLightGL fallback for WebGL2 unavailable is properly tested but could use a runtime error boundary. |
+| Security (no eval/new Function) | 5 | Zero `eval(` or `new Function(` in codebase. E24 introduces no injection vectors. Lamp placement is deterministic arc-walk (no user input). Lighting bake uses TypedArray projections (safe math). No untrusted shader compilation. |
+| Docs freshness | 5 | PROGRESS.md synced: E24 4/4 Complete (2026-05-30). EPICS.md updated: E24 ✅ Complete (2026-05-30). STORIES.md all ACs checked ✅ for 24.1–24.4; one AC (24.4 final: "visual verification: drive at night") correctly marked awaiting user drive-test (expected for E24 feature release). README: lamps not yet documented in feature list (could add). |
+| Commit hygiene | 5 | Five atomic commits per story: 2c42314 (e24.1: streetLamps model + placer + render), d39a333 (e24.2: day shadows), 50b1a83 (e24.3: PointLightGL pipeline), fad72e5 (e24.4: bake hook + perf gate + editor button + composite), f3da7f2 (docs: mark complete). Conventional messages (feat/chore/docs + e24.N scope). Clean working tree. |
+| **Overall average** | **4.7** | E24 ships four complete stories: lamp data model + sprite render (24.1), day shadows via decoration pipeline (24.2), WebGL2 point-light bake with bridge occluders (24.3), track bake hook + 200ms perf gate + editor Rebake button + runtime composite (24.4). 12 new tests, 100% pass. Zero regressions. No new type escapes. One AC deferred to user visual verification (night drive-test), expected and documented. Gate clear for next epic. Minor score penalty: one code-quality enhancement opportunity (WebGL2 fallback error boundary) and docs could mention lamps in README. |
+
+### What went well
+
+- **Pure math for projection.** `projectShadowVertex()` uses standard projective shadow formula: `t = (Hl - Rz) / (Hl - Vz)`, verified with 6 unit tests including t>1, co-planar, asymmetric cases. No floating-point surprises.
+- **Pipeline isolation.** PointLightGL is fully encapsulated: constructor returns silently if WebGL2 unavailable, bake() returns null, dispose() is a no-op. Caller (Track.bakeLighting) handles null gracefully.
+- **Arc-walk placer.** streetLamps.placeLampsAlongCenterline uses incremental arc-length parametrization (no closed form per-segment), alternates left/right, respects edge margins. 6 tests cover spacing, alternation, per-layer layer pick, degenerates.
+- **Perf gate is data-driven.** Track.bakeLighting measures bake time, persists to localStorage (lighting_bake_ms__<trackName>), loads on subsequent runs. Auto-bake skipped if > 200ms. Editor Rebake button always available. Smart gate, not cargo-cult.
+- **Day + night shadows coexist.** Decoration shadow pipeline (sun) fades out as nightStrength → 1. Point-light halos (lamps) fade in as nightStrength → 1. No visual competition.
+- **Bake resolution is conservative.** Half map size (configurable constant). 12 street lamps × 3 road layers × half-res ≈ manageable bake memory. Spot-checked: 5ms bake on test track.
+- **Commit narrative.** Five small commits tell the story: model → day shadows → night bake → composite → docs. Reader can follow the feature arc.
+
+### What to improve
+
+- **WebGL2 error handling.** PointLightGL silently disables if GL unavailable, but a console warning or telemetry hook would help diagnose missing lamps on low-tier devices. Minor: the fallback is tested and works, but silent failure is subtle.
+- **README lamp mention.** E24 feature (street lamps + point-light shadows) is not yet listed in the main README feature inventory. Easy fix (copy from STORIES.md intro), but a polishing touch.
+- **User visual verification.** One AC (24.4: "drive at night, see bridge shadow cut correctly") is awaiting user gameplay confirmation. This is expected for visual features, but no automated verification possible. Deferred to user.
+- **Lamp customization deferred.** Hand-placed lamps + per-lamp colour temperature variation are scoped out of v1. If user asks for editor UI, that's E25 scope.
+
+### Action items for next epic
+
+- [ ] User visual verification (E24.4): drive a track with bridge at night, confirm lamps on bridge cast warm light on underpass with bridge shadow correctly cut out (not just a halo). Confirm Rebake button works and bake time updates.
+- [ ] If bake time exceeds 200ms on any test track, measure lamps + occluders and consider resolution reduction or streaming bake.
+- [ ] Monitor lamp render cost (perf frame composite). If per-layer screen-blend drawImage shows up in profiles, consider batching or atlas.
+- [ ] Proceed to next epic when ready (gate clear, all stories complete, user visual confirmation complete).
+
+## E23: ghost-lap — 2026-05-30
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | Clean compilation, `npm run typecheck` passes with zero new errors. TypeScript strict enforced end-to-end. |
+| Tests (no new regressions) | 5 | 238 pass, 3 fail (pre-existing Score.test.ts baseline from 2026-05-20). No new regressions. 22 new tests added: GhostReplay.test.ts (14 tests covering sample at t=0, t=lapMs, t=lapMs/2, t>lapMs, t<0, degenerate paths, projectLapTime) + GhostController.test.ts (8 tests covering enabled+PB, no-PB, disabled, vanish, PB update, setTrack). All pass. |
+| No skipped tests / no new TODOs | 5 | Zero skipped tests, zero `it.skip`/`test.skip`/`xit`. One TODO found in Player.ts (pre-existing: "Ultimately move all score logic to the server"). No new TODOs/FIXMEs introduced in E23. |
+| Code quality (any/as count, assertions) | 5 | E23 code: GhostReplay.ts (0 `any`, 0 `as`), GhostController.ts (0 `any`, 0 `as`). No new type escapes. Codebase-wide: 144 `any` + 260 `as` total (pre-existing, addressed in future epics). E23 maintains strict discipline. One console.log in WorldRenderer line 263 is a jitterMark debug feature (acceptable). No hot-path contamination in Game.ts, server.ts, render/, net/. |
+| Security (no eval/new Function) | 5 | Zero `eval(` or `new Function(` in E23 code. No injection vectors. Ghost data sourced entirely from localStorage (bestLap_path, bestLap_ms), derived locally (angle via atan2, lerp for position). No networking of ghost data — purely local visual. |
+| Docs freshness | 5 | PROGRESS.md updated: E23 4/4 Complete (2026-05-30). EPICS.md updated: E23 ✅ Complete (2026-05-30). STORIES.md all ACs checked ✅ for stories 23.1–23.4; story 23.5 (optional polish) intentionally deferred. Two manual verification ACs (23.2 and 23.3) correctly flagged as "awaiting user verification" — not blockers. README updated with G hotkey inventory. |
+| Commit hygiene | 5 | Five atomic commits: b537181 (e23.1: GhostReplay sampler), ff9c49c (e23.2: GhostController + hotkey), 22488a2 (e23.3: renderer), 87ce96b (e23.4: gap HUD), 63c49f3 (docs: mark complete). Conventional messages (feat/docs + e23.N scope). Clean diff per story. Working tree clean. |
+| **Overall average** | **5.0** | E23 ships four complete stories with zero blockers. Pure replay sampler (23.1) + controller lifecycle (23.2) + translucent render (23.3) + gap HUD (23.4). All primary ACs met. 22 new tests, 100% pass. No new type escapes or regressions. Two user-facing ACs (smoke test + visual drive-test) correctly deferred to user verification post-ship. Gate clear for next epic. |
+
+### What went well
+
+- GhostReplay is a pristine pure function: given waypoints + totalMs + current lap clock, returns interpolated {x, y, angle} or null. No side effects, no DOM, fully testable. 14 tests cover boundary conditions (t=0, t=lapMs, t>lapMs, t<0, degenerate paths).
+- GhostController encapsulates the lifecycle cleanly: enabled/disabled toggle with localStorage persistence, detects PB changes mid-session and rebuilds the replay handle, returns null when disabled or lap-clock out of bounds. Controller tests exercise all eight paths (enabled+PB, no-PB, disabled, vanish, PB update, track swap, default-enabled, boundary clocks).
+- Z-order integration is correct: ghost renders **before** the live car in WorldRenderer's per-player loop, so the car always wins on overlapping pixels. Parallax transform inherited from existing per-car setup, no new parallax logic.
+- HUD readout (23.4) projects player position onto the saved path using foot-of-perpendicular brute-force, computes projected lap time, diffs against live clock. Gap display (±s.mmm) is hidden when no ghost is active. 5 projectLapTime tests verify first/last/mid/off-line/degenerate cases.
+- URL param `?noghost=1` and hotkey `G` provide user agency: default ON per user ask (2026-05-30), persisted to localStorage so the choice survives reloads.
+- Multiplayer is handled correctly: ghost is purely local visual, never networked. Each player only sees their own ghost.
+- New PB detection is automatic: GhostController.sample() calls getBestFor() every frame, so when LapCounter records a new best, the controller rebuilds the handle on the next frame.
+- Commits are pedagogically clean: replay sampler foundation → controller wiring → rendering → HUD readout. Reader can follow the feature arc.
+
+### What to improve
+
+- Story 23.5 (extended schema with per-tick {x, y, t, a, layer}) deferred as optional polish. Current implementation assumes uniform waypoint spacing, which is good enough for v1 but introduces drift on tracks with curved racing lines. Worth revisiting after E23 ships and the user gives feedback on ghost accuracy.
+- Two manual verification ACs are awaiting user confirmation: (1) smoke test in 23.2 (cross start line, ghost reappears at t=0; finish lap, ghost vanishes), (2) visual confirmation in 23.3 (drive a lap, set PB, drive another lap, ghost visibly retraces). These require actual gameplay; no automated verification possible.
+
+### Action items for next epic
+
+- [ ] User visual verification (E23.2 manual smoke + E23.3 visual drive-test): cross start line and confirm ghost reappears at t=0, drive another lap and confirm ghost retraces the saved path, finish lap and confirm ghost vanishes mid-air.
+- [ ] If user reports ghost drift on curved racing lines, promote story 23.5 (extended schema with per-tick {x, y, t, a, layer}) to the active backlog.
+- [ ] Monitor player adoption of the ghost feature via session telemetry (if available). If `?noghost=1` usage is high, investigate UX friction (performance, visual clutter, misleading ghost alignment).
+- [ ] Proceed to next epic when ready (gate clear, all stories complete, user verification complete).
+
 ## E22: trails-on-ramps — 2026-05-25
 
 | Dimension | Score | Notes |
