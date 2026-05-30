@@ -29,8 +29,11 @@ export default class MiniMap {
     initBackground(ctx: CanvasRenderingContext2D): void {
         ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
         ctx.fillStyle = 'rgba(40,40,40,0.9)';
-        ctx.strokeStyle = 'rgb(220,220,220)';
-        ctx.lineWidth = 2;
+        // P075 — was bright white `rgb(220,220,220)` @ 2px which read as a
+        // glaring frame. Subtle near-black @ 1px reads like a real-world
+        // map outline against the dark fill.
+        ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+        ctx.lineWidth = 1;
 
         // P011 / E10: chunked tracks suppress the legacy primary bounds.
         // Mirror that here — fill each chunked ribbon, stroke the open
@@ -118,33 +121,25 @@ export default class MiniMap {
         }
     }
 
-    drawCheckpointsMini(ctx: CanvasRenderingContext2D, activated?: Set<number>): void {
+    drawCheckpointsMini(ctx: CanvasRenderingContext2D, _activated?: Set<number>): void {
+        // P075 — only the start line draws on the minimap; the row of
+        // checkpoint lines was visual clutter (and the bright green
+        // read as "toxic" against the dark map). Start line itself
+        // muted to light grey.
         if (!this.track.checkpoints) return;
-        
         for (const checkpoint of this.track.checkpoints) {
+            if (!checkpoint.isStart) continue;
             ctx.save();
-            
-            if (checkpoint.isStart) {
-                ctx.strokeStyle = 'rgba(0, 255, 0, 0.85)'; // Bright green for start
-                ctx.lineWidth = 2;
-            } else if (activated?.has(checkpoint.id)) {
-                ctx.strokeStyle = 'rgba(0, 255, 0, 0.5)'; // Pale green for activated
-                ctx.lineWidth = 1;
-            } else {
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)'; // White with low alpha for inactive
-                ctx.lineWidth = 1;
-            }
-            
+            ctx.strokeStyle = 'rgba(220,220,220,0.7)';
+            ctx.lineWidth = 2;
             const ax = checkpoint.a.x * this.scale + this.position.x;
             const ay = checkpoint.a.y * this.scale + this.position.y;
             const bx = checkpoint.b.x * this.scale + this.position.x;
             const by = checkpoint.b.y * this.scale + this.position.y;
-            
             ctx.beginPath();
             ctx.moveTo(ax, ay);
             ctx.lineTo(bx, by);
             ctx.stroke();
-            
             ctx.restore();
         }
     }
