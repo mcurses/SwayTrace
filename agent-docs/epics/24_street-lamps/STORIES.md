@@ -57,26 +57,11 @@ list of occluder polygons + a receiver-layer world-rect, output a 2D
 canvas of the lit pixels on that receiver.
 
 ACs:
-- [ ] New module `src/render/PointLightGL.ts` exposing:
-  - `interface PointLight { x: number; y: number; height: number; radius: number; colorCss: string }`
-  - `interface OccluderPolygon { vertices: [number, number][]; topHeight: number }` (height of the top edge in world z; for bridge decks this is `casterLayer * HPL`).
-  - `class PointLightGL` with:
-    - `constructor({ width, height })` — offscreen canvas + WebGL2 context. Self-disables when WebGL2 unavailable (mirrors `RampTrailGL`).
-    - `bake(lights: PointLight[], occluders: OccluderPolygon[], receiverZ: number, worldRect: {x,y,w,h}): HTMLCanvasElement` — returns a 2D canvas sized for the world rect.
-    - `dispose()`.
-- [ ] Internal pipeline for each light:
-  - Cull: skip if `light.height <= receiverZ` (lamp not above this layer).
-  - Compute screen-space circle quad (radius based on `light.radius`).
-  - Fragment shader: radial gradient with inverse-square falloff, output RGBA = colour × attenuation.
-  - For each occluder polygon: compute the projected shadow polygon (point-projection through the light's 3D position onto the receiver plane). Draw it as opaque black using `DST_OUT` blend so the shadow cuts a hole in the lit pixels.
-- [ ] Lights accumulate with ADDITIVE blend into the per-receiver canvas.
-- [ ] Exported pure helper `projectShadowVertex(lamp3D, caster3D, receiverZ): [number, number]` so the math is unit-testable without a GL context.
-- [ ] Math-only Jest tests on `projectShadowVertex`:
-  1. lamp directly above caster + caster top above receiver → shadow lands at lamp_xy (no offset).
-  2. lamp at (0, 0, 10), caster at (5, 0, 5), receiver z=0 → shadow at (10, 0).
-  3. light parameter `t > 1` always (shadow extends past the caster).
-  4. asymmetric height: lamp z=20, caster z=10, receiver z=0 → s = (20-0)/(20-10) = 2, shadow at lamp + 2*(caster - lamp).
-  5. WebGL2 unavailable → bake returns null, no throw.
+- [x] New module `src/render/PointLightGL.ts` with `PointLight`, `OccluderPolygon`, `PointLight3D`, `projectShadowVertex` (exported pure helper), and `PointLightGL` class.
+- [x] Pipeline per lamp: cull when `lamp.height ≤ receiverZ`; unit-quad sized to lamp's lit-cone rect; lamp fragment shader with `(1 - r²)²` falloff + colour; per-occluder shadow polygon (fan-triangulated, projected via `projectShadowVertex`) drawn with `DST_OUT` blend.
+- [x] Lamps accumulate with ADDITIVE blend (`ONE / ONE`).
+- [x] Self-disables when WebGL2 unavailable; constructor returns silently, `bake()` → null, `dispose()` no-throw.
+- [x] 6 Jest tests covering: directly-above, asymmetric, t > 1 invariant, exact projection arithmetic, degenerate co-planar caster, no-GL fallback.
 
 ### 24.4 Track bake hook + perf gate + editor button + runtime composite
 
