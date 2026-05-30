@@ -29,4 +29,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 20 | [parallax-bg-editor](epics/20_parallax-bg-editor/STORIES.md) | Medium | ✅ Complete (2026-05-24) | 16 |
 | 21 | [collectibles-and-boost](epics/21_collectibles-and-boost/STORIES.md) | Medium | ✅ Complete (2026-05-29) | 07, 14 |
 | 22 | [trails-on-ramps](epics/22_trails-on-ramps/STORIES.md) | Medium | ✅ Complete (2026-05-25) | 18 |
-| 23 | [ghost-lap](epics/23_ghost-lap/STORIES.md) | Small | Scoped, awaiting user OK | — |
+| 23 | [ghost-lap](epics/23_ghost-lap/STORIES.md) | Small | In Progress (2026-05-30) | — |

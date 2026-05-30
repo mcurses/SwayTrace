@@ -24,9 +24,10 @@ best-lap path at the same pace.
 | Heading | Derived from `atan2(p[i+1].y - p[i].y, p[i+1].x - p[i].x)`. Smoothing optional (1-frame EMA). |
 | Layer (2.5D) | v1: ghost always draws at the local player's current `renderLayer`. Per-tick ghost layer is part of the extended schema (story 23.5). |
 | Rendering | Translucent car silhouette (alpha ~0.45) in the player's own colour with a thin contrast outline. Drawn in `WorldRenderer` after the local player so the alpha blends over the road but not over the live car. |
-| Toggle | URL param `?ghost=1` opt-in for v1 (mirrors `?collectibles=1`), plus an in-game hotkey `G` to toggle once enabled. Default OFF so existing users don't get a surprise ghost. |
+| Toggle | **Default ON** (user 2026-05-30). URL param `?noghost=1` opts out; in-game hotkey `G` toggles at runtime and the choice persists to `localStorage`. |
 | Multiplayer | Ghost is a purely local visual — never networked. Each player only sees their own ghost. |
-| Restart on new PB | When the lap counter records a new best, the active ghost finishes its current loop and the next lap reads the freshly-saved path. |
+| Lifecycle (user 2026-05-30) | Each crossing of the start line restarts the ghost from t=0. When the ghost finishes its lap (lapClockMs > replay.totalMs) it vanishes; no looping. |
+| Restart on new PB | When the lap counter records a new best, the active ghost finishes its current path and the next lap reads the freshly-saved path. |
 | Fallback | No `bestLap_path` for the current track → ghost hidden, no error. |
 
 ## Stories
@@ -38,37 +39,45 @@ and a current lap-clock (ms since start-line), returns the ghost's
 interpolated `{x, y, angle}`.
 
 ACs:
-- [ ] New module `src/race/GhostReplay.ts` exporting:
+- [x] New module `src/race/GhostReplay.ts` exporting:
   - `interface GhostFrame { x: number; y: number; angle: number }`
   - `buildReplay(path: [number, number][], lapMs: number): GhostReplay`
     that returns a handle with:
-    - `sample(lapClockMs: number): GhostFrame`
+    - `sample(lapClockMs: number): GhostFrame | null`
     - `getTotalMs(): number`
     - `getWaypointCount(): number`
 - Behaviour:
-  - [ ] `sample(0)` returns the first waypoint with angle pointing toward the second.
-  - [ ] `sample(lapMs)` returns the last waypoint with angle from second-to-last → last.
-  - [ ] `sample(lapMs / 2)` returns a point ≈ halfway through the path (within one waypoint's worth of lerp).
-  - [ ] `sample(lapClock > lapMs)` clamps to the end (does not wrap; the new ghost is created fresh per lap).
-  - [ ] Degenerate paths (0 or 1 waypoint) return the single waypoint with angle 0, no crash.
-- [ ] Pure module, no DOM, no localStorage access, fully unit-tested. ≥6 Jest tests covering the cases above.
+  - [x] `sample(0)` returns the first waypoint with angle pointing toward the second.
+  - [x] `sample(lapMs)` returns the last waypoint with angle from second-to-last → last.
+  - [x] `sample(lapMs / 2)` returns a point ≈ halfway through the path (within one waypoint's worth of lerp).
+  - [x] `sample(lapClock > lapMs)` returns null (ghost vanishes — user 2026-05-30 lifecycle requirement).
+  - [x] Degenerate paths (0 or 1 waypoint) return the single waypoint with angle 0, or null for empty.
+- [x] Pure module, no DOM, no localStorage access, fully unit-tested. 9 Jest tests covering the cases above.
 
-### 23.2 Ghost wiring — runtime feature flag + GhostController
+### 23.2 Ghost wiring — runtime toggle + GhostController
 
-**Goal:** stand up the lifecycle. Read the URL flag, build the replay
-handle on track-load, drive it forward each frame, expose a single
-"current ghost frame or null" getter to the renderer.
+**Goal:** stand up the lifecycle. Read the URL opt-out, build the
+replay handle on track-load + when PB changes, drive it forward each
+frame, expose a single "current ghost frame or null" getter to the
+renderer. Lap-clock comes from `LapCounter.state.currentLapStartMs`
+so the ghost auto-restarts every start-line crossing; vanishes when
+its lap is finished.
 
 ACs:
-- [ ] URL param `?ghost=1` flips a `GHOST_ENABLED` constant in `src/config/featureFlags.ts` (new file if needed, or co-locate with the other URL flags).
-- [ ] Hotkey `G` toggles a runtime `ghostVisible` boolean while playing (writes to `localStorage` so it survives reloads). Ignored when typing in inputs. Wired in `Game.ts` alongside the other global hotkeys.
+- [ ] URL param `?noghost=1` flips a `GHOST_DEFAULT_ON` constant off in `src/config/featureFlags.ts` (default true).
+- [ ] Hotkey `G` toggles a runtime `ghostVisible` boolean while playing (writes to `localStorage` as `swaytrace_ghost_visible` so it survives reloads). Ignored when typing in inputs. Wired in `Game.ts` alongside the other global hotkeys.
 - [ ] New `src/race/GhostController.ts`:
-  - constructor(playerManager, lapCounter, trackName, playerId)
-  - `setActiveLap(lapClockMs)` called every physics tick by Game
-  - `getCurrentFrame(): GhostFrame | null` — null when disabled, no PB, or pre-lap
-  - rebuilds the replay handle on every `bestLap` update (subscribed via LapCounter callback or polled per-track-load)
-- [ ] Reset behaviour: on track switch, on new lap-start (re-sample from t=0), on a fresh PB landing.
-- [ ] ≥4 controller tests: enabled+PB present → returns frames; enabled+no PB → null; disabled → null; new PB mid-session → next lap uses the new path.
+  - `constructor(playerManager, getActiveLapState, trackName, playerId)`
+  - `setEnabled(enabled: boolean)` — flips the master toggle
+  - `setTrack(trackName)` — rebuilds replay handle from `playerManager.getBestPathFor(trackName, playerId)` and the matching `bestLap_ms` lookup
+  - `sample(nowMs): GhostFrame | null` — null when disabled, no PB, no active lap, or `lapClock > replay.totalMs` (ghost vanished after finish)
+  - Internally caches replay handle; rebuilds when the saved `bestLap_ms` changes (polled cheaply per call against PlayerManager).
+- [ ] ≥4 controller tests:
+  1. enabled + PB present + lap-clock mid-replay → returns frame
+  2. enabled + no PB → null
+  3. disabled → null
+  4. enabled + PB present + lap-clock > replay.totalMs → null (vanished)
+- [ ] Manual smoke: cross start line → ghost reappears at t=0; finish lap → ghost vanishes mid-air without snapping to start.
 
 ### 23.3 Ghost renderer — translucent player silhouette
 
