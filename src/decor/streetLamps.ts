@@ -47,7 +47,10 @@ export interface LampPlaceOpts {
 
 const DEFAULT_EDGE_MARGIN = 8;
 const DEFAULT_BULB_HEIGHT = 28;
-const DEFAULT_RADIUS = 180;
+// P078 — radius was 180 (barely reached past the road edge). Bumped to
+// 500 so the cone lights the whole road width AND spills onto the
+// road one layer below (typical bridge case ~50 world units down).
+const DEFAULT_RADIUS = 500;
 const DEFAULT_COLOR = 'rgb(255, 220, 150)';
 
 export function placeLampsAlongCenterline(

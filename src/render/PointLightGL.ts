@@ -109,10 +109,15 @@ void main() {
     vec2 d = v_uv - vec2(0.5);
     float r = length(d) * 2.0;
     if (r >= 1.0) discard;
-    // Inverse-square-like falloff: smooth (1 - r²)² gives bright
-    // centre and gentle edge.
-    float fall = (1.0 - r * r);
-    fall *= fall;
+    // P078 — was (1 - r²)² which fell off too fast and left the
+    // road edge dim. Single power (1 - r²) keeps a much larger
+    // inner zone at near-peak brightness so the whole road reads
+    // as lit. Boosted by 1.4 then clamped — the inner cone is now
+    // saturated white-warm out to ~70% of the radius, with a soft
+    // taper at the edge.
+    float fall = 1.0 - r * r;
+    fall *= 1.4;
+    fall = clamp(fall, 0.0, 1.0);
     fragColor = vec4(u_color * fall, fall);
 }
 `;

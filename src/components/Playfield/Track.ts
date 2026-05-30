@@ -179,7 +179,10 @@ class Track {
     // E24.1 — auto-placed street lamps along the centerline. Rebuilt
     // whenever setCenterlineAnnotations runs.
     private streetLamps: StreetLamp[] = [];
-    private static readonly STREET_LAMP_SPACING = 240;
+    // P078 — spacing was 240 (too dense, the road looked over-lit at
+    // night). Bumped to 1200 per user — 5× sparser, each lamp now
+    // owns its own pool of light.
+    private static readonly STREET_LAMP_SPACING = 1200;
     // E24.4 — point-light bake. One canvas per road layer (the receiver).
     private lightingCanvases: Map<number, HTMLCanvasElement> = new Map();
     private lightingBakeMs: number | null = null;
