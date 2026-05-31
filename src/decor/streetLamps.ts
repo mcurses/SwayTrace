@@ -39,18 +39,24 @@ export interface LampPlaceOpts {
     edgeMargin?: number;
     /** Lamp bulb height in world units. */
     bulbHeight?: number;
-    /** Lit-cone radius in world units. */
-    radius?: number;
+    /**
+     * P081 — Lit-cone radius factor relative to the local halfWidth.
+     * Lamp sits at `halfWidth + edgeMargin` from the centerline, so the
+     * far road edge is at `2 × halfWidth + edgeMargin` away. A factor of
+     * 2.5 covers the full road with comfortable spill onto the
+     * surrounding ground.
+     */
+    radiusFactor?: number;
     /** Bulb colour. */
     colorCss?: string;
 }
 
 const DEFAULT_EDGE_MARGIN = 8;
 const DEFAULT_BULB_HEIGHT = 28;
-// P079 — was 500 (huge — 8× road width, lit everything as one big
-// blob). 280 covers a single road's width with comfortable spill
-// onto the edges and the road one layer below it.
-const DEFAULT_RADIUS = 280;
+// P081 — radius is now derived from the local halfWidth at the lamp's
+// segment (see DEFAULT_RADIUS_FACTOR). The fixed 280 default was
+// arbitrary and didn't scale with road width.
+const DEFAULT_RADIUS_FACTOR = 2.5;
 const DEFAULT_COLOR = 'rgb(255, 220, 150)';
 
 export function placeLampsAlongCenterline(
@@ -63,7 +69,7 @@ export function placeLampsAlongCenterline(
     const spacing = opts.spacing;
     const edgeMargin = opts.edgeMargin ?? DEFAULT_EDGE_MARGIN;
     const bulbHeight = opts.bulbHeight ?? DEFAULT_BULB_HEIGHT;
-    const radius = opts.radius ?? DEFAULT_RADIUS;
+    const radiusFactor = opts.radiusFactor ?? DEFAULT_RADIUS_FACTOR;
     const colorCss = opts.colorCss ?? DEFAULT_COLOR;
 
     // Build cumulative arc-length so we can step `spacing` units along
@@ -122,7 +128,11 @@ export function placeLampsAlongCenterline(
             y: ly,
             layer: ann + 1,
             bulbHeight,
-            radius,
+            // P081 — radius scaled to local road width. Lamp sits at
+            // halfWidth + edgeMargin from the centerline, so the FAR
+            // edge is `2 × localHalf + edgeMargin` away. The factor 2.5
+            // covers that with comfortable spill.
+            radius: localHalf * radiusFactor,
             colorCss,
         });
         lampIdx++;
