@@ -701,6 +701,9 @@ class Game {
                 localPlayer.car.velocity,
                 localPlayer.car.angle,
             );
+            // E29.4 — flag the boost on the next outbound PlayerState
+            // so remotes can render a brief exhaust flash.
+            if (this.net.connected) this.net.triggerBoostFlash(800);
             // Optimistic local removal (without spawning a local
             // replacement when online — server will provide the new orb).
             this.collectibleController.pickup(hit.id, !this.net.connected);

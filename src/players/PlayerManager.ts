@@ -109,9 +109,13 @@ export class PlayerManager {
             }
             // E29.4 — surface boost flag on the remote Player so the
             // renderer can light exhaust particles for the duration.
+            // Stash an absolute expiry so the flash decays smoothly
+            // between snapshots (~50 ms cadence vs 800 ms flash).
             if (meta) {
                 (this.players[id] as any).remoteBoosting = meta.boosting;
-                (this.players[id] as any).remoteBoostMsRemaining = meta.boostMsRemaining;
+                (this.players[id] as any).remoteBoostUntilMs = meta.boosting
+                    ? Date.now() + meta.boostMsRemaining
+                    : 0;
             }
         } else {
             const newPlayer = new Player(id, snapshot.name, new Car(0, 0, 0, carType), new Score());
@@ -119,7 +123,9 @@ export class PlayerManager {
             newPlayer.addTrailStamps(stamps);
             if (meta) {
                 (newPlayer as any).remoteBoosting = meta.boosting;
-                (newPlayer as any).remoteBoostMsRemaining = meta.boostMsRemaining;
+                (newPlayer as any).remoteBoostUntilMs = meta.boosting
+                    ? Date.now() + meta.boostMsRemaining
+                    : 0;
             }
             this.players[id] = newPlayer;
         }

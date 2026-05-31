@@ -2819,6 +2819,24 @@ export class WorldRenderer {
                 this.drawGhost(ctx, args.ghostFrame, player.car);
             }
             player.car.render(ctx, light);
+            // E29.4 — boost flash for remote players. The local boost
+            // already self-renders via spawnPickupBurst; remotes only
+            // see the broadcast `boosting` flag, so we draw a ring
+            // around their car for the flash duration.
+            if (player !== localPlayer) {
+                const boostUntil = (player as any).remoteBoostUntilMs ?? 0;
+                const remaining = boostUntil - Date.now();
+                if (remaining > 0) {
+                    const alpha = Math.min(1, remaining / 800);
+                    ctx.save();
+                    ctx.strokeStyle = `rgba(255, 220, 80, ${(0.45 * alpha).toFixed(3)})`;
+                    ctx.lineWidth = 4 / k;
+                    ctx.beginPath();
+                    ctx.arc(player.car.position.x, player.car.position.y, 30 + 18 * (1 - alpha), 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            }
             ctx.restore();
         }
         const tCarsEnd = mark();
