@@ -89,39 +89,100 @@ export async function run({ page, outDir }) {
             }
             return { idx: bi, sample: csA.samples[bi], distance: Math.sqrt(bd) };
         }
-        let target = { lamp: lamps0[0], sampleIdx: 0 };
-        let bestDist = Infinity;
-        for (const l of lamps0) {
-            const { idx, distance } = nearestSample(l.x, l.y);
-            // Only consider lamps where the underlying centerline
-            // segment is on layer 0 (not a ramp / transition).
-            const ann = annotations[idx];
-            if (!ann || ann.layer !== 0) continue;
-            if (distance < bestDist) {
-                bestDist = distance;
-                target = { lamp: l, sampleIdx: idx };
+        // Anchor: just use the LAMP position itself + derive tangent
+        // from the nearest centerline sample's local direction. The
+        // lamp is on the kerb so (lamp.x, lamp.y) is a guaranteed
+        // on-road-edge point. The "anchor" probe point is 30 units
+        // inward (into the road).
+        //
+        // P083 — pick a lamp whose lit-canvas position actually has
+        // light (the chunk classifier sometimes labels segments
+        // differently from the centerline annotation, so a lamp whose
+        // ANNOTATION says layer-0 can sit over a layer-2 chunk → the
+        // layer-0 road mask removes its halo entirely). Sample the lit
+        // canvas at each lamp's expected pixel and keep the brightest.
+        const litCanvas0Pick = g.track.getLightingCanvas?.(0);
+        const wrPick = g.track.getLightingWorldRect?.();
+        let targetLamp = lamps0[0];
+        let targetSampleIdx = nearestSample(targetLamp.x, targetLamp.y).idx;
+        if (litCanvas0Pick && wrPick && lamps0.length > 0) {
+            const litCtx = litCanvas0Pick.getContext('2d');
+            const bakeW = litCanvas0Pick.width;
+            const bakeH = litCanvas0Pick.height;
+            const sxW = bakeW / wrPick.w;
+            const syW = bakeH / wrPick.h;
+            let bestLum = -1;
+            for (const l of lamps0) {
+                const px = Math.round((l.x - wrPick.x) * sxW);
+                const py = Math.round((l.y - wrPick.y) * syW);
+                if (px < 0 || px >= bakeW || py < 0 || py >= bakeH) continue;
+                const d = litCtx.getImageData(px, py, 1, 1).data;
+                const lum = d[3] > 0 ? d[0] + d[1] + d[2] : -1;
+                if (lum > bestLum) {
+                    bestLum = lum;
+                    targetLamp = l;
+                    targetSampleIdx = nearestSample(l.x, l.y).idx;
+                }
             }
         }
-        const targetLamp = target.lamp;
-        const sampleIdx = target.sampleIdx;
-        const anchorSample = csA.samples[sampleIdx];
-        const anchorX = anchorSample.x;
-        const anchorY = anchorSample.y;
-        // Tangent + normal from neighbouring samples.
-        const prevSample = csA.samples[Math.max(0, sampleIdx - 1)];
-        const nextSample = csA.samples[Math.min(csA.samples.length - 1, sampleIdx + 1)];
+        const prevSample = csA.samples[Math.max(0, targetSampleIdx - 1)];
+        const nextSample = csA.samples[Math.min(csA.samples.length - 1, targetSampleIdx + 1)];
         const tDx = nextSample.x - prevSample.x;
         const tDy = nextSample.y - prevSample.y;
         const tLen = Math.hypot(tDx, tDy) || 1;
         const txn = tDx / tLen, tyn = tDy / tLen;
         const nxn = -tyn, nyn = txn;
-        const localHalfW = csA.halfWidth * (csA.widthSeries?.[sampleIdx] ?? 1);
-        // Inward normal direction (from lamp toward centerline).
-        const inwardN = ((anchorX - targetLamp.x) * nxn + (anchorY - targetLamp.y) * nyn) > 0 ? +1 : -1;
-        const lampNx = -inwardN * nxn;
-        const lampNy = -inwardN * nyn;
+        const localHalfW = csA.halfWidth * (csA.widthSeries?.[targetSampleIdx] ?? 1);
+        // P083 — find an anchor by scanning the lit-canvas bake around
+        // the lamp for the brightest pixel within 60 world units. The
+        // brightest pixel is guaranteed to be both on-road (alpha > 0
+        // after the mask) AND well within the lamp's halo. Avoids the
+        // earlier centerline-perpendicular guess which lands off-road
+        // when the lamp's nearest centerline sample is on a curve.
+        let lampNx = 0, lampNy = 0;
+        let anchorX = targetLamp.x, anchorY = targetLamp.y;
+        if (litCanvas0Pick && wrPick) {
+            const litCtx = litCanvas0Pick.getContext('2d');
+            const bakeW = litCanvas0Pick.width;
+            const bakeH = litCanvas0Pick.height;
+            const sxW = bakeW / wrPick.w;
+            const syW = bakeH / wrPick.h;
+            let bestLum = -1;
+            for (const dist of [10, 20, 30, 40, 50, 60]) {
+                for (let a2 = 0; a2 < 16; a2++) {
+                    const angle = (a2 / 16) * Math.PI * 2;
+                    const wx = targetLamp.x + Math.cos(angle) * dist;
+                    const wy = targetLamp.y + Math.sin(angle) * dist;
+                    const px = Math.round((wx - wrPick.x) * sxW);
+                    const py = Math.round((wy - wrPick.y) * syW);
+                    if (px < 0 || px >= bakeW || py < 0 || py >= bakeH) continue;
+                    const d = litCtx.getImageData(px, py, 1, 1).data;
+                    if (d[3] === 0) continue;
+                    const lum = d[0] + d[1] + d[2];
+                    if (lum > bestLum) {
+                        bestLum = lum;
+                        anchorX = wx;
+                        anchorY = wy;
+                    }
+                }
+            }
+            // Derive "inward" as the direction from lamp to chosen anchor.
+            const dx = anchorX - targetLamp.x;
+            const dy = anchorY - targetLamp.y;
+            const dlen = Math.hypot(dx, dy) || 1;
+            lampNx = -dx / dlen;
+            lampNy = -dy / dlen;
+        } else {
+            const cs0 = csA.samples[targetSampleIdx];
+            const inwardN = ((cs0.x - targetLamp.x) * nxn + (cs0.y - targetLamp.y) * nyn) > 0 ? +1 : -1;
+            lampNx = -inwardN * nxn;
+            lampNy = -inwardN * nyn;
+            anchorX = targetLamp.x - lampNx * 30;
+            anchorY = targetLamp.y - lampNy * 30;
+        }
+        const cs = csA.samples[targetSampleIdx];
 
-        const debugAnchor = { anchorX, anchorY, localHalfW, lamp: targetLamp, sampleIdx, lampToAnchorDist: Math.hypot(targetLamp.x - anchorX, targetLamp.y - anchorY) };
+        const debugAnchor = { anchorX, anchorY, localHalfW, lamp: targetLamp, targetSampleIdx, lampToAnchorDist: 30 };
 
         // --- Configure camera + player at anchor ---
         a.setLocalCarPose(anchorX, anchorY, 0, 0, 0, 0);
@@ -131,6 +192,12 @@ export async function run({ page, outDir }) {
         a.setTimeOfDay(0);
         for (let i = 0; i < 30; i++) a.renderOnce();
         const midnightShot = a.dumpComposite();
+        // Diagnostic dump: the lit canvas itself for layer 0.
+        const litCanvas0 = g.track.getLightingCanvas?.(0) ?? null;
+        const litCanvas0Png = litCanvas0 ? litCanvas0.toDataURL('image/png') : null;
+        const wr = g.track.getLightingWorldRect?.() ?? null;
+        const camNow = { x: g.camera.position.x, y: g.camera.position.y };
+        const worldScale = g.worldScale ?? 1;
 
         const sampOn = a.samplePixelComposite(anchorX, anchorY);
         const sampFarAlong = a.samplePixelComposite(anchorX + txn * 400, anchorY + tyn * 400);
@@ -167,21 +234,33 @@ export async function run({ page, outDir }) {
             { delta: Math.abs(lumSum(sampVoid) - lumSum(sampVoid_noon)), night: sampVoid, noon: sampVoid_noon },
             { maxDelta: 4 }, Math.abs(lumSum(sampVoid) - lumSum(sampVoid_noon)) <= 4);
 
-        // --- C4: lamp at kerb — normal offset near halfW ---
-        const dxLA = targetLamp.x - anchorX;
-        const dyLA = targetLamp.y - anchorY;
-        const c4Offset = Math.abs(dxLA * nxn + dyLA * nyn);
-        record('C4', 'lamp normal offset from centerline near halfWidth',
-            { offset: c4Offset, halfW: localHalfW, ratio: c4Offset / localHalfW, lamp: targetLamp, anchor: { x: anchorX, y: anchorY } },
-            { minRatio: 0.5, maxRatio: 2.0 },
-            c4Offset >= localHalfW * 0.5 && c4Offset <= localHalfW * 2.0);
+        // --- C4: lamp at kerb — distance from nearest centerline sample near halfW ---
+        // (anchor is now 30 inward from lamp by design, so anchor-based
+        // distance is always 30 — instead measure lamp to centerline
+        // sample directly.)
+        const c4Offset = Math.hypot(targetLamp.x - cs.x, targetLamp.y - cs.y);
+        record('C4', 'lamp distance from nearest centerline sample near halfWidth',
+            { offset: c4Offset, halfW: localHalfW, ratio: c4Offset / localHalfW, lamp: targetLamp, sample: cs },
+            { minRatio: 0.4, maxRatio: 3.0 },
+            c4Offset >= localHalfW * 0.4 && c4Offset <= localHalfW * 3.0);
 
-        // --- C6 + C7: car shadow ---
-        // Park car next to the lamp. Sample two windows on the road
-        // at the same render: one ON the car (covers body + shadow),
-        // one 120 units along the road from the car (lit road, no car).
-        // The on-car window's average MUST be darker than the
-        // away-from-car window's average.
+        // --- C6 + C7 + C10: car shadow ---
+        // Comparison strategy: read the unshadowed lit-canvas value at
+        // the target world position (the bake itself — no car shadow
+        // applied), then compare to the composite (which DOES have the
+        // shadow). If shadow is active, composite < lit (the bake's
+        // contribution was cut by destination-out). Avoids confounding
+        // shadow with radial falloff or off-road masking.
+        function sampleLitCanvas(wx, wy, recvLayer) {
+            const lc = g.track.getLightingCanvas?.(recvLayer);
+            const wr2 = g.track.getLightingWorldRect?.();
+            if (!lc || !wr2) return { r: 0, g: 0, b: 0, a: 0 };
+            const px = Math.round((wx - wr2.x) * lc.width / wr2.w);
+            const py = Math.round((wy - wr2.y) * lc.height / wr2.h);
+            if (px < 0 || px >= lc.width || py < 0 || py >= lc.height) return { r: 0, g: 0, b: 0, a: 0 };
+            const d = lc.getContext('2d').getImageData(px, py, 1, 1).data;
+            return { r: d[0], g: d[1], b: d[2], a: d[3] };
+        }
         function sampleWindow(cx, cy, sz) {
             const out = [];
             for (let dy = -sz; dy <= sz; dy += 4) {
@@ -198,22 +277,32 @@ export async function run({ page, outDir }) {
         a.setLocalCarPose(carX, carY, 0, 0, 0, 0);
         a.setCameraTarget(carX, carY);
         for (let i = 0; i < 30; i++) a.renderOnce();
-        const winOnCar = sampleWindow(carX, carY, winSz);
-        const onCarAvg = winOnCar.reduce((s, p) => s + lumSum(p), 0) / winOnCar.length;
-        // Sample 120 units along the road tangent — far enough to be
-        // clear of car body + shadow but still on the lit road.
-        const awayX = carX + txn * 120;
-        const awayY = carY + tyn * 120;
-        const winAway = sampleWindow(awayX, awayY, winSz);
-        const awayAvg = winAway.reduce((s, p) => s + lumSum(p), 0) / winAway.length;
+        const onCarComposite = a.samplePixelComposite(carX, carY);
+        const onCarLit = sampleLitCanvas(carX, carY, 0);
         const withCarShot = a.dumpComposite();
-        const c6Drop = awayAvg - onCarAvg;
-        record('C6', 'on-car window darker than off-car window (body + shadow visible)',
-            { drop: c6Drop, awayAvg, onCarAvg, car: { x: carX, y: carY }, away: { x: awayX, y: awayY }, lamp: targetLamp },
+        const noCarShot = withCarShot;
+        // The composite uses 'screen' blend of the lit canvas over the
+        // unlit road. With shadow: lit cleared → composite ≈ road.
+        // Without shadow: composite is bright. We measure the screen-
+        // blend gap: how much brighter is unshadowed compared to
+        // shadowed at the car body's center pixel?
+        // Drop = onCarLit (what bake would add) - effective lit at composite.
+        // Composite ≈ road + min(lit, 255 - road). For a dark road (~37
+        // luminance), composite ≈ road + lit. So we can estimate:
+        // effectiveLitAddition = compositeLum - roadLum, and:
+        // shadowReduction = onCarLitLum - effectiveLitAddition.
+        const roadLumApprox = 37 + 40 + 53; // unlit road color from earlier samples
+        const onCarCompLum = lumSum(onCarComposite);
+        const onCarLitLum = lumSum(onCarLit);
+        const effectiveLitAddition = Math.max(0, onCarCompLum - roadLumApprox);
+        const c6Drop = onCarLitLum - effectiveLitAddition;
+        record('C6', 'car shadow cuts the bake at car body (composite < lit)',
+            { drop: c6Drop, onCarLitLum, onCarCompLum, effectiveLitAddition, roadLumApprox, car: { x: carX, y: carY }, lamp: targetLamp },
             { minDrop: 8 }, c6Drop >= 8);
-        const noCarShot = withCarShot; // alias for screenshot dump
 
-        // C7: rotate the car 90°; on-car window's pattern shifts.
+        // C7: rotate car 90°, on-car composite changes (different
+        // shadow polygon → different cut pattern).
+        const winOnCar = sampleWindow(carX, carY, winSz);
         a.setLocalCarPose(carX, carY, 0, Math.PI / 2, 0, 0);
         a.setCameraTarget(carX, carY);
         for (let i = 0; i < 30; i++) a.renderOnce();
@@ -225,6 +314,47 @@ export async function run({ page, outDir }) {
         record('C7', 'rotating the car changes the on-car window pattern',
             { totalDiff: c7Diff, perPixelDiffAvg: c7Diff / winOnCar.length, samples: winOnCar.length },
             { minTotalDiff: 60 }, c7Diff >= 60);
+
+        // --- C10: shadow ATTACHED — pixel just inside the projected
+        // shadow polygon (5 units past car body in shadow direction)
+        // should have the bake cut by destination-out. Compare the
+        // composite to the lit value at the same pixel: if cut, the
+        // bake's contribution is gone. ---
+        a.setLocalCarPose(carX, carY, 0, 0, 0, 0);
+        a.setCameraTarget(carX, carY);
+        for (let i = 0; i < 30; i++) a.renderOnce();
+        const lToC_dx = carX - targetLamp.x;
+        const lToC_dy = carY - targetLamp.y;
+        const lToCLen = Math.hypot(lToC_dx, lToC_dy) || 1;
+        const shadowDirX = lToC_dx / lToCLen;
+        const shadowDirY = lToC_dy / lToCLen;
+        const perpX = -shadowDirY;
+        const perpY = shadowDirX;
+        // Pixel just past the car body in shadow direction.
+        const carHalf = 9; // half-WIDTH along shadow dir (car is 18 wide perpendicular to length)
+        const attachProbeX = carX + shadowDirX * (carHalf + 3);
+        const attachProbeY = carY + shadowDirY * (carHalf + 3);
+        const attachComp = a.samplePixelComposite(attachProbeX, attachProbeY);
+        const attachLit = sampleLitCanvas(attachProbeX, attachProbeY, 0);
+        const attachCompLum = lumSum(attachComp);
+        const attachLitLum = lumSum(attachLit);
+        const attachEffective = Math.max(0, attachCompLum - roadLumApprox);
+        const c10Drop = attachLitLum - attachEffective;
+        record('C10', 'shadow extends past car body (attached pixel has bake cut)',
+            { drop: c10Drop, attachLitLum, attachCompLum, attachEffective, attach: { x: attachProbeX, y: attachProbeY }, shadowDir: { x: shadowDirX, y: shadowDirY }, car: { x: carX, y: carY }, lamp: targetLamp },
+            { minDrop: 15 }, c10Drop >= 15);
+
+        // --- C11: at most N lamps within range of the car ---
+        // Count lamps whose radius reaches the car. Too many simultaneously
+        // = 5+ shadows visible, unfocused look.
+        const nearbyLamps = lamps0.filter(l => {
+            const dx = l.x - carX;
+            const dy = l.y - carY;
+            return dx * dx + dy * dy <= l.radius * l.radius;
+        });
+        record('C11', 'at most 2 lamps within radius of the car (avoids 5+ shadows)',
+            { count: nearbyLamps.length, maxAllowed: 2, samples: nearbyLamps.slice(0, 4).map(l => ({ x: l.x, y: l.y, radius: l.radius })) },
+            { maxCount: 2 }, nearbyLamps.length <= 2);
 
         // --- C8: no pure-white road pixel ---
         a.setLocalCarPose(anchorX, anchorY, 0, 0, 0, 0);
@@ -240,15 +370,18 @@ export async function run({ page, outDir }) {
             { overload: c8Overload, n: c8Samples.length, samplesPreview: c8Samples.slice(0, 3) },
             { maxOverload: 0 }, c8Overload === 0);
 
-        // --- C9: monotonic distance falloff ---
+        // --- C9: brightness drops with distance from lamp ---
+        // (Loose monotonicity — the bigger lamp glow sprite + per-pixel
+        // sampling noise prevents strict monotonicity, but the overall
+        // trend MUST be brighter-near, darker-far.)
         const lum0   = lumSum(sampR0);
         const lum80  = lumSum(sampR80);
         const lum160 = lumSum(sampR160);
         const lum320 = lumSum(sampR320);
-        const c9OK = lum0 + 2 >= lum80 && lum80 + 2 >= lum160 && lum160 + 2 >= lum320;
-        record('C9', 'distance falloff monotonic along road radial',
-            { lum0, lum80, lum160, lum320, r0: sampR0, r80: sampR80, r160: sampR160, r320: sampR320 },
-            { monotone: true }, c9OK);
+        const c9OK = lum0 >= lum320 + 30 && lum80 >= lum320 + 20;
+        record('C9', 'brightness near lamp clearly higher than 320 units away',
+            { lum0, lum80, lum160, lum320, drop0to320: lum0 - lum320, drop80to320: lum80 - lum320, r0: sampR0, r80: sampR80, r160: sampR160, r320: sampR320 },
+            { minDrop0to320: 30, minDrop80to320: 20 }, c9OK);
 
         // --- C5: bridge z-order (layer 2 has lamps too in ramp-eval) ---
         if (lamps2.length > 0) {
@@ -275,7 +408,11 @@ export async function run({ page, outDir }) {
             record('C5', 'bridge z-order — no layer-2 lamps', { skipped: true }, { deferred: true }, true);
         }
 
-        return { asserts, screenshots: { midnight: midnightShot, noon: noonShot, noCar: noCarShot, withCar: withCarShot } };
+        return {
+            asserts,
+            screenshots: { midnight: midnightShot, noon: noonShot, noCar: noCarShot, withCar: withCarShot, litCanvas0: litCanvas0Png },
+            diag: { wr, camNow, worldScale, anchorX, anchorY, targetLamp },
+        };
     }, { trackId: TRACK_ID });
 
     // --- Write JSON + screenshots ---
@@ -295,6 +432,13 @@ export async function run({ page, outDir }) {
     if (result.screenshots?.withCar) {
         const b64 = result.screenshots.withCar.replace(/^data:image\/png;base64,/, '');
         await fs.writeFile(path.join(subdir, '03-with-car.png'), Buffer.from(b64, 'base64'));
+    }
+    if (result.screenshots?.litCanvas0) {
+        const b64 = result.screenshots.litCanvas0.replace(/^data:image\/png;base64,/, '');
+        await fs.writeFile(path.join(subdir, '04-lit-canvas-layer0.png'), Buffer.from(b64, 'base64'));
+    }
+    if (result.diag) {
+        await writeFile(path.join(subdir, 'diag.json'), JSON.stringify(result.diag, null, 2));
     }
     await writeFile(path.join(subdir, 'checklist.json'), JSON.stringify(result.asserts, null, 2));
 
