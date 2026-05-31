@@ -27,18 +27,18 @@
     "id": "R2",
     "description": "composite ramp pixel should not be much darker than composite road pixel (when lit-canvas similar)",
     "measured": {
-      "compLumDelta": 17,
+      "compLumDelta": 13,
       "litLumDelta": 2,
       "compRamp": {
-        "r": 45,
-        "g": 47,
-        "b": 60,
+        "r": 52,
+        "g": 53,
+        "b": 63,
         "a": 255
       },
       "compRoad": {
-        "r": 52,
-        "g": 53,
-        "b": 64,
+        "r": 56,
+        "g": 57,
+        "b": 68,
         "a": 255
       },
       "litRamp": {
