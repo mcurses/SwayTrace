@@ -5,7 +5,7 @@ import { ParticleSystem } from "../particles/ParticleSystem";
 import MiniMap from "../components/Playfield/MiniMap";
 import Player from "../components/Player/Player";
 import { LapCounter } from "../race/LapCounter";
-import Track from "../components/Playfield/Track";
+import Track, { buildCarvePolygon } from "../components/Playfield/Track";
 import { Dimensions } from "../utils/Utils";
 import { REMOTE_INTERPOLATION_DELAY_MS } from "../net/NetworkController";
 import { TrackDecoration } from "../editor/EditorState";
@@ -1261,11 +1261,9 @@ export class WorldRenderer {
         const litGL = this.rampLightGL;
         const litGLEnabled = litGL.isEnabled() && nightStrength > 0.02 && !!track;
         let litGLTouched = false;
-        const litCanvasForReceiver = litGLEnabled ? track!.getLightingCanvas(receiverLayer) : null;
         const litWR = litGLEnabled ? track!.getLightingWorldRect() : null;
-        if (litGLEnabled && litCanvasForReceiver && litWR) {
+        if (litGLEnabled && litWR) {
             litGL.beginFrame();
-            litGL.setSourceFromCanvas(litCanvasForReceiver);
         }
         // E22.4 — per-frame cap. Above N=4 visible ramps, skip the rest
         // (rare; the typical screen has 0–2 ramps in view). Perf counters
@@ -1368,21 +1366,33 @@ export class WorldRenderer {
             ctx.lineTo(s2[0], s2[1]);
             ctx.stroke();
 
-            // P084 — sample the per-receiver lit canvas via the SAME
-            // UV-warp pipeline trails use. The bake already encodes
-            // every lamp's distance falloff in 2D; warping it onto the
-            // ramp's screen polygon places those lit pixels at the
-            // correct perspective on the tilted surface. Reuses the
-            // (s0, s1, s2, s3) screen corners we already computed.
-            if (litGLEnabled && litCanvasForReceiver && litWR) {
+            // P084 — sample BOTH the lo-layer and hi-layer lit canvases
+            // via the SAME UV-warp pipeline trails use. Each layer's bake
+            // covers half the ramp (lo's chunk extends into the lo end
+            // of the ramp seam, hi's into the hi end). Warping both
+            // additively into rampLightGL fills the entire ramp surface
+            // with correctly-positioned light. Reuses the (s0, s1, s2, s3)
+            // screen corners we already computed for the trail warp.
+            if (litGLEnabled && litWR) {
                 const uvsLit: [number, number][] = [
                     worldToUV(poly[0][0], poly[0][1], { x: litWR.x, y: litWR.y, w: litWR.w, h: litWR.h }),
                     worldToUV(poly[1][0], poly[1][1], { x: litWR.x, y: litWR.y, w: litWR.w, h: litWR.h }),
                     worldToUV(poly[2][0], poly[2][1], { x: litWR.x, y: litWR.y, w: litWR.w, h: litWR.h }),
                     worldToUV(poly[3][0], poly[3][1], { x: litWR.x, y: litWR.y, w: litWR.w, h: litWR.h }),
                 ];
-                litGL.drawWarpQuad([s0, s1, s2, s3], uvsLit, layerAlpha * nightStrength);
-                litGLTouched = true;
+                const alphaIn = layerAlpha * nightStrength;
+                const litLo = track!.getLightingCanvas(lo);
+                if (litLo) {
+                    litGL.setSourceFromCanvas(litLo);
+                    litGL.drawWarpQuad([s0, s1, s2, s3], uvsLit, alphaIn);
+                    litGLTouched = true;
+                }
+                const litHi = track!.getLightingCanvas(hi);
+                if (litHi) {
+                    litGL.setSourceFromCanvas(litHi);
+                    litGL.drawWarpQuad([s0, s1, s2, s3], uvsLit, alphaIn);
+                    litGLTouched = true;
+                }
             }
 
             // E22.3 — sample the LO layer's trail canvas through this
@@ -2385,6 +2395,29 @@ export class WorldRenderer {
                     // can store in too-small editor units).
                     const wr = track.getLightingWorldRect() ?? { x: 0, y: 0, w: track.mapSize.width, h: track.mapSize.height };
                     ctx.save();
+                    // P084 — exclude ramp polygons from the flat-parallax
+                    // composite. The ramp area gets perspective-correct
+                    // light via the warp pass in drawRampSurfaces below;
+                    // letting the flat composite ALSO paint into the
+                    // ramp footprint produces the "flat sheet of paper
+                    // hovering over a sloped sheet of paper" gap the
+                    // user kept seeing. Evenodd fill rule on a clip path
+                    // made of (huge outer rect) + (ramp carve cutouts)
+                    // = everywhere except inside ramps.
+                    const ramps = track.getRampPolygons();
+                    const layerRamps = ramps.filter(r => r.fromLayer === L || r.toLayer === L);
+                    if (layerRamps.length > 0) {
+                        const clip = new Path2D();
+                        clip.rect(wr.x - 1e5, wr.y - 1e5, wr.w + 2e5, wr.h + 2e5);
+                        for (const ramp of layerRamps) {
+                            const isFromCanvas = ramp.fromLayer === L;
+                            const carve = buildCarvePolygon(ramp.polygon, ramp.renderExtension, isFromCanvas);
+                            clip.moveTo(carve[0][0], carve[0][1]);
+                            for (let i = 1; i < carve.length; i++) clip.lineTo(carve[i][0], carve[i][1]);
+                            clip.closePath();
+                        }
+                        ctx.clip(clip, 'evenodd');
+                    }
                     ctx.globalCompositeOperation = 'screen';
                     ctx.globalAlpha = nightStrength;
                     ctx.drawImage(composited, wr.x, wr.y, wr.w, wr.h);

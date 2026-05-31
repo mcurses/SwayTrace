@@ -53,7 +53,7 @@ const GRAIN_RGB = '110,110,110';
 // the outer half of the stroke survives as a clean leftover line.
 const WALL_HALF_STROKE = 12;
 
-function buildCarvePolygon(poly: number[][], extension: number, isFromCanvas: boolean): number[][] {
+export function buildCarvePolygon(poly: number[][], extension: number, isFromCanvas: boolean): number[][] {
     // Tangent direction = midpoint(v1,v2) − midpoint(v0,v3), unit-length.
     const aX = (poly[0][0] + poly[3][0]) * 0.5;
     const aY = (poly[0][1] + poly[3][1]) * 0.5;
