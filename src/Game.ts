@@ -8,6 +8,7 @@ import MiniMap from "./components/Playfield/MiniMap";
 import Camera from "./components/Camera/Camera";
 import Player, { TrailStamp } from "./components/Player/Player";
 import { NetworkController, REMOTE_INTERPOLATION_DELAY_MS } from "./net/NetworkController";
+import { SessionClient, SessionSnapshot } from "./net/SessionClient";
 import { VisualEffectsController } from "./render/VisualEffectsController";
 import { PlayerManager } from "./players/PlayerManager";
 import Score from "./components/Score/Score";
@@ -154,6 +155,11 @@ class Game {
     private zoomBaseline: number = .67;
     private zoom: ZoomController;
     private worldRenderer: WorldRenderer | null = null;
+    // E28 — server-backed session client + the snapshot fetched on
+    // bootstrap. Snapshot may be null (fresh tab, server down). Later
+    // stories use sessionSnapshot to seed best-laps, ghost, last pose.
+    private sessionClient: SessionClient = new SessionClient();
+    private sessionSnapshot: SessionSnapshot | null = null;
     private _lastStepMs: number = 16.6;
     
     // Mode management
@@ -216,9 +222,22 @@ class Game {
         // before the session boots so the loaded trackName actually resolves.
         const sharedTrackName = await this.bootstrapSharedTrackFromUrl();
 
+        // E28.3 — server session bootstrap. Awaited before loadTrack so
+        // the very first frame paints with the restored trackId. URL
+        // params (?track=<id>) still win over the saved trackId — explicit
+        // user intent beats stored state. Failure (404/network/server
+        // down) yields a null snapshot and the rest of setup behaves
+        // exactly like today.
+        this.sessionSnapshot = await this.sessionClient.fetchSnapshot();
+
         this.session = this.state.ensureSession();
         if (sharedTrackName) {
             this.state.updateTrack(sharedTrackName);
+        } else if (this.sessionSnapshot?.trackId) {
+            this.state.updateTrack(this.sessionSnapshot.trackId);
+        }
+        if (this.sessionSnapshot?.carType) {
+            this.state.updateCarType(this.sessionSnapshot.carType);
         }
 
         this.scheduler.add('save', SCHEDULER_INTERVALS.saveSessionMs, () => {

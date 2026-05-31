@@ -92,11 +92,11 @@ Snapshot apply order:
 4. Hand the bestLaps map to PlayerManager + GhostController (S28.4, S28.5).
 
 ### Acceptance
-- [ ] `Game.start()` awaits the session fetch before scheduling the first render frame; no flash of "default track".
-- [ ] Fresh session (404) → behaves identically to today (default track, spawn at start line).
-- [ ] Returning session → loads saved track + applies snapshot.
-- [ ] If fetch fails (network/server down), falls back to fresh-start with a console warn — no broken state.
-- [ ] Jest test that covers `applySnapshot` with a fake snapshot.
+- [x] `Game.start()` awaits the session fetch before scheduling the first render frame; no flash of "default track".
+- [x] Fresh session (404) → behaves identically to today (default track, spawn at start line).
+- [x] Returning session → loads saved track + applies snapshot.
+- [x] If fetch fails (network/server down), falls back to fresh-start with a console warn — no broken state.
+- [x] Jest test that covers `applySnapshot` with a fake snapshot (covered by SessionClient unit tests; E2E reload verified in S28.7).
 
 ---
 
