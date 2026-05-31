@@ -3,6 +3,7 @@ import { MountDeps } from './mount';
 import HighscorePanel from './components/HighscorePanel';
 import BestLapDisplay from './components/BestLapDisplay';
 import MultiplayerToasts from './components/MultiplayerToasts';
+import LeaderboardPanel from './components/LeaderboardPanel';
 // P072 — BoostBar removed from the UI (component file kept in case it
 // comes back). LapHUD merged into HighscorePanel.
 // P076 — BestLapDisplay added as a large always-on best-time readout
@@ -43,6 +44,7 @@ export default function AppUI(props: AppUIProps) {
         ghostDeltaMs={props.hud.lap?.ghostDelta ?? null}
       />
       <MultiplayerToasts events={props.events as any} />
+      <LeaderboardPanel trackName={props.session.trackName} visible={chromeVisible} />
       {chromeVisible && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
       {chromeVisible && (
 

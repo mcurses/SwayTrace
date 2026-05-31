@@ -314,6 +314,17 @@ app.post('/session/:id', (req: any, res: any) => {
     res.json({ ok: true });
 });
 
+app.get('/leaderboard/:trackId', (req: any, res: any) => {
+    const trackId = req.params.trackId;
+    if (typeof trackId !== 'string' || trackId.length === 0 || trackId.length > 64) {
+        return res.status(400).json({ error: 'invalid trackId' });
+    }
+    const limitRaw = req.query?.limit;
+    const limit = typeof limitRaw === 'string' ? parseInt(limitRaw, 10) : 10;
+    const top = sessionStore.topLapsForTrack(trackId, Number.isFinite(limit) ? limit : 10);
+    res.json({ trackId, entries: top });
+});
+
 app.post('/session/:id/best-lap', (req: any, res: any) => {
     const id = req.params.id;
     if (!SESSION_ID_PATTERN.test(id)) {

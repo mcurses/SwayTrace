@@ -207,6 +207,36 @@ export class SessionStore {
         return true;
     }
 
+    /**
+     * E29.5 — top-N best laps across all sessions for a given track.
+     * Joins onto sessions.name so the leaderboard shows player names
+     * instead of opaque sessionIds.
+     */
+    topLapsForTrack(trackId: string, limit: number): Array<{
+        sessionId: string;
+        playerName: string;
+        bestMs: number;
+        updatedAt: number;
+    }> {
+        const rows = this.db.prepare(`
+            SELECT bl.sessionId AS sessionId,
+                   COALESCE(s.name, '') AS playerName,
+                   bl.bestMs AS bestMs,
+                   bl.updatedAt AS updatedAt
+            FROM best_laps bl
+            LEFT JOIN sessions s ON s.id = bl.sessionId
+            WHERE bl.trackId = ?
+            ORDER BY bl.bestMs ASC
+            LIMIT ?
+        `).all(trackId, Math.max(1, Math.min(100, limit))) as Array<{
+            sessionId: string;
+            playerName: string;
+            bestMs: number;
+            updatedAt: number;
+        }>;
+        return rows;
+    }
+
     close(): void {
         this.db.close();
     }

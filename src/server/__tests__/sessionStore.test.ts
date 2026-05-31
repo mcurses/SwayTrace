@@ -102,4 +102,40 @@ describe('SessionStore', () => {
         store.upsertBestLap('a', { trackId: 't1', bestMs: 30000, pathDownsampled: [], ghostFrames: [] }, 1100);
         expect(store.getSnapshot('b')!.bestLaps).toEqual([]);
     });
+
+    describe('topLapsForTrack', () => {
+        beforeEach(() => {
+            store.upsertSession('alice', { trackId: 't1', name: 'Alice' }, 1000);
+            store.upsertSession('bob', { trackId: 't1', name: 'Bob' }, 1000);
+            store.upsertSession('carol', { trackId: 't1', name: 'Carol' }, 1000);
+            store.upsertBestLap('alice', { trackId: 't1', bestMs: 31000, pathDownsampled: [], ghostFrames: [] }, 1100);
+            store.upsertBestLap('bob',   { trackId: 't1', bestMs: 29500, pathDownsampled: [], ghostFrames: [] }, 1100);
+            store.upsertBestLap('carol', { trackId: 't1', bestMs: 30500, pathDownsampled: [], ghostFrames: [] }, 1100);
+            store.upsertBestLap('alice', { trackId: 't2', bestMs: 10000, pathDownsampled: [], ghostFrames: [] }, 1100);
+        });
+
+        it('returns all entries ordered by bestMs ascending', () => {
+            const top = store.topLapsForTrack('t1', 10);
+            expect(top.map((r) => r.playerName)).toEqual(['Bob', 'Carol', 'Alice']);
+            expect(top.map((r) => r.bestMs)).toEqual([29500, 30500, 31000]);
+        });
+
+        it('respects the limit', () => {
+            const top = store.topLapsForTrack('t1', 2);
+            expect(top).toHaveLength(2);
+            expect(top[0].playerName).toBe('Bob');
+            expect(top[1].playerName).toBe('Carol');
+        });
+
+        it('filters by trackId', () => {
+            const t2 = store.topLapsForTrack('t2', 10);
+            expect(t2).toHaveLength(1);
+            expect(t2[0].playerName).toBe('Alice');
+            expect(t2[0].bestMs).toBe(10000);
+        });
+
+        it('returns empty for unknown tracks', () => {
+            expect(store.topLapsForTrack('nope', 10)).toEqual([]);
+        });
+    });
 });

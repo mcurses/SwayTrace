@@ -70,6 +70,13 @@ export interface WorldClock {
     serverNow: number;
 }
 
+export interface LeaderboardEntry {
+    sessionId: string;
+    playerName: string;
+    bestMs: number;
+    updatedAt: number;
+}
+
 export class SessionClient {
     private baseUrl: string;
     private sessionId: string;
@@ -86,6 +93,24 @@ export class SessionClient {
      * Returns null when the endpoint is unreachable; caller falls back
      * to the local advanceTime path.
      */
+    /**
+     * E29.5 — top N best laps for the given trackId across all sessions.
+     * Returns an empty array when the endpoint is unreachable.
+     */
+    async fetchLeaderboard(trackId: string, limit: number = 10): Promise<LeaderboardEntry[]> {
+        if (!trackId) return [];
+        try {
+            const url = `${this.baseUrl}/leaderboard/${encodeURIComponent(trackId)}?limit=${limit}`;
+            const res = await fetch(url);
+            if (!res.ok) return [];
+            const body = await res.json() as { entries?: LeaderboardEntry[] };
+            return Array.isArray(body.entries) ? body.entries : [];
+        } catch (err) {
+            console.warn('[SessionClient] fetchLeaderboard failed', err);
+            return [];
+        }
+    }
+
     async fetchWorldClock(): Promise<WorldClock | null> {
         try {
             const res = await fetch(`${this.baseUrl}/world-clock`);
