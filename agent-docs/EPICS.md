@@ -32,4 +32,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 23 | [ghost-lap](epics/23_ghost-lap/STORIES.md) | Small | ✅ Complete (2026-05-30) | — |
 | 24 | [street-lamps](epics/24_street-lamps/STORIES.md) | Medium | ✅ Complete (2026-05-30) | 18, 19 |
 | 25 | [realistic-lamp-light](epics/25_realistic-lamp-light/STORIES.md) | Medium | ✅ Complete (2026-05-31) | 24 |
-| 26 | [lighting-verification](epics/26_lighting-verification/STORIES.md) | Medium | In Progress (2026-05-31) | 25 |
+| 26 | [lighting-verification](epics/26_lighting-verification/STORIES.md) | Medium | ✅ Complete (2026-05-31) | 25 |

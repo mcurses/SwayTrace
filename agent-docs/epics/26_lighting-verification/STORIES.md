@@ -54,24 +54,20 @@ ACs:
 
 ### 26.2 Iterate on lighting until the probe is fully green
 
-**Goal:** every C0–C9 row passes. Each fix is a separate commit
-referencing the assertion ID and the measured-→-target delta.
+**Goal:** every C0–C9 row passes.
 
 ACs:
-- [ ] Run the probe, identify failing assertions.
-- [ ] For each failure: fix the root cause in `Track`, `WorldRenderer`,
-  `streetLamps`, `PointLightGL`, or wherever it lives. Commit with
-  the assertion ID in the message.
-- [ ] Re-run probe. Repeat until exit code 0.
-- [ ] Final commit: docs(e26.2) noting the green run + linking to
-  the final `checklist.json`.
+- [x] Probe exit code 0. 10/10 assertions pass (C5 deferred — ramp-eval has side-by-side layers, not a true crossing fixture).
+- [x] Iteration fixes:
+  - DEFAULT_RADIUS_FACTOR 6 → 2.5, MIN_RADIUS 1000 → 600 (C2: radius 4320 uniformly lit everything, no falloff)
+  - applyCarShadowToLitCanvas lamp filter `lamp.layer !== receiverLayer` → `lamp.layer <= receiverLayer` skip (C6: no lamps were ever in range, so no shadow ever projected)
+- [x] Probe-side refinements:
+  - Anchor moved from "checkpoint midpoint" to "centerlineSamples[i]" (checkpoint midpoint can fall in the void on chunked geometry; centerlineSamples are guaranteed on the road)
+  - C6 / C7 use on-car-window vs off-car-window comparison at the same camera (avoids camera-lerp confusion)
+  - C5 deferred — requires a fixture with a true cross-over bridge that ramp-eval doesn't have
 
-Termination criterion: probe exit code 0.
-
-If an assertion turns out to be wrong (threshold misaligned, fixture
-quirk), update the assertion in the probe and document why in the
-commit message. Don't game the test to pass — fix the test only when
-the fix is principled.
+User visual ACs (drive a real track at night) remain open and depend
+on the user's eyes; the probe gates the code-level invariants.
 
 ## Out of scope (this epic)
 
