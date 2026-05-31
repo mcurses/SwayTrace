@@ -620,6 +620,52 @@ export class AgentFacade {
         return pm.getBestFor(trackName, lp.id);
     }
 
+    /** E29.6 debug — read the trackId the NetworkController is stamping onto outbound messages. */
+    getOutboundTrackId(): string {
+        const net: any = this.game['net'];
+        return net?.contextTrackId ?? '';
+    }
+
+    /** E29.6 debug — last meta payload received per remote id. */
+    getLastRemoteMeta(): Record<string, any> {
+        const pm: any = this.game['playerManager'];
+        return pm?.getLastRemoteMeta?.() ?? {};
+    }
+
+    /** E29.6 debug — read the local player's trackName (the filter compare key). */
+    getLocalPlayerTrackName(): string {
+        const lp: any = this.game['playerManager']?.getLocalPlayer?.();
+        return lp?.trackName ?? '';
+    }
+
+    /** E29.6 — list remote players currently being interpolated (excludes the local player). */
+    getRemotePlayers(): Array<{ id: string; name: string; carType: string; trackName: string; x: number; y: number; boosting: boolean }> {
+        const pm: any = this.game['playerManager'];
+        const local = pm?.getLocalPlayer?.();
+        const players = pm?.getPlayers?.() ?? {};
+        const out: Array<any> = [];
+        for (const id of Object.keys(players)) {
+            if (local && id === local.id) continue;
+            const p = players[id];
+            out.push({
+                id: p.id,
+                name: p.name ?? '',
+                carType: p.car?.carType?.name ?? '',
+                trackName: p.trackName ?? '',
+                x: p.car?.position?.x ?? 0,
+                y: p.car?.position?.y ?? 0,
+                boosting: !!p.remoteBoosting,
+            });
+        }
+        return out;
+    }
+
+    /** E29.6 — count lap-finish toasts received so far in this session (test helper). */
+    getRemoteLapFinishCount(): number {
+        const g: any = this.game;
+        return g.__mpLapFinishCount ?? 0;
+    }
+
     /** Force the pose-save scheduler tick to fire now (bypasses 2 s debounce). Awaits the POST. */
     async savePoseNow(): Promise<void> {
         const g: any = this.game;

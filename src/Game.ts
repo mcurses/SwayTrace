@@ -401,8 +401,8 @@ class Game {
         this.effects.setTrailLayerResolver((x, y) => this.layerTransitions.loLayerForPoint(x, y));
 
         this.net = new NetworkController({
-            onRemoteUpdate: (id, snapshot, stamps) => {
-                this.playerManager.onNetworkSnapshot(id, snapshot, stamps);
+            onRemoteUpdate: (id, snapshot, stamps, meta) => {
+                this.playerManager.onNetworkSnapshot(id, snapshot, stamps, meta);
                 this.eventBus.emit('network:snapshot', { id, snapshot, stamps });
             },
             onRemove: (id) => this.playerManager.removePlayer(id),
@@ -438,6 +438,10 @@ class Game {
                     const localId = this.playerManager.getLocalPlayer()?.id;
                     if (ev.playerId && ev.playerId === localId) continue;
                     this.eventBus.emit('mp:remoteLapFinish', ev);
+                    // E29.6 — probe-visible counter so the integration
+                    // probe can assert a finish event landed without
+                    // polling the DOM toast.
+                    (this as any).__mpLapFinishCount = ((this as any).__mpLapFinishCount ?? 0) + 1;
                 }
             },
         }, this.effects);
@@ -613,7 +617,8 @@ class Game {
         if (localPlayer && !this.playerManager.getLapCounter() && this.track.checkpoints.length > 0) {
             this.playerManager.onTrackChanged(this.track, {
                 minLapMs: 10000,
-                requireAllCheckpoints: true
+                requireAllCheckpoints: true,
+                trackName: this.session.trackName,
             });
 
             this.playerManager.setCarType(this.session.carType);
@@ -1191,7 +1196,8 @@ class Game {
             
             this.playerManager.onTrackChanged(this.track, {
                 minLapMs: 10000,
-                requireAllCheckpoints: true
+                requireAllCheckpoints: true,
+                trackName: name,
             });
 
             // E07.1: load decorations from the bundle (custom tracks only — built-ins have none).
@@ -1497,6 +1503,7 @@ class Game {
                 this.playerManager.onTrackChanged(this.track, {
                     minLapMs: 10000,
                     requireAllCheckpoints: true,
+                    trackName: name,
                 });
 
                 // Teleport the local car onto the start checkpoint so it spawns

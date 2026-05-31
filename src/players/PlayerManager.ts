@@ -36,6 +36,14 @@ export class PlayerManager {
     private currentLapTrace: Array<{x: number, y: number}> = [];
     private lastCompletedTrace: Array<{x: number, y: number}> | null = null;
 
+    // E29.6 — last meta payload received per remote id; probe helper.
+    private lastRemoteMeta: Map<string, any> = new Map();
+    getLastRemoteMeta(): Record<string, any> {
+        const out: Record<string, any> = {};
+        for (const [k, v] of this.lastRemoteMeta) out[k] = v;
+        return out;
+    }
+
     // E28.4 — server-backed best-lap cache. Keys are trackId/trackName
     // (the same string the runtime passes to getBestFor today). Seeded
     // from the bootstrap snapshot; updated locally + POSTed on every
@@ -82,6 +90,8 @@ export class PlayerManager {
             this.removePlayer(id);
             return;
         }
+
+        if (meta) this.lastRemoteMeta.set(id, meta);
 
         // E29.1 — drop snapshots from players on a different track. The
         // local player's trackName is the source of truth; empty trackId
@@ -161,11 +171,15 @@ export class PlayerManager {
         }
     }
 
-    onTrackChanged(track: Track, options?: { minLapMs?: number; requireAllCheckpoints?: boolean }): void {
+    onTrackChanged(track: Track, options?: { minLapMs?: number; requireAllCheckpoints?: boolean; trackName?: string }): void {
         // E29.1 — keep localPlayer.trackName in sync so the remote-filter
         // in onNetworkSnapshot picks the right comparison key after a
-        // mid-session track switch.
-        if (this.localPlayer) this.localPlayer.trackName = track.name || '';
+        // mid-session track switch. Track.name is undefined for the
+        // single-instance pattern Game uses (one Track gets mutated on
+        // every loadTrack), so callers can pass an explicit trackName.
+        if (this.localPlayer) {
+            this.localPlayer.trackName = options?.trackName || track.name || this.localPlayer.trackName || '';
+        }
 
         if (track.checkpoints.length > 0) {
             this.lapCounter = new LapCounter(track.checkpoints, {

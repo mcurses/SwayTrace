@@ -1,0 +1,121 @@
+[
+  {
+    "id": "A1-both-see-each-other",
+    "pass": true,
+    "detail": {
+      "seenByP1": 1,
+      "seenByP2": 1
+    }
+  },
+  {
+    "id": "A2-track-filter",
+    "pass": true,
+    "detail": {
+      "afterTrackSwitch": [],
+      "debugTracks": {
+        "p1LocalTrack": "custom_rampeval",
+        "p1OutboundTrack": "custom_rampeval",
+        "p2LocalTrack": "custom_rampsteep",
+        "p2OutboundTrack": "custom_rampsteep",
+        "p1LastRemoteMeta": {
+          "k6e7yogovfompubgdjp": {
+            "trackId": "custom_rampeval",
+            "carType": "default",
+            "boosting": false,
+            "boostMsRemaining": 0
+          },
+          "zcqzcgz46impubgeny": {
+            "trackId": "custom_rampsteep",
+            "carType": "hoonivan",
+            "boosting": false,
+            "boostMsRemaining": 0
+          }
+        },
+        "p1LocalPlayerTrackName": "custom_rampeval"
+      }
+    }
+  },
+  {
+    "id": "A3-car-type-synced",
+    "pass": true,
+    "detail": {
+      "remoteCarType": "hoonivan"
+    }
+  },
+  {
+    "id": "A4-lap-finish-received",
+    "pass": true,
+    "detail": {
+      "beforeCount": 0,
+      "afterCount": 1
+    }
+  },
+  {
+    "id": "A5-leaderboard-has-both",
+    "pass": true,
+    "detail": {
+      "board": [
+        {
+          "sessionId": "2fuijwajm6oqy5l3",
+          "playerName": "",
+          "bestMs": 28000,
+          "updatedAt": 1780263794699
+        },
+        {
+          "sessionId": "528pvhzujnncclfz",
+          "playerName": "",
+          "bestMs": 28000,
+          "updatedAt": 1780263892943
+        },
+        {
+          "sessionId": "dldcoq587kqozgct",
+          "playerName": "",
+          "bestMs": 28000,
+          "updatedAt": 1780263980002
+        },
+        {
+          "sessionId": "joduzam4w3g5z2m0",
+          "playerName": "",
+          "bestMs": 28000,
+          "updatedAt": 1780264076993
+        },
+        {
+          "sessionId": "7hjm8xwxfxk0qjbq",
+          "playerName": "",
+          "bestMs": 28000,
+          "updatedAt": 1780264129516
+        },
+        {
+          "sessionId": "qziicm75zyocqpfm",
+          "playerName": "",
+          "bestMs": 28000,
+          "updatedAt": 1780264197738
+        },
+        {
+          "sessionId": "mu24s9sc0kuoeqgp",
+          "playerName": "",
+          "bestMs": 28000,
+          "updatedAt": 1780264395338
+        },
+        {
+          "sessionId": "27pc4ba9jnmixiek",
+          "playerName": "",
+          "bestMs": 30000,
+          "updatedAt": 1780258410511
+        },
+        {
+          "sessionId": "f5zaubhynyex5sby",
+          "playerName": "",
+          "bestMs": 30000,
+          "updatedAt": 1780259759494
+        },
+        {
+          "sessionId": "k7atackqc9nja65n",
+          "playerName": "",
+          "bestMs": 32000,
+          "updatedAt": 1780263793181
+        }
+      ]
+    }
+  }
+]

@@ -47,12 +47,12 @@ skips snapshots whose `trackId` doesn't match the local player's track.
 Phantom cars from a player on a different URL disappear.
 
 ### Acceptance
-- [ ] `PlayerState.trackId` field added to `src/assets/player.proto`.
-- [ ] Client populates `trackId` on every outbound `sendInput`.
-- [ ] `PlayerManager.onNetworkSnapshot` ignores snapshots where
+- [x] `PlayerState.trackId` field added to `src/assets/player.proto`.
+- [x] Client populates `trackId` on every outbound `sendInput`.
+- [x] `PlayerManager.onNetworkSnapshot` ignores snapshots where
       `snapshot.trackId !== localPlayer.trackName` (when local trackName
       is known).
-- [ ] Existing tests pass; no test regression.
+- [x] Existing tests pass; no test regression.
 
 ---
 
@@ -64,10 +64,10 @@ construction in `PlayerManager.onNetworkSnapshot` uses
 `CarData.types[0]`.
 
 ### Acceptance
-- [ ] `PlayerState.carType` field added to proto.
-- [ ] Client sends own carType on every message.
-- [ ] New remote players initialize with the right car type.
-- [ ] When a remote switches car mid-session, the next snapshot updates
+- [x] `PlayerState.carType` field added to proto.
+- [x] Client sends own carType on every message.
+- [x] New remote players initialize with the right car type.
+- [x] When a remote switches car mid-session, the next snapshot updates
       their car type live.
 
 ---
@@ -81,16 +81,16 @@ re-broadcasts so every other client sees the event. UI shows a short
 toast: "Bob finished lap 1 in 1:23.45".
 
 ### Acceptance
-- [ ] `LapFinish` message with `playerId, name, trackId, lapMs,
+- [x] `LapFinish` message with `playerId, name, trackId, lapMs,
       lapNumber, finishTimeServerMs` added to proto.
-- [ ] `PlayerState.repeated LapFinish lapFinishes` field added.
-- [ ] Client packs a `LapFinish` event when `updateLapTiming` returns
+- [x] `PlayerState.repeated LapFinish lapFinishes` field added.
+- [x] Client packs a `LapFinish` event when `updateLapTiming` returns
       `lapCompleted: true`; cleared after send.
-- [ ] Server appends pending finish events to the broadcast (mirrors the
+- [x] Server appends pending finish events to the broadcast (mirrors the
       collectibleBursts queue at `server.ts:118-125`).
-- [ ] Client filters incoming finish events by `trackId === current`,
+- [x] Client filters incoming finish events by `trackId === current`,
       emits `session:lapFinishRemote` event with the formatted message.
-- [ ] UI listens and shows a 4s toast.
+- [x] UI listens and shows a 4s toast.
 
 ---
 
@@ -102,12 +102,12 @@ Client sets `boosting=true` for the duration of an active boost
 trail / particles when the flag is true.
 
 ### Acceptance
-- [ ] `PlayerState.boosting` + `boostMsRemaining` fields added.
-- [ ] Client sets `boosting=true` when `applyBoostImpulse` fires and
+- [x] `PlayerState.boosting` + `boostMsRemaining` fields added.
+- [x] Client sets `boosting=true` when `applyBoostImpulse` fires and
       counts down for the boost duration.
-- [ ] `PlayerManager.onNetworkSnapshot` writes `boosting` onto the
+- [x] `PlayerManager.onNetworkSnapshot` writes `boosting` onto the
       remote `Player` so the renderer can react.
-- [ ] At least one visual cue (e.g., colored exhaust particle, brighter
+- [x] At least one visual cue (e.g., colored exhaust particle, brighter
       trail tint) fires for remote cars when `boosting=true`.
 
 ---
@@ -121,14 +121,14 @@ ms). Refresh every 30s in case someone sets a new PB while you're
 sitting on the track.
 
 ### Acceptance
-- [ ] `SessionStore.topLapsForTrack(trackId, limit)` returns
+- [x] `SessionStore.topLapsForTrack(trackId, limit)` returns
       `[{playerName, bestMs, sessionId, updatedAt}]`.
-- [ ] `GET /leaderboard/:trackId` endpoint returns the JSON list.
-- [ ] `SessionClient.fetchLeaderboard(trackId)` wraps the call.
-- [ ] UI component renders the top 10 with rank/name/ms columns.
-- [ ] Refresh fires on track-load + every 30s while the leaderboard is
+- [x] `GET /leaderboard/:trackId` endpoint returns the JSON list.
+- [x] `SessionClient.fetchLeaderboard(trackId)` wraps the call.
+- [x] UI component renders the top 10 with rank/name/ms columns.
+- [x] Refresh fires on track-load + every 30s while the leaderboard is
       visible.
-- [ ] Jest tests cover `topLapsForTrack` including ordering + limit.
+- [x] Jest tests cover `topLapsForTrack` including ordering + limit.
 
 ---
 
@@ -146,10 +146,10 @@ fixture in both, and asserts:
 5. Leaderboard endpoint returns both players' best laps for the track.
 
 ### Acceptance
-- [ ] `scripts/probes/16-multiplayer-loop.mjs` added.
-- [ ] Probe spawns 2 contexts/pages via Playwright.
-- [ ] 5/5 assertions pass against a real server.
-- [ ] Before/after screenshots saved under
+- [x] `scripts/probes/16-multiplayer-loop.mjs` added.
+- [x] Probe spawns 2 contexts/pages via Playwright.
+- [x] 5/5 assertions pass against a real server.
+- [x] Before/after screenshots saved under
       `agent-docs/visual-probes/multiplayer-loop/`.
 
 ---
