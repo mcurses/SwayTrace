@@ -131,17 +131,20 @@ export async function run({ page, outDir }) {
         for (let i = 0; i < 30; i++) a.renderOnce();
 
         // Sample 1: ON the ramp surface, 80u toward the hi side along
-        // the tangent. Should land on warped ramp surface paint.
-        const sxRamp = rampA.cx + tx * 80;
-        const syRamp = rampA.cy + ty * 80;
-        // Sample 2: ON lit hi-layer road, past the ramp's hi end.
-        const sxRoad = toMidX + tx * 40;
-        const syRoad = toMidY + ty * 40;
-
-        const compRamp = a.samplePixelComposite(sxRamp, syRamp);
-        const compRoad = a.samplePixelComposite(sxRoad, syRoad);
-        const litRampHi = sampleLitCanvas(sxRamp, syRamp, rampA.toLayer);
-        const litRoadHi = sampleLitCanvas(sxRoad, syRoad, rampA.toLayer);
+        // the tangent. The warp paints at MIXED kLo/kHi parallax, so
+        // sample via the actual warped screen position. Using the hi
+        // layer factor approximates the ramp's interior warped position
+        // close enough at the centroid-ish point.
+        const sxRampW = rampA.cx + tx * 80;
+        const syRampW = rampA.cy + ty * 80;
+        const sxRoadW = toMidX + tx * 40;
+        const syRoadW = toMidY + ty * 40;
+        const rampScreen = a.worldToScreenForLayer(rampA.toLayer, sxRampW, syRampW);
+        const roadScreen = a.worldToScreenForLayer(rampA.toLayer, sxRoadW, syRoadW);
+        const compRamp = a.samplePixelScreen(rampScreen.sx, rampScreen.sy);
+        const compRoad = a.samplePixelScreen(roadScreen.sx, roadScreen.sy);
+        const litRampHi = sampleLitCanvas(sxRampW, syRampW, rampA.toLayer);
+        const litRoadHi = sampleLitCanvas(sxRoadW, syRoadW, rampA.toLayer);
 
         // R1 — sanity: the LAYER-L lit canvas has alpha at both the
         // ramp position and the adjacent road position. Both are
@@ -158,7 +161,7 @@ export async function run({ page, outDir }) {
         // noticeably brighter than the unlit road baseline (~130 lum).
         const compRampLum = lumSum(compRamp);
         record('R2', 'composite at ramp pixel is brighter than unlit-road baseline (warp sample active)',
-            { compRampLum, compRamp, compRoad, sample: { sxRamp, syRamp, sxRoad, syRoad } },
+            { compRampLum, compRamp, compRoad, sample: { sxRampW, syRampW, rampScreen, sxRoadW, syRoadW, roadScreen } },
             { minLum: 145 }, compRampLum >= 145);
 
         // R3 — at least one lamp's halo reaches the ramp (otherwise

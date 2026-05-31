@@ -1,17 +1,11 @@
 {
-  "at": "2026-05-31T16:35:59.589Z",
+  "at": "2026-05-31T17:43:45.549Z",
   "results": [
     {
-      "name": "13-ramp-lighting",
+      "name": "12-hoonicat-render",
       "pass": true,
-      "message": "3/3 assertions passed",
-      "durationMs": 464
-    },
-    {
-      "name": "14-ramp-leak",
-      "pass": true,
-      "message": "3/3 assertions passed",
-      "durationMs": 390
+      "message": "hoonicat active, sprite=assets/cars/hoonicat.png, dims={\"width\":55,\"length\":64}",
+      "durationMs": 74
     }
   ]
 }

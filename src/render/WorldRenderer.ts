@@ -2388,88 +2388,28 @@ export class WorldRenderer {
             // 'screen' blend modulated by nightStrength. When
             // nightStrength is near zero this drawImage short-circuits.
             if (nightStrength > 0.02) {
-                const litCanvas = track.getLightingCanvas(L);
-                // Probe-only diagnostic flags. Setting these on `window`
-                // disables a render stage so the probe can assert each
-                // half of the ramp-lighting fix independently.
+                // P086 — flat composite reads the RAMP-CARVED copy so it
+                // can't paint inside any ramp polygon at uniform per-layer
+                // parallax. The carve happens at bake time in world space
+                // (Track.cloneAndCarveRamps), so multi-ramp scenes and
+                // arbitrary on-screen polygon overlap can never reintroduce
+                // the leak. The unmodified lit canvas (getLightingCanvas)
+                // is still used by drawRampSurfaces' UV-warp sampler so
+                // the ramp surface itself stays lit.
+                // The probe-only flag still routes around the carve so the
+                // R3 sanity assertion can confirm the bug is detectable.
                 const dbgDisableClip = typeof window !== 'undefined'
                     && (window as unknown as { __SWAYTRACE_DISABLE_RAMP_CLIP__?: boolean })
                         .__SWAYTRACE_DISABLE_RAMP_CLIP__ === true;
+                const litCanvas = dbgDisableClip
+                    ? track.getLightingCanvas(L)
+                    : track.getLightingCanvasForFlat(L);
                 if (litCanvas) {
                     const composited = this.applyCarShadowToLitCanvas(
                         litCanvas, L, localPlayer, streetLamps, track,
                     );
-                    // E27 — use the bake's actual world rect (covers lamp
-                    // + centerline extent), not mapSize (which the bundle
-                    // can store in too-small editor units).
                     const wr = track.getLightingWorldRect() ?? { x: 0, y: 0, w: track.mapSize.width, h: track.mapSize.height };
                     ctx.save();
-                    // P084 v4 — cut the warped-ramp's SCREEN footprint
-                    // out of the flat-parallax lit composite. World-coord
-                    // clipping doesn't work because the ramp's screen
-                    // area uses MIXED kLo/kHi per vertex (see drawRampSurfaces)
-                    // while this drawImage uses uniform layer-L parallax,
-                    // so the same world coord lands at different screen
-                    // positions for the two passes. Build the clip in
-                    // screen space using each ramp's actual warp corners,
-                    // then evenodd-clip to "everywhere except inside any
-                    // ramp screen polygon".
-                    // Clip ALL ramps' warped screen polygons out of the
-                    // flat composite — not just ramps touching this layer.
-                    // Other layers' lit canvases can also have pixels
-                    // whose world coords land at flat-parallax screen
-                    // positions overlapping the warped ramp surface.
-                    const ramps = track.getRampPolygons();
-                    if (ramps.length > 0 && !dbgDisableClip) {
-                        const prevTransform = ctx.getTransform();
-                        ctx.setTransform(1, 0, 0, 1, 0, 0);
-                        const clip = new Path2D();
-                        clip.rect(0, 0, this.canvasSizeRef.width, this.canvasSizeRef.height);
-                        // Per ramp, build ONE cutout polygon that covers
-                        // BOTH the warped footprint (mixed kLo/kHi per
-                        // vertex — where the ramp is visually painted)
-                        // AND the flat-projected footprint at this
-                        // layer's parallax (where THIS layer's lit
-                        // canvas would paint the ramp's world coords).
-                        // Per vertex, take max(kFor(idx), k_L) — the
-                        // larger parallax pushes the vertex further from
-                        // the canvas center, so this enclosing polygon
-                        // contains both projections. (Don't add the two
-                        // polygons separately: evenodd treats their
-                        // overlap as "in path" → 3 enclosures = the
-                        // overlap region wouldn't be clipped.)
-                        const kL = worldScale * factorForLayer(L);
-                        for (const ramp of ramps) {
-                            const polyR = ramp.polygon;
-                            if (polyR.length < 4) continue;
-                            const lo = Math.min(ramp.fromLayer, ramp.toLayer);
-                            const hi = Math.max(ramp.fromLayer, ramp.toLayer);
-                            const kLo = worldScale * factorForLayer(lo);
-                            const kHi = worldScale * factorForLayer(hi);
-                            const fromIsLo = ramp.fromLayer === lo;
-                            const kFor = (idx: number) => {
-                                const isFromSide = idx === 0 || idx === 3;
-                                const onLowSide = isFromSide ? fromIsLo : !fromIsLo;
-                                return onLowSide ? kLo : kHi;
-                            };
-                            const projectMax = (idx: number): [number, number] => {
-                                const k = Math.max(kFor(idx), kL);
-                                return [
-                                    canvasCenterX + (polyR[idx][0] - pivotX) * k,
-                                    canvasCenterY + (polyR[idx][1] - pivotY) * k,
-                                ];
-                            };
-                            const s0 = projectMax(0), s1 = projectMax(1);
-                            const s2 = projectMax(2), s3 = projectMax(3);
-                            clip.moveTo(s0[0], s0[1]);
-                            clip.lineTo(s1[0], s1[1]);
-                            clip.lineTo(s2[0], s2[1]);
-                            clip.lineTo(s3[0], s3[1]);
-                            clip.closePath();
-                        }
-                        ctx.clip(clip, 'evenodd');
-                        ctx.setTransform(prevTransform);
-                    }
                     ctx.globalCompositeOperation = 'screen';
                     ctx.globalAlpha = nightStrength;
                     ctx.drawImage(composited, wr.x, wr.y, wr.w, wr.h);

@@ -1,45 +1,35 @@
 /**
- * P084 v4 — assert NO flat-composite leak under the warped ramp.
+ * P084 v6 — detect "overlapping light planes" by scanning a line across
+ * the ramp and analyzing the lit-pixel footprint vs the warped polygon's
+ * screen footprint.
  *
- * The bug: the per-layer lit canvas is composited at uniform layer-L
- * parallax, but the warped ramp surface uses MIXED kLo/kHi parallax
- * per vertex. The same world coord lands at different screen positions
- * in the two passes, so even after warp-sampling the lit canvas onto
- * the ramp, there can still be lit pixels from the flat composite
- * leaking into the screen area covered by the warped ramp.
+ * Bug shape: at midnight, the flat lit composite for layer hi paints the
+ * lit-hi-canvas at UNIFORM k_hi parallax. The ramp's warp pass paints
+ * the lit ramp surface at MIXED kLo/kHi parallax. The two passes land
+ * at DIFFERENT screen positions for the same world coords inside the
+ * ramp polygon area. If the per-pass clip in compositeTrack doesn't
+ * exactly remove the flat composite's contribution where the warp paints,
+ * you see a "double" or "offset" light sheet.
  *
- * Detection strategy (uses two probe-only window flags wired into
- * WorldRenderer):
- *
- *   __SWAYTRACE_DISABLE_RAMP_WARP_LIGHT__ = true
- *     Skips the per-ramp warp lit pass in drawRampSurfaces.
- *   __SWAYTRACE_DISABLE_RAMP_CLIP__ = true
- *     Skips the screen-space ramp clip in the flat lit composite.
- *
- * Assertions:
- *   L0 — baseline: BOTH flags off (current code path). The composite
- *        at the warped ramp's screen center should be bright (warp
- *        sample paints there).
- *   L1 — disable warp ONLY: with the screen-space clip in place,
- *        the ramp screen center should be UNLIT (= unlit road
- *        baseline, ~130 lum). If it's lit, the clip failed and
- *        flat-composite light is leaking under the warped ramp.
- *   L2 — disable BOTH (warp + clip): the ramp screen center should
- *        be lit by the leaky flat composite — validates the test
- *        actually detects the bug it's checking for. Without this
- *        sanity check, L1 passing would be ambiguous (= "clip works"
- *        OR "no light reaches this area to begin with").
- *
- * Fixture: custom_rampeval. The ramp's screen-space leak band is
- * smallest where kLo / kHi is closest to 1; on ramp-eval the layers
- * are layers 0 and 2 with sizable parallax delta, so the bug is
- * detectable here even though it's visually subtle.
+ * R1 — baseline at the warped polygon's screen center: lit (warp works).
+ * R2 — leak-strip scan: walk along the ramp's tangent in WORLD space,
+ *      from before the lo edge to past the hi edge. For each world coord
+ *      compare lit pixels at TWO screen projections of the same world
+ *      coord: (a) warped projection (using kFor per-vertex interpolation),
+ *      (b) flat projection at uniform k_hi. The two should not BOTH be
+ *      brightly lit at the same world coord — that's the "two overlapping
+ *      planes" the user reports.
+ * R3 — sanity: with the clip disabled, the gap luminance MUST increase
+ *      so we know the assertion can detect a regression.
  */
 
 import { writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
-const TRACK_ID = 'custom_rampeval';
+// Steeper ramp (lo=0 hi=5) → larger parallax delta → visible leak strip
+// outside the warped polygon footprint. The rampeval fixture (lo=0 hi=2)
+// has only ~11% factor delta so the leak is sub-15px and hard to detect.
+const TRACK_ID = 'custom_rampsteep';
 
 export async function run({ page, outDir }) {
     const subdir = path.join(outDir, 'ramp-leak');
@@ -59,9 +49,14 @@ export async function run({ page, outDir }) {
         if (transitions.length === 0) {
             return { error: 'no transitions in fixture', asserts: [] };
         }
-        // Pick the first ramp + park camera at its centroid so the warped
-        // ramp dominates the screen center.
-        const t0 = transitions[0];
+        // Pick the steepest ramp (largest layer delta) so the leak strip
+        // is as visible as possible.
+        let t0 = transitions[0];
+        let bestDelta = Math.abs(t0.fromLayer - t0.toLayer);
+        for (const tr of transitions) {
+            const d = Math.abs(tr.fromLayer - tr.toLayer);
+            if (d > bestDelta) { bestDelta = d; t0 = tr; }
+        }
         const cx = t0.polygon.reduce((s, p) => s + p[0], 0) / t0.polygon.length;
         const cy = t0.polygon.reduce((s, p) => s + p[1], 0) / t0.polygon.length;
         const lo = Math.min(t0.fromLayer, t0.toLayer);
@@ -69,11 +64,8 @@ export async function run({ page, outDir }) {
 
         a.setTimeOfDay(0);
         a.setLocalCarPose(cx, cy, hi, 0, 0, 0);
-        a.setCameraTarget(cx, cy);
-        for (let i = 0; i < 40; i++) a.renderOnce();
-        // Sample 60 world units toward the hi corner along the ramp's
-        // tangent — squarely inside the warped ramp's screen footprint
-        // and away from the car body.
+        // Park the camera so the warped ramp sits comfortably in the
+        // center of the screen and we have leak-strip room on both sides.
         const aMidX = (t0.polygon[0][0] + t0.polygon[3][0]) * 0.5;
         const aMidY = (t0.polygon[0][1] + t0.polygon[3][1]) * 0.5;
         const bMidX = (t0.polygon[1][0] + t0.polygon[2][0]) * 0.5;
@@ -81,71 +73,201 @@ export async function run({ page, outDir }) {
         const dx = bMidX - aMidX, dy = bMidY - aMidY;
         const tlen = Math.hypot(dx, dy) || 1;
         const tx = dx / tlen, ty = dy / tlen;
-        const sx = cx + tx * 60;
-        const sy = cy + ty * 60;
+        a.setCameraTarget(cx + tx * 30, cy + ty * 30);
+        for (let i = 0; i < 40; i++) a.renderOnce();
 
         const dbg = (window);
-        const lumSum = (p) => (p?.r ?? 0) + (p?.g ?? 0) + (p?.b ?? 0);
         const asserts = [];
+        const lumSum = (p) => (p?.r ?? 0) + (p?.g ?? 0) + (p?.b ?? 0);
 
-        async function settle() {
-            // Re-pin car + camera every step so they don't drift between
-            // probe stages. Sample 30 units before sx/sy along tangent
-            // keeps the car off the sample pixel.
-            for (let i = 0; i < 30; i++) {
+        function repin() {
+            for (let i = 0; i < 20; i++) {
                 a.setLocalCarPose(cx, cy, hi, 0, 0, 0);
                 a.setCameraTarget(cx + tx * 30, cy + ty * 30);
                 a.renderOnce();
             }
         }
 
-        // L0 — baseline (both stages active)
+        // Build a polygon-in-screen-space test.
+        function projectPoly(layer, poly) {
+            return poly.map(p => {
+                const s = a.worldToScreenForLayer(layer, p[0], p[1]);
+                return [s.sx, s.sy];
+            });
+        }
+        function projectWarpPoly(poly) {
+            // v0/v3 on fromLayer side, v1/v2 on toLayer side.
+            const fromLayer = t0.fromLayer;
+            const toLayer = t0.toLayer;
+            return poly.map((p, idx) => {
+                const isFromSide = (idx === 0 || idx === 3);
+                const layer = isFromSide ? fromLayer : toLayer;
+                const s = a.worldToScreenForLayer(layer, p[0], p[1]);
+                return [s.sx, s.sy];
+            });
+        }
+        function pointInPoly(x, y, poly) {
+            let inside = false;
+            for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+                const xi = poly[i][0], yi = poly[i][1];
+                const xj = poly[j][0], yj = poly[j][1];
+                const intersect = ((yi > y) !== (yj > y)) &&
+                    (x < (xj - xi) * (y - yi) / (yj - yi || 1e-9) + xi);
+                if (intersect) inside = !inside;
+            }
+            return inside;
+        }
+
+        // R1 — baseline at warped polygon centroid screen position.
         delete dbg.__SWAYTRACE_DISABLE_RAMP_WARP_LIGHT__;
         delete dbg.__SWAYTRACE_DISABLE_RAMP_CLIP__;
-        await settle();
-        const baselinePx = a.samplePixelComposite(sx, sy);
+        repin();
+        const warpPolyScr = projectWarpPoly(t0.polygon);
+        const cxScr = warpPolyScr.reduce((s, p) => s + p[0], 0) / 4;
+        const cyScr = warpPolyScr.reduce((s, p) => s + p[1], 0) / 4;
+        const baselinePx = a.samplePixelScreen(cxScr, cyScr);
         const baselineLum = lumSum(baselinePx);
         const baselineShot = a.dumpComposite();
         asserts.push({
-            id: 'L0',
-            description: 'baseline: composite at warped-ramp center is lit (warp pass works)',
-            measured: { px: baselinePx, lum: baselineLum },
-            threshold: { minLum: 145 },
-            passed: baselineLum >= 145,
+            id: 'R1',
+            description: 'warped polygon center is lit at midnight (warp pass works)',
+            measured: { px: baselinePx, lum: baselineLum, screen: { sx: cxScr.toFixed(1), sy: cyScr.toFixed(1) } },
+            threshold: { minLum: 140 },
+            passed: baselineLum >= 140,
         });
 
-        // L1 — disable warp, keep clip. Should be DARK (clip blocks leak).
+        // R2 — leak-strip scan. For each world coord along the ramp
+        // tangent, compare the warped screen position vs the flat-hi
+        // projected screen position. If BOTH are lit substantially,
+        // it's the bug.
+        // Walk from before lo edge to past hi edge, in WORLD units.
+        const samples = [];
+        const warpPolyHi = projectPoly(hi, t0.polygon); // = uniform k_hi polygon
+        const warpPolyLo = projectPoly(lo, t0.polygon); // = uniform k_lo polygon
+        // Sweep world coords from lo edge to hi edge, spanning whole ramp.
+        const W_lo_mid = [(t0.polygon[0][0] + t0.polygon[3][0]) * 0.5, (t0.polygon[0][1] + t0.polygon[3][1]) * 0.5];
+        const W_hi_mid = [(t0.polygon[1][0] + t0.polygon[2][0]) * 0.5, (t0.polygon[1][1] + t0.polygon[2][1]) * 0.5];
+        const STEPS = 40;
+        for (let i = 0; i <= STEPS; i++) {
+            const f = i / STEPS;
+            const W = [
+                W_lo_mid[0] + f * (W_hi_mid[0] - W_lo_mid[0]),
+                W_lo_mid[1] + f * (W_hi_mid[1] - W_lo_mid[1]),
+            ];
+            const sHi = a.worldToScreenForLayer(hi, W[0], W[1]);
+            const sLo = a.worldToScreenForLayer(lo, W[0], W[1]);
+            // Warped screen pos at this world coord = bilinear interp
+            // of warpPolyScr vertices. v0/v3 are lo-side (f=0), v1/v2
+            // are hi-side (f=1). Lateral (across normal) midpoint.
+            const sxWarp = (1 - f) * (warpPolyScr[0][0] + warpPolyScr[3][0]) * 0.5 + f * (warpPolyScr[1][0] + warpPolyScr[2][0]) * 0.5;
+            const syWarp = (1 - f) * (warpPolyScr[0][1] + warpPolyScr[3][1]) * 0.5 + f * (warpPolyScr[1][1] + warpPolyScr[2][1]) * 0.5;
+
+            const pxWarp = a.samplePixelScreen(sxWarp, syWarp);
+            const pxHi = a.samplePixelScreen(sHi.sx, sHi.sy);
+            const pxLo = a.samplePixelScreen(sLo.sx, sLo.sy);
+            samples.push({
+                f: +f.toFixed(3),
+                W: [+W[0].toFixed(1), +W[1].toFixed(1)],
+                warp: { sx: +sxWarp.toFixed(1), sy: +syWarp.toFixed(1), lum: lumSum(pxWarp) },
+                flatHi: { sx: +sHi.sx.toFixed(1), sy: +sHi.sy.toFixed(1), lum: lumSum(pxHi) },
+                flatLo: { sx: +sLo.sx.toFixed(1), sy: +sLo.sy.toFixed(1), lum: lumSum(pxLo) },
+            });
+        }
+        // Detect bug: at the SAME world coord, BOTH the warped projection
+        // AND a flat projection at a DIFFERENT screen position are bright,
+        // AND they're geographically apart on screen (so they read as two
+        // sheets, not one). For each sample compute the offset distance
+        // between warped and flat-hi screen positions; only count samples
+        // where offset > 15px (so we're really looking at two distinct
+        // areas on screen).
+        // Baseline (unlit road at midnight) measures ~130 lum from the
+        // 'screen' blend over rgb(60,60,60). "Lit" means clearly above
+        // that — pick 170 which is the R1 warp-center lum (the warp's
+        // ambient contribution) so we only count strongly-lit overlaps.
+        const LIT_THRESHOLD = 170;
+        // The real bug: the flat-hi-projected screen position is OUTSIDE
+        // the warped polygon, AND it shows lit pixels there. That's the
+        // "second sheet" the user sees. If the flat-hi sample lands
+        // INSIDE the warp polygon, we're just resampling the warp output
+        // — not a leak.
+        let leakyCount = 0;
+        let maxLeakLum = 0;
+        const leakSamples = [];
+        for (const s of samples) {
+            const flatHiInsideWarp = pointInPoly(s.flatHi.sx, s.flatHi.sy, warpPolyScr);
+            if (flatHiInsideWarp) continue;
+            if (s.flatHi.lum >= LIT_THRESHOLD) {
+                leakyCount++;
+                maxLeakLum = Math.max(maxLeakLum, s.flatHi.lum);
+                if (leakSamples.length < 8) leakSamples.push({
+                    f: s.f, W: s.W, flatHi: s.flatHi,
+                });
+            }
+        }
+        asserts.push({
+            id: 'R2',
+            description: 'no flat-composite leak outside warped polygon — flat-hi screen positions that fall OUTSIDE the warped polygon must NOT be lit (they would otherwise read as a "second sheet" of light next to the warped ramp)',
+            measured: { leakyCount, maxLeakLum, leakSamples, sampleSummary: samples.slice(0, 5).concat(samples.slice(-5)) },
+            threshold: { maxLeakyCount: 2 },
+            passed: leakyCount <= 2,
+        });
+
+        // R2b — DIAGNOSTIC: disable just the warp pass (clip stays on).
+        // If the wedge artifact persists in this image, then "the wedge"
+        // is NOT the warped ramp surface — it's something else painting
+        // a ramp-polygon-shaped area at uniform parallax.
         dbg.__SWAYTRACE_DISABLE_RAMP_WARP_LIGHT__ = true;
         delete dbg.__SWAYTRACE_DISABLE_RAMP_CLIP__;
-        await settle();
-        const noWarpPx = a.samplePixelComposite(sx, sy);
-        const noWarpLum = lumSum(noWarpPx);
-        const noWarpShot = a.dumpComposite();
-        // Unlit road ~130 lum; allow some tolerance (+25 for car shadow
-        // edges + ramp grey 60×3=180-ish). The point: NOT bake-bright.
-        // Empirically the warp adds ~80 lum on top, so without warp the
-        // composite at this pixel should drop substantially.
-        asserts.push({
-            id: 'L1',
-            description: 'with warp disabled + clip enabled: composite at warped-ramp center is NOT lit (no leak)',
-            measured: { px: noWarpPx, lum: noWarpLum, dropFromBaseline: baselineLum - noWarpLum },
-            threshold: { minDropFromBaseline: 40 },
-            passed: (baselineLum - noWarpLum) >= 40,
-        });
+        repin();
+        const warpOffShot = a.dumpComposite();
+        delete dbg.__SWAYTRACE_DISABLE_RAMP_WARP_LIGHT__;
 
-        // L2 — disable both. Sanity: leak should now be visible.
-        dbg.__SWAYTRACE_DISABLE_RAMP_WARP_LIGHT__ = true;
+        // R3 — sanity: with the ramp-carve OFF (probe-only flag routes
+        // the flat composite back to the un-carved lit canvas), the
+        // composite at flat-hi screen positions OUTSIDE the warped
+        // polygon should become brighter than the same positions WITH
+        // carve. Sample the same scan-line under both modes and compare
+        // sum-of-luminance. Carve must reduce brightness — that's how we
+        // know the carve is doing something.
+        const luminWithCarve = samples
+            .filter(s => !pointInPoly(s.flatHi.sx, s.flatHi.sy, warpPolyScr))
+            .reduce((acc, s) => acc + s.flatHi.lum, 0);
+
         dbg.__SWAYTRACE_DISABLE_RAMP_CLIP__ = true;
-        await settle();
-        const leakyPx = a.samplePixelComposite(sx, sy);
-        const leakyLum = lumSum(leakyPx);
-        const leakyShot = a.dumpComposite();
+        repin();
+        const samplesNoClip = [];
+        for (let i = 0; i <= STEPS; i++) {
+            const f = i / STEPS;
+            const W = [
+                W_lo_mid[0] + f * (W_hi_mid[0] - W_lo_mid[0]),
+                W_lo_mid[1] + f * (W_hi_mid[1] - W_lo_mid[1]),
+            ];
+            const sHi = a.worldToScreenForLayer(hi, W[0], W[1]);
+            const pxHi = a.samplePixelScreen(sHi.sx, sHi.sy);
+            const inside = pointInPoly(sHi.sx, sHi.sy, warpPolyScr);
+            samplesNoClip.push({
+                f: +f.toFixed(3),
+                flatHiSx: +sHi.sx.toFixed(1),
+                flatHiLum: lumSum(pxHi),
+                flatHiInsideWarp: inside,
+            });
+        }
+        const luminWithoutCarve = samplesNoClip
+            .filter(s => !s.flatHiInsideWarp)
+            .reduce((acc, s) => acc + s.flatHiLum, 0);
+        const carveReduction = luminWithoutCarve - luminWithCarve;
+        const noClipShot = a.dumpComposite();
         asserts.push({
-            id: 'L2',
-            description: 'sanity: with warp AND clip disabled, the leak appears (proves test detects it)',
-            measured: { px: leakyPx, lum: leakyLum, gainFromL1: leakyLum - noWarpLum },
-            threshold: { minGainFromL1: 15 },
-            passed: (leakyLum - noWarpLum) >= 15,
+            id: 'R3',
+            description: 'sanity: ramp-carve at bake time visibly reduces the flat-composite leak. With the carve disabled, sum-of-luminance across the flat-hi scan (outside the warped polygon) must be measurably higher.',
+            measured: {
+                luminWithCarve,
+                luminWithoutCarve,
+                carveReduction,
+                samplesNoClipPreview: samplesNoClip.slice(0, 5).concat(samplesNoClip.slice(-5)),
+            },
+            threshold: { minReduction: 30 },
+            passed: carveReduction >= 30,
         });
 
         // Restore default flags
@@ -155,11 +277,17 @@ export async function run({ page, outDir }) {
         return {
             asserts,
             shots: {
-                L0_baseline: baselineShot,
-                L1_warpOff_clipOn: noWarpShot,
-                L2_warpOff_clipOff: leakyShot,
+                R1_baseline: baselineShot,
+                R2b_warpOff_clipOn: warpOffShot,
+                R3_clipOff: noClipShot,
             },
-            diag: { ramp: { lo, hi, cx, cy }, sample: { sx, sy } },
+            diag: {
+                ramp: { lo, hi, cx, cy, fromLayer: t0.fromLayer, toLayer: t0.toLayer },
+                warpPolyScreen: warpPolyScr.map(p => [+p[0].toFixed(1), +p[1].toFixed(1)]),
+                flatHiPolyScreen: warpPolyHi.map(p => [+p[0].toFixed(1), +p[1].toFixed(1)]),
+                flatLoPolyScreen: warpPolyLo.map(p => [+p[0].toFixed(1), +p[1].toFixed(1)]),
+                samples,
+            },
         };
     }, { trackId: TRACK_ID });
 

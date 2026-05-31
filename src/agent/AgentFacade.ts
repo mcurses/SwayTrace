@@ -512,6 +512,22 @@ export class AgentFacade {
         return { r: d[0], g: d[1], b: d[2], a: d[3] };
     }
 
+    /** Project a world point to screen using a specific layer's parallax factor. */
+    worldToScreenForLayer(layer: number, wx: number, wy: number): { sx: number; sy: number } {
+        const ws = this.game['worldScale'] ?? 1;
+        const wr: any = this.game['worldRenderer'];
+        const factor: number = wr?.['lastParallaxFactor']?.get?.(layer) ?? 1;
+        const cs = this.game['canvasSize'] ?? { width: 0, height: 0 };
+        const cam = this.game['camera'].position;
+        const pivotX = cs.width / (2 * ws) - cam.x;
+        const pivotY = cs.height / (2 * ws) - cam.y;
+        const k = ws * factor;
+        return {
+            sx: cs.width / 2 + (wx - pivotX) * k,
+            sy: cs.height / 2 + (wy - pivotY) * k,
+        };
+    }
+
     /**
      * E21 — pin time-of-day (0..1, 0=midnight, 0.5=noon). Auto-cycle
      * pauses while overridden. Pass null to release.

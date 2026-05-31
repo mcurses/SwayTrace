@@ -185,6 +185,11 @@ class Track {
     private static readonly STREET_LAMP_SPACING = 1200;
     // E24.4 — point-light bake. One canvas per road layer (the receiver).
     private lightingCanvases: Map<number, HTMLCanvasElement> = new Map();
+    // P086 — second copy with ramp polygons carved (alpha=0 inside ramp
+    // world-space). Used by the FLAT per-layer composite so it can't
+    // paint inside the ramp area at any parallax. The original
+    // (lightingCanvases) stays intact for the per-ramp warp sampler.
+    private lightingCanvasesForFlat: Map<number, HTMLCanvasElement> = new Map();
     private lightingBakeMs: number | null = null;
     private lightingGL: PointLightGL | null = null;
     private lightingTrackName: string = '';
@@ -495,6 +500,7 @@ class Track {
             this.lightingGL = null;
         }
         this.lightingCanvases.clear();
+        this.lightingCanvasesForFlat.clear();
     }
 
     /** E24.1 — auto-placed street lamps from the current centerline. */
@@ -510,6 +516,17 @@ class Track {
     /** E24.4 — baked lighting canvas for a receiver layer, if available. */
     public getLightingCanvas(layer: number): HTMLCanvasElement | null {
         return this.lightingCanvases.get(layer) ?? null;
+    }
+
+    /**
+     * P086 — ramp-carved copy for the FLAT per-layer composite. Same as
+     * getLightingCanvas but with all ramp polygons stamped out at world
+     * coords. The flat composite uses this so the ramp area can never
+     * paint at uniform per-layer parallax. The unmodified canvas is
+     * still used by drawRampSurfaces' warp sampler.
+     */
+    public getLightingCanvasForFlat(layer: number): HTMLCanvasElement | null {
+        return this.lightingCanvasesForFlat.get(layer) ?? this.lightingCanvases.get(layer) ?? null;
     }
 
     public getLastLightingBakeMs(): number | null {
@@ -539,6 +556,7 @@ class Track {
     public bakeLighting(force: boolean = false): number {
         if (this.streetLamps.length === 0) {
             this.lightingCanvases.clear();
+        this.lightingCanvasesForFlat.clear();
             return -1;
         }
         // Lazy-init GL helper (no-op when WebGL2 unavailable).
@@ -567,6 +585,7 @@ class Track {
             ? performance.now()
             : Date.now();
         this.lightingCanvases.clear();
+        this.lightingCanvasesForFlat.clear();
 
         // E27 — compute the bake worldRect from the ACTUAL extent of
         // lamps + their radii instead of trusting this.mapSize. For
@@ -672,6 +691,14 @@ class Track {
                 // light onto the surrounding void / space background.
                 this.maskBakedToRoad(baked, receiverLayer, bakeW, bakeH, worldRect);
                 this.lightingCanvases.set(receiverLayer, baked);
+                // P086 — derive the flat-composite copy by cloning the
+                // baked canvas and carving every ramp polygon out at
+                // world coords. The flat per-layer composite then can't
+                // paint inside the ramp area at any parallax — kills the
+                // "overlapping light planes" artifact regardless of
+                // screen-space polygon overlap or evenodd quirks.
+                const carved = this.cloneAndCarveRamps(baked, worldRect, bakeW, bakeH);
+                this.lightingCanvasesForFlat.set(receiverLayer, carved);
             }
         }
         this.lightingWorldRect = worldRect;
@@ -746,12 +773,55 @@ class Track {
         ctx.fill(path);
         ctx.restore();
 
-        // NB: previous patch carved ramp areas out of the lit canvas to
-        // hide the flat-parallax leak. Now reverted — drawRampSurfaces
-        // samples this same lit canvas via the RampTrailGL warp pass to
-        // paint correctly-positioned light on the ramp surface, mirroring
-        // how trails are handled. The flat-composite leak past the ramp
-        // edge is handled separately by clipping at compositeTrack time.
+        // NB: a separate, ramp-carved copy is built in cloneAndCarveRamps
+        // for the FLAT per-layer composite (P086). Sampling the ramp
+        // surface itself uses this original, untouched canvas so the
+        // RampTrailGL warp pass still has light to paint onto the ramp.
+    }
+
+    /**
+     * P086 — copy the baked-and-road-masked canvas into a fresh canvas,
+     * then carve every ramp polygon out of it at world coords (alpha 0
+     * inside the polygon). The result is what the FLAT per-layer
+     * composite reads, so any pixel that would otherwise fall inside a
+     * ramp polygon at uniform per-layer parallax — and therefore appear
+     * as a "second sheet" beside the warped ramp — is removed at bake
+     * time. Works for arbitrarily many overlapping ramps; no fragile
+     * screen-space clip needed.
+     */
+    private cloneAndCarveRamps(
+        src: HTMLCanvasElement,
+        worldRect: { x: number; y: number; w: number; h: number },
+        bakeW: number,
+        bakeH: number,
+    ): HTMLCanvasElement {
+        const dst = document.createElement('canvas');
+        dst.width = bakeW;
+        dst.height = bakeH;
+        const dctx = dst.getContext('2d');
+        if (!dctx) return src;
+        dctx.drawImage(src, 0, 0);
+        if (this.rampPolygons.length === 0) return dst;
+        const sxScale = bakeW / worldRect.w;
+        const syScale = bakeH / worldRect.h;
+        const ox = worldRect.x;
+        const oy = worldRect.y;
+        const path = new Path2D();
+        for (const ramp of this.rampPolygons) {
+            const p = ramp.polygon;
+            if (p.length < 4) continue;
+            path.moveTo((p[0][0] - ox) * sxScale, (p[0][1] - oy) * syScale);
+            for (let i = 1; i < p.length; i++) {
+                path.lineTo((p[i][0] - ox) * sxScale, (p[i][1] - oy) * syScale);
+            }
+            path.closePath();
+        }
+        dctx.save();
+        dctx.globalCompositeOperation = 'destination-out';
+        dctx.fillStyle = 'rgb(0,0,0)';
+        dctx.fill(path);
+        dctx.restore();
+        return dst;
     }
 
     private rebuildStreetLamps(): void {
