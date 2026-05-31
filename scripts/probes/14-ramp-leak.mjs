@@ -26,10 +26,9 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
-// Steeper ramp (lo=0 hi=5) → larger parallax delta → visible leak strip
-// outside the warped polygon footprint. The rampeval fixture (lo=0 hi=2)
-// has only ~11% factor delta so the leak is sub-15px and hard to detect.
-const TRACK_ID = 'custom_rampsteep';
+// User's actual "New Track" (P086 followup) — the only fixture that
+// reproduces the visible "warp surface detached from road" bug.
+const TRACK_ID = 'custom_agmsieqs7';
 
 export async function run({ page, outDir }) {
     const subdir = path.join(outDir, 'ramp-leak');
@@ -49,8 +48,17 @@ export async function run({ page, outDir }) {
         if (transitions.length === 0) {
             return { error: 'no transitions in fixture', asserts: [] };
         }
-        // Pick the steepest ramp (largest layer delta) so the leak strip
-        // is as visible as possible.
+        // Dump every transition's centroid so we know what the fixture
+        // has and which one is being probed.
+        const allTransitions = transitions.map(tr => {
+            const cx = tr.polygon.reduce((s, p) => s + p[0], 0) / tr.polygon.length;
+            const cy = tr.polygon.reduce((s, p) => s + p[1], 0) / tr.polygon.length;
+            return { fromLayer: tr.fromLayer, toLayer: tr.toLayer, cx, cy };
+        });
+        // Pick the steepest ramp (largest layer delta); among ties pick
+        // the first. The probe will dump per-transition overview shots
+        // when there are multiple ramps to disambiguate which one the
+        // user is looking at.
         let t0 = transitions[0];
         let bestDelta = Math.abs(t0.fromLayer - t0.toLayer);
         for (const tr of transitions) {
@@ -212,15 +220,33 @@ export async function run({ page, outDir }) {
             passed: leakyCount <= 2,
         });
 
-        // R2b — DIAGNOSTIC: disable just the warp pass (clip stays on).
-        // If the wedge artifact persists in this image, then "the wedge"
-        // is NOT the warped ramp surface — it's something else painting
-        // a ramp-polygon-shaped area at uniform parallax.
+        // R2b — DIAGNOSTIC: disable just the warp LIGHT pass (the ramp
+        // surface itself still paints grey via drawRampSurfaces). Shows
+        // where the warp polygon sits ON the road relative to the chunk
+        // boundaries.
         dbg.__SWAYTRACE_DISABLE_RAMP_WARP_LIGHT__ = true;
         delete dbg.__SWAYTRACE_DISABLE_RAMP_CLIP__;
         repin();
         const warpOffShot = a.dumpComposite();
         delete dbg.__SWAYTRACE_DISABLE_RAMP_WARP_LIGHT__;
+
+        // R2c — DIAGNOSTIC: turn time-of-day to NOON so night lighting
+        // is off; we can see the ramp surface + road chunks in their
+        // basic grey colors and see whether they actually connect.
+        a.setTimeOfDay(0.5);
+        repin();
+        const noonShot = a.dumpComposite();
+        a.setTimeOfDay(0);
+        repin();
+
+        // R2d — DIAGNOSTIC: midnight with the CARVE DISABLED via the
+        // probe flag. Should show if my carve is creating dark voids
+        // that aren't covered by the warp.
+        dbg.__SWAYTRACE_DISABLE_RAMP_CLIP__ = true;
+        repin();
+        const carveOffShot = a.dumpComposite();
+        delete dbg.__SWAYTRACE_DISABLE_RAMP_CLIP__;
+        repin();
 
         // R3 — sanity: with the ramp-carve OFF (probe-only flag routes
         // the flat composite back to the un-carved lit canvas), the
@@ -274,12 +300,41 @@ export async function run({ page, outDir }) {
         delete dbg.__SWAYTRACE_DISABLE_RAMP_WARP_LIGHT__;
         delete dbg.__SWAYTRACE_DISABLE_RAMP_CLIP__;
 
+        // R-extra: dump a screenshot for EACH transition at midnight so
+        // the user can disambiguate which ramp they're looking at.
+        const perRampShots = {};
+        for (let ri = 0; ri < transitions.length; ri++) {
+            const tr = transitions[ri];
+            const cxR = tr.polygon.reduce((s, p) => s + p[0], 0) / tr.polygon.length;
+            const cyR = tr.polygon.reduce((s, p) => s + p[1], 0) / tr.polygon.length;
+            const hiR = Math.max(tr.fromLayer, tr.toLayer);
+            const aMidXR = (tr.polygon[0][0] + tr.polygon[3][0]) * 0.5;
+            const aMidYR = (tr.polygon[0][1] + tr.polygon[3][1]) * 0.5;
+            const bMidXR = (tr.polygon[1][0] + tr.polygon[2][0]) * 0.5;
+            const bMidYR = (tr.polygon[1][1] + tr.polygon[2][1]) * 0.5;
+            const dxR = bMidXR - aMidXR, dyR = bMidYR - aMidYR;
+            const tlenR = Math.hypot(dxR, dyR) || 1;
+            const txR = dxR / tlenR, tyR = dyR / tlenR;
+            // Park the car on the LO chunk just BEFORE the ramp (so we
+            // get the user's perspective: looking at the ramp from
+            // below it).
+            const carX = aMidXR - txR * 60;
+            const carY = aMidYR - tyR * 60;
+            a.setLocalCarPose(carX, carY, Math.min(tr.fromLayer, tr.toLayer), Math.atan2(tyR, txR), 0, 0);
+            a.setCameraTarget(aMidXR, aMidYR);
+            for (let i = 0; i < 30; i++) a.renderOnce();
+            perRampShots[`ramp${ri}_lo${Math.min(tr.fromLayer, tr.toLayer)}_hi${hiR}`] = a.dumpComposite();
+        }
+
         return {
             asserts,
             shots: {
                 R1_baseline: baselineShot,
                 R2b_warpOff_clipOn: warpOffShot,
+                R2c_noon: noonShot,
+                R2d_midnight_carveOff: carveOffShot,
                 R3_clipOff: noClipShot,
+                ...perRampShots,
             },
             diag: {
                 ramp: { lo, hi, cx, cy, fromLayer: t0.fromLayer, toLayer: t0.toLayer },
