@@ -30,6 +30,14 @@ export interface LampCenterline {
     widthSeries: number[];
     halfWidth: number;
     annotations: { layer: number }[];
+    /**
+     * E25.2 — optional checkpoints (`Checkpoint.a` / `.b` are the
+     * inner / outer ring intersections, i.e. the actual road edges).
+     * When present, the placer puts lamps on the kerb rather than
+     * guessing from `halfWidth × widthSeries`. Fallback (none provided)
+     * keeps the legacy centerline-offset math.
+     */
+    checkpoints?: ReadonlyArray<{ a: { x: number; y: number }; b: { x: number; y: number } }>;
 }
 
 export interface LampPlaceOpts {
@@ -90,6 +98,7 @@ export function placeLampsAlongCenterline(
 
     const out: StreetLamp[] = [];
     let lampIdx = 0;
+    const checkpoints = centerline.checkpoints;
     // Place at arc = spacing, 2*spacing, … up to totalLen.
     for (let arc = spacing; arc <= totalLen + 1e-3; arc += spacing) {
         // Find the segment containing this arc value.
@@ -111,33 +120,59 @@ export function placeLampsAlongCenterline(
             lampIdx++;
             continue;
         }
-        // Normal: left of travel direction is (-dy, dx)/L.
-        const nx = -dy / segL;
-        const ny = dx / segL;
-        // Width at this segment: average the two endpoints' width multipliers.
-        const wMul = (widthSeries[lo] + widthSeries[hi]) * 0.5;
-        const localHalf = halfWidth * wMul;
-        const offset = localHalf + edgeMargin;
-        // Alternate sides per lamp. Side = +1 first lamp (left), -1 next, etc.
-        const side = lampIdx % 2 === 0 ? +1 : -1;
-        const lx = px + nx * offset * side;
-        const ly = py + ny * offset * side;
-        // Layer: use the higher of the two bracketing samples' annotations,
-        // +1. This puts the lamp ABOVE the road segment it borders, and on
-        // ramps picks the higher endpoint so the lamp doesn't end up
-        // hidden under the bridge it's lighting.
+        // Layer from the bracketing samples' annotations; +1 puts the
+        // lamp above the road segment it borders. On ramps we pick the
+        // higher endpoint so the lamp doesn't end up hidden under the
+        // bridge it's lighting.
         const ann = Math.max(annotations[lo]?.layer ?? 0, annotations[hi]?.layer ?? 0);
+        // Alternate sides per lamp.
+        const side = lampIdx % 2 === 0 ? +1 : -1;
+
+        let lx: number, ly: number, radius: number;
+
+        if (checkpoints && checkpoints.length > 0) {
+            // E25.2 — use checkpoints (their .a / .b are inner / outer
+            // ring intersections, i.e. the actual road edges).
+            let bestI = 0;
+            let bestD2 = Infinity;
+            for (let i = 0; i < checkpoints.length; i++) {
+                const cp = checkpoints[i];
+                const mx = (cp.a.x + cp.b.x) * 0.5;
+                const my = (cp.a.y + cp.b.y) * 0.5;
+                const d2 = (mx - px) * (mx - px) + (my - py) * (my - py);
+                if (d2 < bestD2) {
+                    bestD2 = d2;
+                    bestI = i;
+                }
+            }
+            const cp = checkpoints[bestI];
+            const edge = side > 0 ? cp.a : cp.b;
+            lx = edge.x;
+            ly = edge.y;
+            // Road width = checkpoint endpoint distance.
+            const roadW = Math.hypot(cp.b.x - cp.a.x, cp.b.y - cp.a.y);
+            // Radius covers the road with comfortable spill. radiusFactor
+            // is now a multiplier on roadWidth; default 2.5 means halo
+            // reaches ~2.5× the road width from the lamp position.
+            radius = Math.max(MIN_RADIUS * 0.5, roadW * radiusFactor);
+        } else {
+            // Fallback: legacy centerline-offset math.
+            const nx = -dy / segL;
+            const ny = dx / segL;
+            const wMul = (widthSeries[lo] + widthSeries[hi]) * 0.5;
+            const localHalf = halfWidth * wMul;
+            const offset = localHalf + edgeMargin;
+            lx = px + nx * offset * side;
+            ly = py + ny * offset * side;
+            radius = Math.max(MIN_RADIUS, localHalf * radiusFactor);
+        }
+
         out.push({
             x: lx,
             y: ly,
             layer: ann + 1,
             bulbHeight,
-            // P081/P082 — radius scaled to local road width with a
-            // floor. Real road visuals are wider than halfWidth (per-
-            // segment width multipliers + chunker ribbon), and a hard
-            // minimum keeps narrow-centerline tracks from getting
-            // pinhole halos.
-            radius: Math.max(MIN_RADIUS, localHalf * radiusFactor),
+            radius,
             colorCss,
         });
         lampIdx++;

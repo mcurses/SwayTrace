@@ -265,6 +265,9 @@ class Track {
 
     computeCheckpoints(stride: number = 10): void {
         this.checkpoints = computeCheckpoints(this.boundaries, { stride });
+        // E25.2 — re-place lamps now that checkpoints (the actual
+        // road-edge intersections) are available.
+        this.rebuildStreetLamps();
     }
 
     /**
@@ -274,6 +277,8 @@ class Track {
      */
     setCheckpoints(checkpoints: Checkpoint[]): void {
         this.checkpoints = checkpoints;
+        // E25.2 — re-place lamps now that checkpoints are known.
+        this.rebuildStreetLamps();
     }
 
     drawCheckpoints(ctx: CanvasRenderingContext2D, opts?: { showIds?: boolean; activated?: Set<number> }): void {
@@ -605,6 +610,10 @@ class Track {
                 { width: bakeW, height: bakeH },
             );
             if (baked) {
+                // E25.1 — mask the baked light to the receiver layer's
+                // road shape so the runtime composite doesn't spill
+                // light onto the surrounding void / space background.
+                this.maskBakedToRoad(baked, receiverLayer, bakeW, bakeH);
                 this.lightingCanvases.set(receiverLayer, baked);
             }
         }
@@ -626,6 +635,57 @@ class Track {
         return this.lightingBakeMs;
     }
 
+    /**
+     * E25.1 — clip the baked lighting canvas to the receiver layer's
+     * road shape with `destination-in`. Off-road pixels go to alpha 0
+     * so the runtime composite (screen blend over the road surface)
+     * has no contribution outside actual road pixels.
+     */
+    private maskBakedToRoad(
+        baked: HTMLCanvasElement,
+        layer: number,
+        bakeW: number,
+        bakeH: number,
+    ): void {
+        const ctx = baked.getContext('2d');
+        if (!ctx) return;
+        const sx = bakeW / this.mapSize.width;
+        const sy = bakeH / this.mapSize.height;
+        const path = new Path2D();
+        let any = false;
+        // Primary (layer 0) when not suppressed.
+        if (layer === 0 && !this.suppressPrimary) {
+            for (const ring of this.boundaries) {
+                if (ring.length < 3) continue;
+                path.moveTo(ring[0][0] * sx, ring[0][1] * sy);
+                for (let i = 1; i < ring.length; i++) {
+                    path.lineTo(ring[i][0] * sx, ring[i][1] * sy);
+                }
+                path.closePath();
+                any = true;
+            }
+        }
+        // Extra chunked regions for this layer.
+        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
+            if (this.extraLayerForRender[i] !== layer) continue;
+            for (const ring of this.extraBoundariesForRender[i]) {
+                if (ring.length < 3) continue;
+                path.moveTo(ring[0][0] * sx, ring[0][1] * sy);
+                for (let j = 1; j < ring.length; j++) {
+                    path.lineTo(ring[j][0] * sx, ring[j][1] * sy);
+                }
+                path.closePath();
+                any = true;
+            }
+        }
+        if (!any) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-in';
+        ctx.fillStyle = 'rgb(0,0,0)';
+        ctx.fill(path);
+        ctx.restore();
+    }
+
     private rebuildStreetLamps(): void {
         if (this.centerlineSamples.length < 2) {
             this.streetLamps = [];
@@ -645,6 +705,11 @@ class Track {
                 widthSeries: ws,
                 halfWidth: this.centerlineHalfWidth || 60,
                 annotations: ann.map(a => ({ layer: a.layer })),
+                // E25.2 — checkpoints carry the actual road-edge
+                // intersections (cp.a + cp.b), so the placer can put
+                // lamps right on the kerb instead of guessing from
+                // halfWidth.
+                checkpoints: this.checkpoints,
             },
             { spacing: Track.STREET_LAMP_SPACING },
         );

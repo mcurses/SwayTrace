@@ -12,6 +12,7 @@ import { TrackDecoration } from "../editor/EditorState";
 import { DecorationRenderer } from "./DecorationRenderer";
 import { DeepBackgroundConfig, DeepBackgroundRenderer } from "./DeepBackgroundRenderer";
 import { RampTrailGL, worldToUV } from "./RampTrailGL";
+import { projectShadowVertex } from "./PointLightGL";
 import { liveDebug } from "../debug/LiveDebugStream";
 import { LayerTransitionController } from "../race/LayerTransitionController";
 import type { MountainBlob } from "../editor/mountainMetaball";
@@ -315,6 +316,10 @@ export class WorldRenderer {
     // when WebGL2 is unavailable; the caller's drawRampSurfaces path
     // checks isEnabled() before using it.
     private rampTrailGL: RampTrailGL | null = null;
+    // E25.4 — per-frame scratch canvas for the night-lighting composite
+    // with runtime car shadows. Reused across frames; only resized when
+    // the lit canvas dimensions change.
+    private lampShadowScratch: HTMLCanvasElement | null = null;
 
     constructor(deps: WorldRendererDeps) {
         this.camera = deps.camera;
@@ -964,6 +969,173 @@ export class WorldRenderer {
             ctx.stroke();
         }
         ctx.restore();
+    }
+
+    /**
+     * E25.3 — render lamps for ONE specific layer, called inside
+     * compositeTrack's per-layer loop where ctx already carries the
+     * layer's parallax transform. The next layer's road surface will
+     * paint AFTER this, so a lamp on layer L is naturally occluded by
+     * any layer > L crossing over it. Drops the per-lamp transform
+     * dance that drawStreetLamps did when called once at the end of
+     * the frame.
+     */
+    private drawStreetLampsAtLayer(
+        ctx: CanvasRenderingContext2D,
+        lamps: readonly import('../decor/streetLamps').StreetLamp[],
+        layer: number,
+        nightStrength: number,
+    ): void {
+        const dayR = 90, dayG = 90, dayB = 95;
+        const nightR = 255, nightG = 220, nightB = 150;
+        const t = Math.max(0, Math.min(1, nightStrength));
+        const r = (dayR + (nightR - dayR) * t) | 0;
+        const g = (dayG + (nightG - dayG) * t) | 0;
+        const b = (dayB + (nightB - dayB) * t) | 0;
+        const bulbFill = `rgb(${r}, ${g}, ${b})`;
+        for (const lamp of lamps) {
+            if (lamp.layer !== layer) continue;
+            // Post: thin dark rectangle from lamp.y to lamp.y - bulbHeight.
+            ctx.fillStyle = 'rgb(35, 35, 40)';
+            ctx.fillRect(lamp.x - 1, lamp.y - lamp.bulbHeight, 2, lamp.bulbHeight);
+            // Arm reaching toward road centre.
+            const armSign = lamp.y > 0 ? -1 : 1;
+            ctx.fillRect(lamp.x, lamp.y - lamp.bulbHeight, armSign * 6, 1.5);
+            // Bulb.
+            ctx.fillStyle = bulbFill;
+            ctx.beginPath();
+            ctx.arc(lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+            if (t > 0.1) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+                ctx.globalAlpha = 0.55 * t;
+                const grad = ctx.createRadialGradient(
+                    lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 0,
+                    lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 14,
+                );
+                grad.addColorStop(0, `rgb(${nightR}, ${nightG}, ${nightB})`);
+                grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(lamp.x + armSign * 6 - 16, lamp.y - lamp.bulbHeight - 16, 32, 32);
+                ctx.restore();
+            }
+        }
+    }
+
+    /**
+     * E25.3 — daytime sun shadows for lamps on ONE specific layer.
+     * Same shear math as drawStreetLampShadows but called per-layer so
+     * the shadow lands on the correct receiver surface.
+     */
+    private drawStreetLampShadowsAtLayer(
+        ctx: CanvasRenderingContext2D,
+        lamps: readonly import('../decor/streetLamps').StreetLamp[],
+        layer: number,
+        light: { angle: number; elevation: number },
+        nightStrength: number,
+    ): void {
+        const dayFactor = Math.max(0, 1 - nightStrength);
+        if (dayFactor < 0.05) return;
+        const lightAngle = light.angle * Math.PI / 180;
+        const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
+        const sx = Math.sin(lightAngle) / lightElevation;
+        const sy = -Math.cos(lightAngle) / lightElevation;
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha = 0.35 * dayFactor;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgb(20, 20, 20)';
+        ctx.lineWidth = 2;
+        for (const lamp of lamps) {
+            if (lamp.layer !== layer) continue;
+            const armSign = lamp.y > 0 ? -1 : 1;
+            const baseX = lamp.x;
+            const baseY = lamp.y;
+            const bulbZ = lamp.bulbHeight + lamp.layer * HEIGHT_PER_LAYER;
+            const shadowX = baseX + armSign * 6 + sx * bulbZ;
+            const shadowY = baseY - lamp.bulbHeight + sy * bulbZ;
+            ctx.beginPath();
+            ctx.moveTo(baseX, baseY);
+            ctx.lineTo(shadowX, shadowY);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    /**
+     * E25.4 — runtime composite: copy the static lit canvas to a
+     * scratch canvas, then per-frame cut car-shadow holes via
+     * destination-out for each lamp on this receiver layer that
+     * actually covers the car. The static bake stays clean for the
+     * next frame.
+     *
+     * Falls back to returning the lit canvas unchanged when the car
+     * isn't on this layer or no lamps are in shadow range.
+     */
+    private applyCarShadowToLitCanvas(
+        lit: HTMLCanvasElement,
+        receiverLayer: number,
+        localPlayer: Player | undefined,
+        streetLamps: readonly import('../decor/streetLamps').StreetLamp[] | undefined,
+        track: Track,
+    ): HTMLCanvasElement {
+        if (!localPlayer || !streetLamps || streetLamps.length === 0) return lit;
+        const car = localPlayer.car;
+        const carLayer = car.layer ?? 0;
+        if (carLayer !== receiverLayer) return lit;
+        // Collect nearby lamps on this layer.
+        const inRange: typeof streetLamps[number][] = [];
+        for (const lamp of streetLamps) {
+            if (lamp.layer !== receiverLayer) continue;
+            const dx = lamp.x - car.position.x;
+            const dy = lamp.y - car.position.y;
+            if (dx * dx + dy * dy > lamp.radius * lamp.radius) continue;
+            inRange.push(lamp);
+        }
+        if (inRange.length === 0) return lit;
+
+        if (!this.lampShadowScratch) {
+            this.lampShadowScratch = document.createElement('canvas');
+        }
+        const scratch = this.lampShadowScratch;
+        if (scratch.width !== lit.width) scratch.width = lit.width;
+        if (scratch.height !== lit.height) scratch.height = lit.height;
+        const sctx = scratch.getContext('2d');
+        if (!sctx) return lit;
+        sctx.clearRect(0, 0, scratch.width, scratch.height);
+        sctx.drawImage(lit, 0, 0);
+
+        const corners = car.getCorners();
+        const sx = scratch.width / track.mapSize.width;
+        const sy = scratch.height / track.mapSize.height;
+        // Car silhouette height above the receiver. Small but non-zero
+        // so the projected shadow extends past the car footprint.
+        const carZ = receiverLayer * HEIGHT_PER_LAYER + 8;
+        const recvZ = receiverLayer * HEIGHT_PER_LAYER;
+
+        sctx.save();
+        sctx.globalCompositeOperation = 'destination-out';
+        sctx.fillStyle = 'rgb(0,0,0)';
+        for (const lamp of inRange) {
+            const lampZ = lamp.layer * HEIGHT_PER_LAYER + lamp.bulbHeight;
+            // Project the four car corners. Skip if degenerate (lamp
+            // at the same Z as the car silhouette would divide by 0).
+            if (lampZ <= carZ) continue;
+            const p0 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[0].x, y: corners[0].y, z: carZ }, recvZ);
+            const p1 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[1].x, y: corners[1].y, z: carZ }, recvZ);
+            const p2 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[3].x, y: corners[3].y, z: carZ }, recvZ);
+            const p3 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[2].x, y: corners[2].y, z: carZ }, recvZ);
+            sctx.beginPath();
+            sctx.moveTo(p0[0] * sx, p0[1] * sy);
+            sctx.lineTo(p1[0] * sx, p1[1] * sy);
+            sctx.lineTo(p2[0] * sx, p2[1] * sy);
+            sctx.lineTo(p3[0] * sx, p3[1] * sy);
+            sctx.closePath();
+            sctx.fill();
+        }
+        sctx.restore();
+        return scratch;
     }
 
     private drawRampSurfaces(
@@ -1649,7 +1821,7 @@ export class WorldRenderer {
         return this.lastShadowStats;
     }
 
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[], nightStrength: number = 0): void {
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[], nightStrength: number = 0, streetLamps?: readonly import('../decor/streetLamps').StreetLamp[]): void {
         // P024 — reset diagnostics; drawShadowsForReceiver appends per call.
         this.lastShadowStats = [];
         const MIN_ALPHA = 0.35;
@@ -2080,12 +2252,26 @@ export class WorldRenderer {
             if (nightStrength > 0.02) {
                 const litCanvas = track.getLightingCanvas(L);
                 if (litCanvas) {
+                    const composited = this.applyCarShadowToLitCanvas(
+                        litCanvas, L, localPlayer, streetLamps, track,
+                    );
                     ctx.save();
                     ctx.globalCompositeOperation = 'screen';
                     ctx.globalAlpha = nightStrength;
-                    ctx.drawImage(litCanvas, 0, 0, track.mapSize.width, track.mapSize.height);
+                    ctx.drawImage(composited, 0, 0, track.mapSize.width, track.mapSize.height);
                     ctx.restore();
                 }
+            }
+            // E25.3 — render lamps + their day shadows on THIS layer
+            // (filtered by lamp.layer === L). Higher layers' road
+            // surfaces paint AFTER this in the loop, naturally
+            // occluding lower-layer lamps from the player on the
+            // bridge.
+            if (streetLamps && streetLamps.length > 0) {
+                if (light) {
+                    this.drawStreetLampShadowsAtLayer(ctx, streetLamps, L, light, nightStrength);
+                }
+                this.drawStreetLampsAtLayer(ctx, streetLamps, L, nightStrength);
             }
             // E21.2 — render any collectibles whose layer matches L.
             // Drawn within this layer's parallax transform so the orb
@@ -2340,7 +2526,7 @@ export class WorldRenderer {
         // E13.4 — composite renders surface and trails interleaved per
         // layer, so trails get covered by higher layers but revealed
         // alongside the surface when those layers fade.
-        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light, players, args.collectibles, args.nightStrength ?? 0);
+        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light, players, args.collectibles, args.nightStrength ?? 0, args.streetLamps);
         const tCompositeEnd = mark();
 
         // E19.4 — decoration shadows. Drawn BEFORE the decoration
@@ -2359,14 +2545,9 @@ export class WorldRenderer {
             this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);
         }
 
-        // E24.2 — sun shadows for street lamps. Thin sheared line from
-        // post foot to projected bulb position. Suppressed when night
-        // takes over (shadows fade out with the sun).
-        if (args.streetLamps && args.streetLamps.length > 0 && light) {
-            this.drawStreetLampShadows(
-                ctx, args.streetLamps, light, args.nightStrength ?? 0,
-            );
-        }
+        // E25.3 — lamp day shadows moved into compositeTrack's per-layer
+        // loop. Higher layers' road surfaces now paint over lower-layer
+        // lamps automatically, fixing the bridge z-order.
 
         // Skip particles in fast mode
         const particleDebugOn = liveDebug.enabled();
@@ -2436,20 +2617,9 @@ export class WorldRenderer {
         }
         const tCarsEnd = mark();
 
-        // E24.1 — street lamps. Drawn after cars so a lamp on a bridge
-        // visibly occludes a car driving on the road below it.
-        if (args.streetLamps && args.streetLamps.length > 0) {
-            this.drawStreetLamps(
-                ctx,
-                args.streetLamps,
-                args.nightStrength ?? 0,
-                worldScale,
-                cs.width,
-                cs.height,
-                carPivotX,
-                carPivotY,
-            );
-        }
+        // E25.3 — street lamps moved into compositeTrack's per-layer
+        // loop so a layer-1 bridge surface occludes layer-0 lamps
+        // underneath it (the "Layer 0.9" effect the user wanted).
 
         if (decorations.length > 0) {
             this.decorationRenderer.drawAbove(ctx, this.camera, decorations, localPlayerLayer);
