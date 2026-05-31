@@ -43,6 +43,13 @@ for (let i = 0; i < COLLECTIBLE_MAX_ALIVE; i++) collectibles.push(newCollectible
 // P068 — also carries the picker's velocity so the burst inherits
 // momentum on every client.
 let pendingBurstQueue: { x: number; y: number; vx: number; vy: number }[] = [];
+// E29.3 — lap-finish events buffered per tick, attached to outbound
+// broadcast. Mirror of pendingBurstQueue. Server stamps finishServerMs
+// when it receives the event (clients' wall clocks aren't trusted).
+let pendingLapFinishes: Array<{
+    playerId: string; playerName: string; trackId: string;
+    lapMs: number; lapNumber: number; finishServerMs: number;
+}> = [];
 
 protobuf.load(path.join(__dirname, 'src', 'assets', 'player.proto'), (err, root) => {
     if (err) {
@@ -115,11 +122,35 @@ wss.on('connection', (ws) => {
                 }
             }
 
+            // E29.3 — drain incoming lap finishes (stamp the server
+            // timestamp) into the pending broadcast queue. Clients on
+            // the same trackId filter on their end before showing toasts.
+            const incomingLaps = Array.isArray(playerState.lapFinishes) ? playerState.lapFinishes : [];
+            if (incomingLaps.length > 0) {
+                for (const lf of incomingLaps) {
+                    pendingLapFinishes.push({
+                        playerId: String(lf.playerId ?? ''),
+                        playerName: String(lf.playerName ?? ''),
+                        trackId: String(lf.trackId ?? ''),
+                        lapMs: Number(lf.lapMs ?? 0),
+                        lapNumber: Number(lf.lapNumber ?? 0),
+                        finishServerMs: Date.now(),
+                    });
+                }
+            }
+            // Strip the inbound queue so we don't echo the sender's
+            // unstamped copy back to themselves alongside the stamped
+            // re-broadcast.
+            playerState.lapFinishes = [];
+
             // E21.5 — attach the current collectibles snapshot + any
             // pending burst events to every outgoing broadcast.
             playerState.collectibles = collectibles.map((c) => ({ id: c.id, seed: c.seed }));
             playerState.collectibleBursts = pendingBurstQueue.slice();
             pendingBurstQueue = [];
+            // E29.3 — attach any queued lap finishes to the broadcast.
+            playerState.lapFinishes = pendingLapFinishes.slice();
+            pendingLapFinishes = [];
 
             const stampedMessage = PlayerState.create(playerState);
             const stampedBuffer = PlayerState.encode(stampedMessage).finish();

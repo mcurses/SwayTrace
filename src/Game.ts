@@ -168,6 +168,10 @@ class Game {
     // `(Date.now() - worldStart) / cycleMs % 1`. Null = fallback to the
     // local advanceTime path so the game still runs without the server.
     private worldClock: { worldStartEpochMs: number; cycleMs: number } | null = null;
+    // E29.3 — local lap counter for the broadcast event. Sessions are
+    // short-lived (one race ≈ a few laps); we don't need persistence,
+    // just a monotonic number per session.
+    private localLapNumber: number = 0;
     private _lastStepMs: number = 16.6;
     
     // Mode management
@@ -422,6 +426,18 @@ class Game {
                 if (!COLLECTIBLES_ENABLED) return;
                 for (const b of bursts) {
                     this.particleSystem.spawnPickupBurst(b.x, b.y, b.vx, b.vy);
+                }
+            },
+            // E29.3 — remote lap-finish events. Filter by local trackId
+            // (server attaches every finish to every broadcast). Emit on
+            // the event bus so the UI can render a transient toast
+            // independently of the renderer.
+            onRemoteLapFinishes: (events) => {
+                for (const ev of events) {
+                    if (ev.trackId && ev.trackId !== this.session?.trackName) continue;
+                    const localId = this.playerManager.getLocalPlayer()?.id;
+                    if (ev.playerId && ev.playerId === localId) continue;
+                    this.eventBus.emit('mp:remoteLapFinish', ev);
                 }
             },
         }, this.effects);
@@ -700,12 +716,28 @@ class Game {
             const sign = deltaMs < 0 ? '-' : '+';
             const text = `${sign}${deltaSeconds.toFixed(3)}s`;
             const color = deltaMs < 0 ? 'hsla(130, 80%, 60%, 1)' : 'hsla(0, 80%, 60%, 1)';
-            
+
             this.worldRenderer?.addTimeDeltaPopup({
                 playerId: localPlayer.id,
                 offsetY: -30,
                 text,
                 color
+            });
+        }
+
+        // E29.3 — broadcast lap-finish so other clients can show a toast
+        // ("Bob — lap 2 in 1:23.45"). Server stamps finishServerMs; we
+        // don't track lap-number client-side so use a monotonically
+        // incrementing counter (sessions are short-lived; an absolute
+        // value would need a server-anchored race id).
+        if (lapRes?.lapCompleted && lapRes.lastLapMs != null && this.net.connected) {
+            this.localLapNumber = (this.localLapNumber ?? 0) + 1;
+            this.net.queueLapFinish({
+                playerId: localPlayer.id,
+                playerName: localPlayer.name,
+                trackId: this.session.trackName,
+                lapMs: lapRes.lastLapMs,
+                lapNumber: this.localLapNumber,
             });
         }
         

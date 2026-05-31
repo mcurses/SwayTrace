@@ -17,6 +17,16 @@ export interface GameEvents {
   "network:disconnected": void;
   "network:snapshot": { id: string; snapshot: Snapshot | null; stamps: TrailStamp[] };
   "runtime:error": { message: string; error: unknown };
+  // E29.3 — a remote player finished a lap on the local player's track.
+  // UI listens to render a transient toast.
+  "mp:remoteLapFinish": {
+    playerId: string;
+    playerName: string;
+    trackId: string;
+    lapMs: number;
+    lapNumber: number;
+    finishServerMs: number;
+  };
 }
 
 export type GameEventBus = EventBus<GameEvents>;
