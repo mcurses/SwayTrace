@@ -19,5 +19,6 @@ export interface CarType {
     dimensions: Dimensions
     engineForce: number;
     baseColor: HSLColor;
-
+    /** Optional sprite URL; when present, Car.render draws the image instead of the colored rect. */
+    sprite?: string;
 }

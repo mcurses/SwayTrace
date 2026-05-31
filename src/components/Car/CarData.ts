@@ -19,6 +19,7 @@ export default class CarData {
       dimensions: t.dimensions,
       engineForce: t.engineForce,
       baseColor: new HSLColor(t.baseColor.h, t.baseColor.s, t.baseColor.b, t.baseColor.a ?? 1),
+      sprite: typeof t.sprite === 'string' ? t.sprite : undefined,
     }));
     CarData.loaded = true;
   }

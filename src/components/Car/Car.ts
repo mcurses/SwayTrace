@@ -9,6 +9,21 @@ import CarData from "./CarData";
 
 
 class Car {
+    /**
+     * Sprite cache shared across all Car instances. Lazy-loaded on the
+     * first render that asks for a given URL; until the image is ready
+     * we fall back to the colored rect, so missing/late assets never
+     * blank the car.
+     */
+    private static spriteCache: Map<string, HTMLImageElement> = new Map();
+    private static getSprite(src: string): HTMLImageElement | null {
+        let img = Car.spriteCache.get(src);
+        if (img) return img.complete && img.naturalWidth > 0 ? img : null;
+        img = new Image();
+        img.src = src;
+        Car.spriteCache.set(src, img);
+        return null;
+    }
     // dynamic state
     turnRate: number;
     boostFactor: number = 1.0;
@@ -299,14 +314,22 @@ class Car {
         ctx.lineWidth = this.isDrifting ? 3 : 2;
         ctx.strokeStyle = '#000';  // Assuming the stroke color to be black
 
-        ctx.fillStyle = this.color.toCSS();
-        // Draw the car body and front side indicator
-        ctx.fillRect(-this.carType.dimensions.width / 2, -this.carType.dimensions.length / 2, this.carType.dimensions.width, this.carType.dimensions.length);
-        ctx.strokeRect(-this.carType.dimensions.width / 2, -this.carType.dimensions.length / 2, this.carType.dimensions.width, this.carType.dimensions.length);
-
-        ctx.fillStyle = new HSLColor(100, 30, 60).toCSS();
-        ctx.fillRect(-this.carType.dimensions.width / 2 + 1, 0, this.carType.dimensions.width - 2, 6);
-        ctx.strokeRect(-this.carType.dimensions.width / 2 + 1, 0, this.carType.dimensions.width - 2, 6);
+        const w = this.carType.dimensions.width;
+        const l = this.carType.dimensions.length;
+        const sprite = this.carType.sprite ? Car.getSprite(this.carType.sprite) : null;
+        if (sprite) {
+            // Sprite cars use their image as the full silhouette; no
+            // tint, no front indicator strip (the artwork carries its
+            // own orientation cues).
+            ctx.drawImage(sprite, -w / 2, -l / 2, w, l);
+        } else {
+            ctx.fillStyle = this.color.toCSS();
+            ctx.fillRect(-w / 2, -l / 2, w, l);
+            ctx.strokeRect(-w / 2, -l / 2, w, l);
+            ctx.fillStyle = new HSLColor(100, 30, 60).toCSS();
+            ctx.fillRect(-w / 2 + 1, 0, w - 2, 6);
+            ctx.strokeRect(-w / 2 + 1, 0, w - 2, 6);
+        }
 
 
         // Restore the context to its original state

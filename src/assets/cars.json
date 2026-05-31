@@ -71,6 +71,31 @@
         "b": 30,
         "a": 1
       }
+    },
+    {
+      "name": "hoonicat",
+      "turnRate": {
+        "drifting": 0.012,
+        "gripping": 0.008
+      },
+      "grip": {
+        "drifting": 0.2,
+        "gripping": 1.4
+      },
+      "driftThreshold": 10,
+      "mass": 29,
+      "dimensions": {
+        "width": 55,
+        "length": 64
+      },
+      "engineForce": 0.35,
+      "baseColor": {
+        "h": 30,
+        "s": 40,
+        "b": 60,
+        "a": 1
+      },
+      "sprite": "assets/cars/hoonicat.png"
     }
   ]
 }
