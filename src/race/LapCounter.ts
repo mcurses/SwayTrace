@@ -136,7 +136,6 @@ export class LapCounter {
                         break;
                     }
                     
-                    console.log(`Start checkpoint crossed: ${checkpoint.id} at ${intersection.point.x}, ${intersection.point.y}`);
                     result.crossedStart = true;
                     result.crossedId = checkpoint.id;
                     
@@ -177,7 +176,6 @@ export class LapCounter {
                     
                 } else {
                     // Non-start checkpoint
-                    console.log(`Checkpoint crossed: ${checkpoint.id} at ${intersection.point.x}, ${intersection.point.y}`);
                     result.crossedId = checkpoint.id;
                     
                     if (this.state.direction === 0) {
