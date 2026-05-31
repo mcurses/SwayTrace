@@ -53,10 +53,14 @@ export interface LampPlaceOpts {
 
 const DEFAULT_EDGE_MARGIN = 8;
 const DEFAULT_BULB_HEIGHT = 28;
-// P081 — radius is now derived from the local halfWidth at the lamp's
-// segment (see DEFAULT_RADIUS_FACTOR). The fixed 280 default was
-// arbitrary and didn't scale with road width.
-const DEFAULT_RADIUS_FACTOR = 2.5;
+// P082 — bumped factor 2.5 → 6 and added an absolute floor of 1000
+// world units. Real tracks render the road MUCH wider than the
+// centerline's `halfWidth` because per-segment `widthSeries`
+// multipliers + the chunker's visible ribbon push the actual road
+// border well past `halfWidth`. The floor catches narrow-centerline
+// tracks where the proportional factor alone gives a too-small cone.
+const DEFAULT_RADIUS_FACTOR = 6;
+const MIN_RADIUS = 1000;
 const DEFAULT_COLOR = 'rgb(255, 220, 150)';
 
 export function placeLampsAlongCenterline(
@@ -128,11 +132,12 @@ export function placeLampsAlongCenterline(
             y: ly,
             layer: ann + 1,
             bulbHeight,
-            // P081 — radius scaled to local road width. Lamp sits at
-            // halfWidth + edgeMargin from the centerline, so the FAR
-            // edge is `2 × localHalf + edgeMargin` away. The factor 2.5
-            // covers that with comfortable spill.
-            radius: localHalf * radiusFactor,
+            // P081/P082 — radius scaled to local road width with a
+            // floor. Real road visuals are wider than halfWidth (per-
+            // segment width multipliers + chunker ribbon), and a hard
+            // minimum keeps narrow-centerline tracks from getting
+            // pinhole halos.
+            radius: Math.max(MIN_RADIUS, localHalf * radiusFactor),
             colorCss,
         });
         lampIdx++;
