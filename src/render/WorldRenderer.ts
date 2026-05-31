@@ -1218,6 +1218,8 @@ export class WorldRenderer {
         pivotY: number,
         layerAlpha: number,
         layerTransitions: LayerTransitionController,
+        streetLamps?: readonly import('../decor/streetLamps').StreetLamp[],
+        nightStrength: number = 0,
     ): void {
         const transitions = layerTransitions.getTransitions();
         if (transitions.length === 0) return;
@@ -1343,6 +1345,22 @@ export class WorldRenderer {
             ctx.lineTo(s2[0], s2[1]);
             ctx.stroke();
 
+            // P084 — physically-motivated night lighting on the ramp
+            // surface. The per-layer lit canvas only covers each layer's
+            // flat plane; on the ramp (which spans two layers in 3D) we
+            // need to compute Lambert × distance falloff per lamp and
+            // additively composite. Clipped to the ramp's screen-space
+            // polygon so the halo can't leak past the ramp edge into
+            // the void — fixes the "lit canvas spills past ramp"
+            // artifact when the surrounding bake was painted flat in
+            // world coords.
+            if (nightStrength > 0.05 && streetLamps && streetLamps.length > 0) {
+                this.lightOneRampAtNight(
+                    ctx, poly, [s0, s1, s2, s3], lo, hi, fromIsLo,
+                    kLo, kHi, streetLamps, nightStrength * layerAlpha,
+                );
+            }
+
             // E22.3 — sample the LO layer's trail canvas through this
             // warp polygon and rasterise into the GL offscreen. Stamps
             // emitted while the car is inside the transition got rerouted
@@ -1421,6 +1439,168 @@ export class WorldRenderer {
             this.frameCompStats.rampTrailDrawn += glDrawn;
             this.frameCompStats.rampTrailCulled += glCulled;
         }
+    }
+
+    /**
+     * P084 — paint one ramp's tilted surface lighting from each in-range
+     * lamp. Per-lamp Lambert (slope-normal · light-direction) × radial
+     * distance falloff, additively composited and clipped to the ramp's
+     * screen-space polygon.
+     *
+     * Why this exists: the per-layer lit-canvas bake assumes a flat
+     * receiver at z = layer × HEIGHT_PER_LAYER. The ramp surface spans
+     * two layers in 3D, so neither bake matches its true 3D geometry.
+     * The previous behaviour was "paint opaque grey over the ramp and
+     * hope the lit canvas underneath doesn't show through too much" —
+     * which leaked rectangular halos past the ramp edge into the void.
+     *
+     * The approach: each lamp's contribution is computed analytically
+     * (Lambert + 1/r² falloff with a smooth cutoff at lamp.radius) at
+     * the lamp's foot-of-perpendicular on the ramp plane, then painted
+     * as a clipped radial gradient at the screen-projected foot. Lamps
+     * stack additively via 'lighter' blend. The ramp's screen-space
+     * clip prevents any halo from extending past the ramp edge.
+     */
+    private lightOneRampAtNight(
+        ctx: CanvasRenderingContext2D,
+        polyWorld: number[][],
+        polyScreen: [number, number][],
+        lo: number,
+        hi: number,
+        fromIsLo: boolean,
+        kLo: number,
+        kHi: number,
+        streetLamps: readonly import('../decor/streetLamps').StreetLamp[],
+        alphaScale: number,
+    ): void {
+        // 3D corner positions: low-side corners at z = lo*H, high-side at hi*H.
+        const loZ = lo * HEIGHT_PER_LAYER;
+        const hiZ = hi * HEIGHT_PER_LAYER;
+        const z = (idx: number): number => {
+            const isFromSide = idx === 0 || idx === 3;
+            const onLowSide = isFromSide ? fromIsLo : !fromIsLo;
+            return onLowSide ? loZ : hiZ;
+        };
+        const v0 = [polyWorld[0][0], polyWorld[0][1], z(0)];
+        const v1 = [polyWorld[1][0], polyWorld[1][1], z(1)];
+        const v3 = [polyWorld[3][0], polyWorld[3][1], z(3)];
+        // 3D tangent T = v1 - v0 (along ramp, lo→hi or hi→lo) and
+        // bitangent B = v3 - v0 (across width). Surface normal = T × B,
+        // flipped so it points up (positive z).
+        const Tx = v1[0] - v0[0], Ty = v1[1] - v0[1], Tz = v1[2] - v0[2];
+        const Bx = v3[0] - v0[0], By = v3[1] - v0[1], Bz = v3[2] - v0[2];
+        let Nx = Ty * Bz - Tz * By;
+        let Ny = Tz * Bx - Tx * Bz;
+        let Nz = Tx * By - Ty * Bx;
+        const nLen = Math.hypot(Nx, Ny, Nz);
+        if (nLen < 1e-6) return;
+        Nx /= nLen; Ny /= nLen; Nz /= nLen;
+        if (Nz < 0) { Nx = -Nx; Ny = -Ny; Nz = -Nz; }
+
+        // World-space ramp bbox (for cheap lamp range cull).
+        let minX = polyWorld[0][0], maxX = polyWorld[0][0];
+        let minY = polyWorld[0][1], maxY = polyWorld[0][1];
+        for (let i = 1; i < 4; i++) {
+            if (polyWorld[i][0] < minX) minX = polyWorld[i][0];
+            else if (polyWorld[i][0] > maxX) maxX = polyWorld[i][0];
+            if (polyWorld[i][1] < minY) minY = polyWorld[i][1];
+            else if (polyWorld[i][1] > maxY) maxY = polyWorld[i][1];
+        }
+        const rampCx = (minX + maxX) * 0.5;
+        const rampCy = (minY + maxY) * 0.5;
+        const rampHalfDiag = Math.hypot(maxX - minX, maxY - minY) * 0.5;
+        const rampMidZ = (loZ + hiZ) * 0.5;
+
+        // (t, s) inverse mapping from world XY to ramp parametric coords.
+        // Same math as drawShadowsForOneRamp: ramp polygon ≈ parallelogram
+        // anchored at v0 with edges v1-v0 and v3-v0. Used to project the
+        // lamp's foot point onto the ramp's screen polygon via bilinear
+        // interpolation of the 4 screen corners.
+        const ax = v1[0] - v0[0], ay = v1[1] - v0[1];
+        const bx = v3[0] - v0[0], by = v3[1] - v0[1];
+        const det = ax * by - ay * bx;
+        if (Math.abs(det) < 1e-6) return;
+        const detInv = 1.0 / det;
+        const project = (wx: number, wy: number): [number, number] => {
+            const rx = wx - v0[0], ry = wy - v0[1];
+            const tt = (rx * by - ry * bx) * detInv;
+            const ss = (ax * ry - ay * rx) * detInv;
+            const u = 1 - tt, v = 1 - ss;
+            const sx = u * v * polyScreen[0][0] + tt * v * polyScreen[1][0]
+                     + tt * ss * polyScreen[2][0] + u * ss * polyScreen[3][0];
+            const sy = u * v * polyScreen[0][1] + tt * v * polyScreen[1][1]
+                     + tt * ss * polyScreen[2][1] + u * ss * polyScreen[3][1];
+            return [sx, sy];
+        };
+
+        ctx.save();
+        // Clip everything to the ramp polygon in screen space — this is
+        // what guarantees no halo can extend past the ramp edge.
+        ctx.beginPath();
+        ctx.moveTo(polyScreen[0][0], polyScreen[0][1]);
+        ctx.lineTo(polyScreen[1][0], polyScreen[1][1]);
+        ctx.lineTo(polyScreen[2][0], polyScreen[2][1]);
+        ctx.lineTo(polyScreen[3][0], polyScreen[3][1]);
+        ctx.closePath();
+        ctx.clip();
+        ctx.globalCompositeOperation = 'lighter';
+
+        const screenScale = (kLo + kHi) * 0.5;
+
+        for (const lamp of streetLamps) {
+            // Lamp must be at or above the ramp's hi end to illuminate
+            // (lamps below the ramp's lower end can't reach the surface).
+            const lampZ = lamp.layer * HEIGHT_PER_LAYER + lamp.bulbHeight;
+            // 2D distance cull from ramp center.
+            const dxc = lamp.x - rampCx, dyc = lamp.y - rampCy;
+            const d2D = Math.hypot(dxc, dyc);
+            if (d2D > lamp.radius + rampHalfDiag) continue;
+
+            // Vector from ramp center (in 3D) to lamp.
+            const Dx = lamp.x - rampCx;
+            const Dy = lamp.y - rampCy;
+            const Dz = lampZ - rampMidZ;
+            const D3D = Math.hypot(Dx, Dy, Dz);
+            if (D3D < 1e-6 || D3D > lamp.radius) continue;
+
+            // Lambert factor: cosine of angle between surface normal and
+            // direction to the lamp. Negative = surface faces away → skip.
+            const NdotD = (Nx * Dx + Ny * Dy + Nz * Dz) / D3D;
+            if (NdotD <= 0) continue;
+
+            // Smooth radial falloff matching the bake's visual feel:
+            // (1 - d/r)² gives a soft inner pool with quick fade at the edge.
+            const dn = D3D / lamp.radius;
+            const falloff = (1 - dn) * (1 - dn);
+
+            const intensity = NdotD * falloff * alphaScale;
+            if (intensity < 0.005) continue;
+
+            // Lamp foot = lamp.xy projected straight onto the ramp's XY
+            // plane (z doesn't matter for screen projection — only for
+            // the Lambert math above). Screen position = bilinear interp
+            // on the warp polygon.
+            const [footSx, footSy] = project(lamp.x, lamp.y);
+            const screenRadius = Math.max(20, lamp.radius * screenScale);
+
+            // Parse the lamp's CSS rgb() for the inner stop. Fallback to
+            // the default warm-white if parsing fails.
+            const m = /rgb\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)\)/.exec(lamp.colorCss);
+            const cr = m ? +m[1] : 255;
+            const cg = m ? +m[2] : 220;
+            const cb = m ? +m[3] : 150;
+
+            const grad = ctx.createRadialGradient(footSx, footSy, 0, footSx, footSy, screenRadius);
+            const a0 = Math.min(1, intensity * 0.85);
+            const a1 = Math.min(1, intensity * 0.3);
+            grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${a0})`);
+            grad.addColorStop(0.5, `rgba(${cr}, ${cg}, ${cb}, ${a1})`);
+            grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+            ctx.fillStyle = grad;
+            ctx.fillRect(footSx - screenRadius, footSy - screenRadius,
+                         screenRadius * 2, screenRadius * 2);
+        }
+        ctx.restore();
     }
 
     /**
@@ -2184,6 +2364,7 @@ export class WorldRenderer {
                     ctx, L, factorForLayer, worldScale,
                     canvasCenterX, canvasCenterY, pivotX, pivotY,
                     alpha, layerTransitions,
+                    streetLamps, nightStrength,
                 );
                 if (debugOn) {
                     rmpMs = performance.now() - tRmp;
