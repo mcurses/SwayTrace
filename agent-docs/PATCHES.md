@@ -81,4 +81,4 @@ Small, epicless changes tracked here. Created via `/patch <description>`.
 | P079 | Street lamps fix: drop saturation hack (flat-white disc artifact), shrink radius (500→280), lamps illuminate own-layer road too (>=) | Done | 646f6ce |
 | P080 | Track.mapSize never updated after construction → lighting bake clipped lamps past the initial DEFAULT_MAP_SIZE bounds. Add Track.setMapSize + call from Game.applyMapSize; also resize the cached PointLightGL canvas | Done | 45baf4e |
 | P081 | Street lamps radius scaled to road's halfWidth (×2.5) so the halo actually reaches the far track border instead of always being 280 world units regardless of road width | Done | 2f1c5b5 |
-| P082 | Street lamps radius bumped: factor 2.5→6 + absolute minimum 1000 world units, since real tracks have much wider visible spans than the centerline's halfWidth suggests | WIP | — |
+| P082 | Street lamps radius bumped: factor 2.5→6 + absolute minimum 1000 world units, since real tracks have much wider visible spans than the centerline's halfWidth suggests | Done | 408acaf |
