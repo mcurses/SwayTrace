@@ -163,6 +163,11 @@ class Game {
     // stories use sessionSnapshot to seed best-laps, ghost, last pose.
     private sessionClient: SessionClient = new SessionClient();
     private sessionSnapshot: SessionSnapshot | null = null;
+    // P089 — server-authoritative time-of-day. Anchor + cycle fetched
+    // once at bootstrap; per-frame timeOfDay is derived from
+    // `(Date.now() - worldStart) / cycleMs % 1`. Null = fallback to the
+    // local advanceTime path so the game still runs without the server.
+    private worldClock: { worldStartEpochMs: number; cycleMs: number } | null = null;
     private _lastStepMs: number = 16.6;
     
     // Mode management
@@ -231,7 +236,18 @@ class Game {
         // user intent beats stored state. Failure (404/network/server
         // down) yields a null snapshot and the rest of setup behaves
         // exactly like today.
-        this.sessionSnapshot = await this.sessionClient.fetchSnapshot();
+        const [snapshot, worldClock] = await Promise.all([
+            this.sessionClient.fetchSnapshot(),
+            this.sessionClient.fetchWorldClock(),
+        ]);
+        this.sessionSnapshot = snapshot;
+        if (worldClock) {
+            this.worldClock = {
+                worldStartEpochMs: worldClock.worldStartEpochMs,
+                cycleMs: worldClock.cycleMs,
+            };
+            this.timeOfDay = this.serverTimeOfDay();
+        }
 
         this.session = this.state.ensureSession();
         if (sharedTrackName) {
@@ -546,7 +562,12 @@ class Game {
         // applies even when the sim loop is paused (probes, editor
         // pause, etc.).
         if (this.dayCycleEnabled && this.timeOfDayOverride === null) {
-            this.timeOfDay = advanceTime(this.timeOfDay, stepMs);
+            // P089 — server clock wins when available, otherwise fall
+            // back to local stepwise advance so the game still cycles
+            // when the server is unreachable.
+            this.timeOfDay = this.worldClock
+                ? this.serverTimeOfDay()
+                : advanceTime(this.timeOfDay, stepMs);
         }
 
         if (!this.net.socketId) {
@@ -1502,6 +1523,19 @@ class Game {
     private setPlayerName(name: string) {
         this.state.updatePlayerName(name);
         // PlayerManager updates via the session:updated subscription in setup().
+    }
+
+    /**
+     * P089 — server-authoritative time-of-day. All clients fetch the
+     * same `worldStartEpochMs` and `cycleMs` from `/world-clock` at
+     * bootstrap, then derive `t` from wall clock locally. Identical
+     * sky on every client; reload restores the same time.
+     */
+    private serverTimeOfDay(): number {
+        const wc = this.worldClock;
+        if (!wc) return this.timeOfDay;
+        const elapsed = Date.now() - wc.worldStartEpochMs;
+        return ((elapsed / wc.cycleMs) % 1 + 1) % 1;
     }
 
     /**

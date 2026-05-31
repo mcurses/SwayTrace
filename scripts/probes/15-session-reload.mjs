@@ -56,6 +56,9 @@ export async function run({ page, outDir }) {
             trackId,
             pose: a.getLocalCarPose(),
             bestMs: a.getBestForTrack(trackId),
+            // P089 — capture time-of-day so we can prove the post-reload
+            // value is continuous (server-anchored) instead of resetting.
+            timeOfDay: a.getTimeOfDay().t,
         };
     }, { trackId: TRACK_FIXTURE_ID, pose: KNOWN_POSE, bestMs: SYNTHETIC_LAP_MS });
 
@@ -84,6 +87,7 @@ export async function run({ page, outDir }) {
             trackId,
             pose: a.getLocalCarPose(),
             bestMs: a.getBestForTrack(trackId),
+            timeOfDay: a.getTimeOfDay().t,
         };
     });
 
@@ -126,6 +130,18 @@ export async function run({ page, outDir }) {
             description: 'best lap ms preserved (cache seeded from snapshot)',
             pass: after.bestMs === SYNTHETIC_LAP_MS,
             detail: { saved: SYNTHETIC_LAP_MS, after: after.bestMs },
+        },
+        {
+            // P089 — server-anchored time-of-day. Reload advances t by
+            // at most a few seconds wall-time (< 0.05 of a 300s cycle),
+            // so the delta should be < 0.05. Without server anchoring
+            // the value resets to whatever the local default is.
+            id: 'A7-time-of-day-continuous',
+            description: 'timeOfDay is server-anchored (continuous across reload)',
+            pass: typeof before.timeOfDay === 'number'
+                && typeof after.timeOfDay === 'number'
+                && Math.abs(after.timeOfDay - before.timeOfDay) < 0.05,
+            detail: { before: before.timeOfDay, after: after.timeOfDay },
         },
     ];
 

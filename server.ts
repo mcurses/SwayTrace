@@ -302,6 +302,21 @@ app.post('/session/:id/best-lap', (req: any, res: any) => {
     res.json({ ok: true, accepted });
 });
 
+// --- World clock (P089) ---
+// Pinned at server boot. All clients derive time-of-day from
+// `(Date.now() - worldStartEpochMs) / DAY_DURATION_MS) % 1` so they
+// all see the same sky and reload doesn't snap the clock.
+const WORLD_START_EPOCH_MS = Date.now();
+const WORLD_CYCLE_MS = 300_000; // matches src/lighting/DayCycle.ts DAY_DURATION_MS
+
+app.get('/world-clock', (_req: any, res: any) => {
+    res.json({
+        worldStartEpochMs: WORLD_START_EPOCH_MS,
+        cycleMs: WORLD_CYCLE_MS,
+        serverNow: Date.now(),
+    });
+});
+
 app.get('/healthz', (_req: any, res: any) => res.send('ok'));
 
 // --- Live debug log (E14 follow-up) ---

@@ -64,6 +64,12 @@ export interface BestLapPayload {
     ghostFrames: unknown[];
 }
 
+export interface WorldClock {
+    worldStartEpochMs: number;
+    cycleMs: number;
+    serverNow: number;
+}
+
 export class SessionClient {
     private baseUrl: string;
     private sessionId: string;
@@ -74,6 +80,22 @@ export class SessionClient {
     }
 
     getSessionId(): string { return this.sessionId; }
+
+    /**
+     * P089 — world clock anchor for server-authoritative time-of-day.
+     * Returns null when the endpoint is unreachable; caller falls back
+     * to the local advanceTime path.
+     */
+    async fetchWorldClock(): Promise<WorldClock | null> {
+        try {
+            const res = await fetch(`${this.baseUrl}/world-clock`);
+            if (!res.ok) return null;
+            return await res.json() as WorldClock;
+        } catch (err) {
+            console.warn('[SessionClient] fetchWorldClock failed', err);
+            return null;
+        }
+    }
 
     async fetchSnapshot(): Promise<SessionSnapshot | null> {
         try {
