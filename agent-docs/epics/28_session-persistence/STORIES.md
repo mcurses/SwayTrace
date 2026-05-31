@@ -72,10 +72,10 @@ reloads in the same tab; differs between tabs (sessionStorage is per-tab
 in browsers, by design).
 
 ### Acceptance
-- [ ] Two calls to `getSessionId()` within the same tab return the same string.
-- [ ] Clearing sessionStorage (or opening a new tab) yields a different id.
-- [ ] Jest test in `src/net/__tests__/SessionId.test.ts` covers both paths (mocked sessionStorage).
-- [ ] Existing `Session.sessionId` localStorage-based path is left in place for now (S28.4 migrates it).
+- [x] Two calls to `getSessionId()` within the same tab return the same string.
+- [x] Clearing sessionStorage (or opening a new tab) yields a different id.
+- [x] Jest test in `src/net/__tests__/SessionId.test.ts` covers both paths (mocked sessionStorage).
+- [x] Existing `Session.sessionId` localStorage-based path is left in place for now (S28.4 migrates it).
 
 ---
 
