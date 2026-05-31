@@ -1,0 +1,99 @@
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { PlayerManager } from '../PlayerManager';
+
+class FakeLocalStorage implements Storage {
+    private map = new Map<string, string>();
+    get length(): number { return this.map.size; }
+    clear(): void { this.map.clear(); }
+    getItem(k: string): string | null { return this.map.has(k) ? this.map.get(k)! : null; }
+    key(i: number): string | null { return Array.from(this.map.keys())[i] ?? null; }
+    removeItem(k: string): void { this.map.delete(k); }
+    setItem(k: string, v: string): void { this.map.set(k, v); }
+}
+
+function fakeClient() {
+    const saved: any[] = [];
+    return {
+        client: {
+            getSessionId: () => 'sess1',
+            fetchSnapshot: jest.fn(),
+            saveSession: jest.fn(),
+            saveBestLap: jest.fn(async (payload: any) => { saved.push(payload); return { accepted: true }; }),
+            saveBeacon: jest.fn(() => true),
+        } as any,
+        saved,
+    };
+}
+
+describe('PlayerManager — best-lap cache + server routing', () => {
+    let storage: FakeLocalStorage;
+
+    beforeEach(() => {
+        storage = new FakeLocalStorage();
+        (globalThis as any).window = { localStorage: storage };
+    });
+
+    it('seeds the cache from the snapshot', () => {
+        const pm = new PlayerManager();
+        const { client } = fakeClient();
+        pm.attachSessionClient(client, {
+            id: 'sess1', trackId: 't1', carType: null, name: null, lastPose: null,
+            bestLaps: [{
+                trackId: 't1', bestMs: 25000,
+                pathDownsampled: [[1, 2], [3, 4]],
+                ghostFrames: [], updatedAt: 100,
+            }],
+            updatedAt: 100,
+        });
+        expect(pm.getBestFor('t1', 'p1')).toBe(25000);
+        expect(pm.getBestPathFor('t1', 'p1')).toEqual([[1, 2], [3, 4]]);
+        expect(pm.getBestFor('t2', 'p1')).toBeNull();
+    });
+
+    it('does not migrate when cache already populated by snapshot', () => {
+        storage.setItem('bestLap_ms__legacy__p1', '99999');
+        storage.setItem('bestLap_path__legacy__p1', '[[7,7]]');
+        const pm = new PlayerManager();
+        const { client, saved } = fakeClient();
+        pm.attachSessionClient(client, {
+            id: 'sess1', trackId: 't1', carType: null, name: null, lastPose: null,
+            bestLaps: [{ trackId: 't1', bestMs: 25000, pathDownsampled: [], ghostFrames: [], updatedAt: 100 }],
+            updatedAt: 100,
+        });
+        expect(saved).toHaveLength(0);
+        expect(storage.getItem('swaytrace.migrated.bestLap')).toBe('1');
+    });
+
+    it('migrates legacy localStorage best laps on first bootstrap', () => {
+        storage.setItem('bestLap_ms__legacyTrack__p1', '42000');
+        storage.setItem('bestLap_path__legacyTrack__p1', '[[10,20],[30,40]]');
+        storage.setItem('bestLap_ms__anotherTrack__p1', '55000');
+        const pm = new PlayerManager();
+        const { client, saved } = fakeClient();
+        pm.attachSessionClient(client, null);
+        expect(saved).toHaveLength(2);
+        const byTrack = new Map(saved.map((s) => [s.trackId, s]));
+        expect(byTrack.get('legacyTrack')?.bestMs).toBe(42000);
+        expect(byTrack.get('legacyTrack')?.pathDownsampled).toEqual([[10, 20], [30, 40]]);
+        expect(byTrack.get('anotherTrack')?.bestMs).toBe(55000);
+        expect(storage.getItem('swaytrace.migrated.bestLap')).toBe('1');
+        // Subsequent bootstrap (e.g. tab reload, but stale flag) does NOT re-upload.
+        const pm2 = new PlayerManager();
+        const { client: c2, saved: s2 } = fakeClient();
+        pm2.attachSessionClient(c2, null);
+        expect(s2).toHaveLength(0);
+    });
+
+    it('POSTs new best laps and updates the cache', () => {
+        const pm = new PlayerManager();
+        const { client, saved } = fakeClient();
+        pm.attachSessionClient(client, null);
+        // Drive saveBest through the public surface — exposed only via
+        // `updateLapTiming`, but we use the test hook getBestFor +
+        // mutate via a private cast for unit isolation.
+        (pm as any).saveBest('t1', 'p1', 30000, [[1, 1]]);
+        expect(pm.getBestFor('t1', 'p1')).toBe(30000);
+        expect(saved).toHaveLength(1);
+        expect(saved[0]).toMatchObject({ trackId: 't1', bestMs: 30000, pathDownsampled: [[1, 1]] });
+    });
+});

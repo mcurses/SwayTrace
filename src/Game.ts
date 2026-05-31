@@ -239,6 +239,10 @@ class Game {
         if (this.sessionSnapshot?.carType) {
             this.state.updateCarType(this.sessionSnapshot.carType);
         }
+        // E28.4 — seed PlayerManager's best-lap cache from the snapshot
+        // BEFORE the first loadTrack so the lap counter, ghost, and
+        // best-lap HUD start with the saved values instead of fresh-zero.
+        this.playerManager.attachSessionClient(this.sessionClient, this.sessionSnapshot);
 
         this.scheduler.add('save', SCHEDULER_INTERVALS.saveSessionMs, () => {
             this.state.persist();

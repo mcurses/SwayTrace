@@ -111,10 +111,10 @@ One-time migration: if `localStorage.getItem('bestLap_ms__*')` exists,
 upload each to the server on first bootstrap; mark `swaytrace.migrated.bestLap = 1`.
 
 ### Acceptance
-- [ ] `getBestFor` reads from in-memory cache populated by the bootstrap snapshot (no localStorage reads remain in the hot path).
-- [ ] Lap completion POSTs to `/session/:id/best-lap`; failures log a warn but don't break gameplay.
-- [ ] Migration runs once per session, uploads each localStorage best-lap entry, then sets the migrated flag.
-- [ ] Jest test covers cache hit + cache update on save.
+- [x] `getBestFor` reads from in-memory cache populated by the bootstrap snapshot (no localStorage reads remain in the hot path).
+- [x] Lap completion POSTs to `/session/:id/best-lap`; failures log a warn but don't break gameplay.
+- [x] Migration runs once per session, uploads each localStorage best-lap entry, then sets the migrated flag.
+- [x] Jest test covers cache hit + cache update on save.
 
 ---
 

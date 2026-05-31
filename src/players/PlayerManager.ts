@@ -7,6 +7,9 @@ import { LapCounter } from "../race/LapCounter";
 import Track from "../components/Playfield/Track";
 import CarData from "../components/Car/CarData";
 import Session from "../components/Session/Session";
+import { BestLapEntry, SessionClient, SessionSnapshot } from "../net/SessionClient";
+
+const MIGRATION_FLAG_KEY = 'swaytrace.migrated.bestLap';
 
 export interface LapTimingResult {
     crossedStart: boolean;
@@ -32,6 +35,13 @@ export class PlayerManager {
     private lapCounter: LapCounter | null = null;
     private currentLapTrace: Array<{x: number, y: number}> = [];
     private lastCompletedTrace: Array<{x: number, y: number}> | null = null;
+
+    // E28.4 — server-backed best-lap cache. Keys are trackId/trackName
+    // (the same string the runtime passes to getBestFor today). Seeded
+    // from the bootstrap snapshot; updated locally + POSTed on every
+    // new best lap.
+    private bestLapCache: Map<string, BestLapEntry> = new Map();
+    private sessionClient: SessionClient | null = null;
 
     getPlayers(): { [key: string]: Player } {
         return this.players;
@@ -224,42 +234,113 @@ export class PlayerManager {
         }
     }
 
+    /**
+     * E28.4 — install the session client and pre-warm the cache from
+     * the bootstrap snapshot. Called once during Game.setup before any
+     * gameplay starts so getBestFor / getBestPathFor return the
+     * persisted values for the very first frame.
+     *
+     * Also kicks the one-shot migration: if the snapshot has no best
+     * laps yet AND localStorage still has the legacy entries AND we
+     * haven't migrated before, upload everything we find then set the
+     * migration flag.
+     */
+    attachSessionClient(client: SessionClient, snapshot: SessionSnapshot | null): void {
+        this.sessionClient = client;
+        this.bestLapCache.clear();
+        if (snapshot) {
+            for (const lap of snapshot.bestLaps) {
+                this.bestLapCache.set(lap.trackId, lap);
+            }
+        }
+        this.maybeMigrateLegacyBestLaps();
+    }
+
     getBestFor(trackName: string, playerId: string): number | null {
         return this.loadBestMs(trackName, playerId);
     }
 
     getBestPathFor(trackName: string, playerId: string): Array<[number, number]> | null {
-        try {
-            const key = `bestLap_path__${trackName}__${playerId}`;
-            const stored = localStorage.getItem(key);
-            return stored ? JSON.parse(stored) : null;
-        } catch (error) {
-            console.warn('Failed to load best lap path:', error);
-            return null;
+        const cached = this.bestLapCache.get(trackName);
+        return cached ? cached.pathDownsampled : null;
+    }
+
+    private loadBestMs(trackName: string, _playerId: string): number | null {
+        const cached = this.bestLapCache.get(trackName);
+        return cached ? cached.bestMs : null;
+    }
+
+    private saveBest(trackName: string, _playerId: string, ms: number, pathPoints: Array<[number, number]>): void {
+        const existing = this.bestLapCache.get(trackName);
+        const entry: BestLapEntry = {
+            trackId: trackName,
+            bestMs: ms,
+            pathDownsampled: pathPoints,
+            ghostFrames: existing?.ghostFrames ?? [],
+            updatedAt: Date.now(),
+        };
+        this.bestLapCache.set(trackName, entry);
+        if (this.sessionClient) {
+            this.sessionClient.saveBestLap({
+                trackId: trackName,
+                bestMs: ms,
+                pathDownsampled: pathPoints,
+                ghostFrames: entry.ghostFrames,
+            }).catch((err) => console.warn('saveBest server POST failed', err));
         }
     }
 
-    private loadBestMs(trackName: string, playerId: string): number | null {
+    /**
+     * One-shot localStorage → server upload for the legacy
+     * `bestLap_ms__*` / `bestLap_path__*` entries. Runs once per
+     * sessionStorage (gated by the migration flag), and only when the
+     * server hasn't already seen this session before — so re-installing
+     * the app on a fresh tab keeps the original-tab's best laps.
+     */
+    private maybeMigrateLegacyBestLaps(): void {
+        if (!this.sessionClient) return;
+        let storage: Storage;
         try {
-            const key = `bestLap_ms__${trackName}__${playerId}`;
-            const stored = localStorage.getItem(key);
-            return stored ? parseInt(stored, 10) : null;
-        } catch (error) {
-            console.warn('Failed to load best lap time:', error);
-            return null;
+            if (typeof window === 'undefined' || !window.localStorage) return;
+            storage = window.localStorage;
+        } catch {
+            return;
         }
-    }
-
-    private saveBest(trackName: string, playerId: string, ms: number, pathPoints: Array<[number, number]>): void {
-        try {
-            const msKey = `bestLap_ms__${trackName}__${playerId}`;
-            const pathKey = `bestLap_path__${trackName}__${playerId}`;
-            
-            localStorage.setItem(msKey, String(ms));
-            localStorage.setItem(pathKey, JSON.stringify(pathPoints));
-        } catch (error) {
-            console.error('Failed to save best lap:', error);
+        if (storage.getItem(MIGRATION_FLAG_KEY)) return;
+        if (this.bestLapCache.size > 0) {
+            storage.setItem(MIGRATION_FLAG_KEY, '1');
+            return;
         }
+        const msPrefix = 'bestLap_ms__';
+        const pathPrefix = 'bestLap_path__';
+        for (let i = 0; i < storage.length; i++) {
+            const key = storage.key(i);
+            if (!key || !key.startsWith(msPrefix)) continue;
+            const rest = key.slice(msPrefix.length);
+            const sepIdx = rest.lastIndexOf('__');
+            if (sepIdx < 0) continue;
+            const trackName = rest.slice(0, sepIdx);
+            const ms = parseInt(storage.getItem(key) ?? '', 10);
+            if (!Number.isFinite(ms) || ms <= 0) continue;
+            const pathRaw = storage.getItem(`${pathPrefix}${rest}`);
+            let path: Array<[number, number]> = [];
+            try { if (pathRaw) path = JSON.parse(pathRaw); } catch { /* ignore */ }
+            const entry: BestLapEntry = {
+                trackId: trackName,
+                bestMs: ms,
+                pathDownsampled: path,
+                ghostFrames: [],
+                updatedAt: Date.now(),
+            };
+            this.bestLapCache.set(trackName, entry);
+            this.sessionClient.saveBestLap({
+                trackId: trackName,
+                bestMs: ms,
+                pathDownsampled: path,
+                ghostFrames: [],
+            }).catch((err) => console.warn('legacy best-lap migration POST failed', err));
+        }
+        storage.setItem(MIGRATION_FLAG_KEY, '1');
     }
 
     private downsample(points: Array<{x: number, y: number}>): Array<[number, number]> {
