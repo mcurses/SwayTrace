@@ -73,7 +73,7 @@ const DEFAULT_BULB_HEIGHT = 28;
 // 0.5 of road width = ~360 world units for a 720-wide road; floor
 // 200 keeps very narrow tracks visible. Adjacent lamps (spacing
 // 1200) no longer overlap → focused "pool" feel.
-const DEFAULT_RADIUS_FACTOR = 0.5;
+const DEFAULT_RADIUS_FACTOR = 0.8;
 const MIN_RADIUS = 200;
 const DEFAULT_COLOR = 'rgb(255, 220, 150)';
 
