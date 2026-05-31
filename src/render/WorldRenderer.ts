@@ -5,7 +5,7 @@ import { ParticleSystem } from "../particles/ParticleSystem";
 import MiniMap from "../components/Playfield/MiniMap";
 import Player from "../components/Player/Player";
 import { LapCounter } from "../race/LapCounter";
-import Track, { buildCarvePolygon } from "../components/Playfield/Track";
+import Track from "../components/Playfield/Track";
 import { Dimensions } from "../utils/Utils";
 import { REMOTE_INTERPOLATION_DELAY_MS } from "../net/NetworkController";
 import { TrackDecoration } from "../editor/EditorState";
@@ -2395,28 +2395,53 @@ export class WorldRenderer {
                     // can store in too-small editor units).
                     const wr = track.getLightingWorldRect() ?? { x: 0, y: 0, w: track.mapSize.width, h: track.mapSize.height };
                     ctx.save();
-                    // P084 — exclude ramp polygons from the flat-parallax
-                    // composite. The ramp area gets perspective-correct
-                    // light via the warp pass in drawRampSurfaces below;
-                    // letting the flat composite ALSO paint into the
-                    // ramp footprint produces the "flat sheet of paper
-                    // hovering over a sloped sheet of paper" gap the
-                    // user kept seeing. Evenodd fill rule on a clip path
-                    // made of (huge outer rect) + (ramp carve cutouts)
-                    // = everywhere except inside ramps.
+                    // P084 v4 — cut the warped-ramp's SCREEN footprint
+                    // out of the flat-parallax lit composite. World-coord
+                    // clipping doesn't work because the ramp's screen
+                    // area uses MIXED kLo/kHi per vertex (see drawRampSurfaces)
+                    // while this drawImage uses uniform layer-L parallax,
+                    // so the same world coord lands at different screen
+                    // positions for the two passes. Build the clip in
+                    // screen space using each ramp's actual warp corners,
+                    // then evenodd-clip to "everywhere except inside any
+                    // ramp screen polygon".
                     const ramps = track.getRampPolygons();
                     const layerRamps = ramps.filter(r => r.fromLayer === L || r.toLayer === L);
                     if (layerRamps.length > 0) {
+                        const prevTransform = ctx.getTransform();
+                        ctx.setTransform(1, 0, 0, 1, 0, 0);
                         const clip = new Path2D();
-                        clip.rect(wr.x - 1e5, wr.y - 1e5, wr.w + 2e5, wr.h + 2e5);
+                        clip.rect(0, 0, this.canvasSizeRef.width, this.canvasSizeRef.height);
                         for (const ramp of layerRamps) {
-                            const isFromCanvas = ramp.fromLayer === L;
-                            const carve = buildCarvePolygon(ramp.polygon, ramp.renderExtension, isFromCanvas);
-                            clip.moveTo(carve[0][0], carve[0][1]);
-                            for (let i = 1; i < carve.length; i++) clip.lineTo(carve[i][0], carve[i][1]);
+                            const polyR = ramp.polygon;
+                            if (polyR.length < 4) continue;
+                            const lo = Math.min(ramp.fromLayer, ramp.toLayer);
+                            const hi = Math.max(ramp.fromLayer, ramp.toLayer);
+                            const kLo = worldScale * factorForLayer(lo);
+                            const kHi = worldScale * factorForLayer(hi);
+                            const fromIsLo = ramp.fromLayer === lo;
+                            const kFor = (idx: number) => {
+                                const isFromSide = idx === 0 || idx === 3;
+                                const onLowSide = isFromSide ? fromIsLo : !fromIsLo;
+                                return onLowSide ? kLo : kHi;
+                            };
+                            const project = (idx: number): [number, number] => {
+                                const k = kFor(idx);
+                                return [
+                                    canvasCenterX + (polyR[idx][0] - pivotX) * k,
+                                    canvasCenterY + (polyR[idx][1] - pivotY) * k,
+                                ];
+                            };
+                            const s0 = project(0), s1 = project(1);
+                            const s2 = project(2), s3 = project(3);
+                            clip.moveTo(s0[0], s0[1]);
+                            clip.lineTo(s1[0], s1[1]);
+                            clip.lineTo(s2[0], s2[1]);
+                            clip.lineTo(s3[0], s3[1]);
                             clip.closePath();
                         }
                         ctx.clip(clip, 'evenodd');
+                        ctx.setTransform(prevTransform);
                     }
                     ctx.globalCompositeOperation = 'screen';
                     ctx.globalAlpha = nightStrength;
