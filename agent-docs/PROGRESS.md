@@ -30,3 +30,4 @@ Last synced: 2026-05-29
 | 23 | ghost-lap | 4/4 | Complete (2026-05-30 — drive against your own best-lap ghost; default ON, restart per start-line crossing, vanish on finish; awaits user drive-test) |
 | 24 | street-lamps | 4/4 | Complete (2026-05-30 — auto-placed lamps + WebGL2 point-light night shadows w/ bridge occluder projection; day shadows free; 200ms perf gate + editor Rebake button; awaits user drive-test) |
 | 25 | realistic-lamp-light | 4/4 | Complete (2026-05-31 — light masked to road via destination-in at bake time, lamps placed via checkpoint .a/.b road-edge intersections, per-layer z-order, runtime car shadow with destination-out per visible lamp; awaits user drive-test) |
+| 26 | lighting-verification | 0/2 | In Progress (2026-05-31 — Playwright probe with C0–C9 assertions + iterate lamp/lighting code until probe is green; autonomous, no per-screenshot loop) |

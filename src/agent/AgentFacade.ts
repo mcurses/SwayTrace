@@ -525,6 +525,26 @@ export class AgentFacade {
         return { t: this.game.getActiveTimeOfDay(), auto: this.game.isDayCycleAuto() };
     }
 
+    /** E26 — list the auto-placed street lamps for the current track. */
+    getStreetLamps(): Array<{ x: number; y: number; layer: number; radius: number; bulbHeight: number }> {
+        const track = this.game['track'];
+        if (!track || typeof track.getStreetLamps !== 'function') return [];
+        return track.getStreetLamps().map((l: any) => ({
+            x: l.x,
+            y: l.y,
+            layer: l.layer,
+            radius: l.radius,
+            bulbHeight: l.bulbHeight,
+        }));
+    }
+
+    /** E26 — force a fresh lighting bake regardless of the 200ms gate. */
+    rebakeLighting(): number {
+        const track = this.game['track'];
+        if (!track || typeof track.bakeLighting !== 'function') return -1;
+        return track.bakeLighting(true);
+    }
+
     /**
      * E15 follow-up — parallax-aware composite sample for a specific
      * layer. Layer canvases are rendered with a per-layer parallax

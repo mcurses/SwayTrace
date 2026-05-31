@@ -1084,10 +1084,13 @@ export class WorldRenderer {
         const car = localPlayer.car;
         const carLayer = car.layer ?? 0;
         if (carLayer !== receiverLayer) return lit;
-        // Collect nearby lamps on this layer.
+        // Collect nearby lamps that ILLUMINATE this receiver.
+        // E26: lamp.layer = roadLayer + 1 (lamps sit one layer above
+        // the road they border), so a lamp lights this receiver iff
+        // lamp.layer > receiverLayer.
         const inRange: typeof streetLamps[number][] = [];
         for (const lamp of streetLamps) {
-            if (lamp.layer !== receiverLayer) continue;
+            if (lamp.layer <= receiverLayer) continue;
             const dx = lamp.x - car.position.x;
             const dy = lamp.y - car.position.y;
             if (dx * dx + dy * dy > lamp.radius * lamp.radius) continue;

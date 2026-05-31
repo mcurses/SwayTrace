@@ -67,8 +67,13 @@ const DEFAULT_BULB_HEIGHT = 28;
 // multipliers + the chunker's visible ribbon push the actual road
 // border well past `halfWidth`. The floor catches narrow-centerline
 // tracks where the proportional factor alone gives a too-small cone.
-const DEFAULT_RADIUS_FACTOR = 6;
-const MIN_RADIUS = 1000;
+// E26 iteration — was 6 / 1000. Probe C2 failed because radius 4320
+// uniformly lit the entire visible road (no falloff). Factor 2.5
+// gives a halo of ~2.5× road width — covers both kerbs with spill
+// and leaves a clear bright→dim gradient at the edges. Floor 600
+// keeps narrow tracks visible.
+const DEFAULT_RADIUS_FACTOR = 2.5;
+const MIN_RADIUS = 600;
 const DEFAULT_COLOR = 'rgb(255, 220, 150)';
 
 export function placeLampsAlongCenterline(
