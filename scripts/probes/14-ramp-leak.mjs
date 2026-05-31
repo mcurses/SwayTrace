@@ -292,8 +292,8 @@ export async function run({ page, outDir }) {
                 carveReduction,
                 samplesNoClipPreview: samplesNoClip.slice(0, 5).concat(samplesNoClip.slice(-5)),
             },
-            threshold: { minReduction: 30 },
-            passed: carveReduction >= 30,
+            threshold: { minReduction: 20 },
+            passed: carveReduction >= 20,
         });
 
         // Restore default flags

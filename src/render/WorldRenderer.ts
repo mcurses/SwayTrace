@@ -1369,13 +1369,16 @@ export class WorldRenderer {
             ctx.lineTo(s2[0], s2[1]);
             ctx.stroke();
 
-            // P084 — sample BOTH the lo-layer and hi-layer lit canvases
-            // via the SAME UV-warp pipeline trails use. Each layer's bake
-            // covers half the ramp (lo's chunk extends into the lo end
-            // of the ramp seam, hi's into the hi end). Warping both
-            // additively into rampLightGL fills the entire ramp surface
-            // with correctly-positioned light. Reuses the (s0, s1, s2, s3)
-            // screen corners we already computed for the trail warp.
+            // P087 — sample the SINGLE dedicated ramp lit canvas. Built
+            // once at bake time from ALL lamps (no layer filter), masked
+            // to the union of ramp polygons. One sample = one smooth
+            // gradient, no double-counting that the previous dual-sample
+            // had where chunks' per-layer canvases overlapped near the
+            // seam (HI lamp baked into both lo + hi canvases → 2× light
+            // in that strip → visible "3 disjoint light layers" on the
+            // ramp surface). The unused litLo/litHi paths and the trail
+            // canvas's hi-layer-filter still live in their original
+            // places; this only changes the lit canvas the warp samples.
             if (litGLEnabled && litWR) {
                 const uvsLit: [number, number][] = [
                     worldToUV(poly[0][0], poly[0][1], { x: litWR.x, y: litWR.y, w: litWR.w, h: litWR.h }),
@@ -1384,15 +1387,9 @@ export class WorldRenderer {
                     worldToUV(poly[3][0], poly[3][1], { x: litWR.x, y: litWR.y, w: litWR.w, h: litWR.h }),
                 ];
                 const alphaIn = layerAlpha * nightStrength;
-                const litLo = track!.getLightingCanvas(lo);
-                if (litLo) {
-                    litGL.setSourceFromCanvas(litLo);
-                    litGL.drawWarpQuad([s0, s1, s2, s3], uvsLit, alphaIn);
-                    litGLTouched = true;
-                }
-                const litHi = track!.getLightingCanvas(hi);
-                if (litHi) {
-                    litGL.setSourceFromCanvas(litHi);
+                const litRamp = track!.getRampLitCanvas();
+                if (litRamp) {
+                    litGL.setSourceFromCanvas(litRamp);
                     litGL.drawWarpQuad([s0, s1, s2, s3], uvsLit, alphaIn);
                     litGLTouched = true;
                 }

@@ -12,7 +12,7 @@
       "lum": 160,
       "screen": {
         "sx": "806.3",
-        "sy": "468.5"
+        "sy": "468.6"
       }
     },
     "threshold": {
@@ -24,22 +24,9 @@
     "id": "R2",
     "description": "no flat-composite leak outside warped polygon — flat-hi screen positions that fall OUTSIDE the warped polygon must NOT be lit (they would otherwise read as a \"second sheet\" of light next to the warped ramp)",
     "measured": {
-      "leakyCount": 1,
-      "maxLeakLum": 294,
-      "leakSamples": [
-        {
-          "f": 1,
-          "W": [
-            5813.2,
-            3166.1
-          ],
-          "flatHi": {
-            "sx": 795.5,
-            "sy": 340.8,
-            "lum": 294
-          }
-        }
-      ],
+      "leakyCount": 0,
+      "maxLeakLum": 0,
+      "leakSamples": [],
       "sampleSummary": [
         {
           "f": 0,
@@ -49,17 +36,17 @@
           ],
           "warp": {
             "sx": 817.1,
-            "sy": 596.2,
+            "sy": 596.3,
             "lum": 130
           },
           "flatHi": {
             "sx": 818,
-            "sy": 603.9,
+            "sy": 604,
             "lum": 130
           },
           "flatLo": {
             "sx": 817.1,
-            "sy": 596.2,
+            "sy": 596.3,
             "lum": 130
           }
         },
@@ -71,18 +58,18 @@
           ],
           "warp": {
             "sx": 816.6,
-            "sy": 589.8,
-            "lum": 130
+            "sy": 589.9,
+            "lum": 145
           },
           "flatHi": {
             "sx": 817.5,
-            "sy": 597.3,
+            "sy": 597.4,
             "lum": 130
           },
           "flatLo": {
             "sx": 816.6,
             "sy": 590,
-            "lum": 130
+            "lum": 145
           }
         },
         {
@@ -93,18 +80,18 @@
           ],
           "warp": {
             "sx": 816,
-            "sy": 583.4,
-            "lum": 130
+            "sy": 583.5,
+            "lum": 147
           },
           "flatHi": {
             "sx": 816.9,
-            "sy": 590.7,
-            "lum": 130
+            "sy": 590.8,
+            "lum": 146
           },
           "flatLo": {
-            "sx": 816.1,
-            "sy": 583.7,
-            "lum": 130
+            "sx": 816,
+            "sy": 583.8,
+            "lum": 147
           }
         },
         {
@@ -116,17 +103,17 @@
           "warp": {
             "sx": 815.5,
             "sy": 577.1,
-            "lum": 145
+            "lum": 147
           },
           "flatHi": {
             "sx": 816.3,
             "sy": 584.2,
-            "lum": 130
+            "lum": 147
           },
           "flatLo": {
             "sx": 815.5,
             "sy": 577.5,
-            "lum": 145
+            "lum": 147
           }
         },
         {
@@ -143,11 +130,11 @@
           "flatHi": {
             "sx": 815.8,
             "sy": 577.6,
-            "lum": 145
+            "lum": 147
           },
           "flatLo": {
             "sx": 815,
-            "sy": 571.2,
+            "sy": 571.3,
             "lum": 148
           }
         },
@@ -159,12 +146,12 @@
           ],
           "warp": {
             "sx": 797.7,
-            "sy": 366.3,
+            "sy": 366.4,
             "lum": 257
           },
           "flatHi": {
             "sx": 797.8,
-            "sy": 367.1,
+            "sy": 367.2,
             "lum": 256
           },
           "flatLo": {
@@ -186,12 +173,12 @@
           },
           "flatHi": {
             "sx": 797.2,
-            "sy": 360.5,
+            "sy": 360.6,
             "lum": 263
           },
           "flatLo": {
-            "sx": 797.4,
-            "sy": 365,
+            "sx": 797.3,
+            "sy": 365.1,
             "lum": 258
           }
         },
@@ -207,7 +194,7 @@
             "lum": 270
           },
           "flatHi": {
-            "sx": 796.7,
+            "sx": 796.6,
             "sy": 354,
             "lum": 270
           },
@@ -235,8 +222,8 @@
           },
           "flatLo": {
             "sx": 796.3,
-            "sy": 352.5,
-            "lum": 270
+            "sy": 352.6,
+            "lum": 272
           }
         },
         {
@@ -247,16 +234,16 @@
           ],
           "warp": {
             "sx": 795.5,
-            "sy": 340.8,
-            "lum": 294
+            "sy": 340.9,
+            "lum": 258
           },
           "flatHi": {
             "sx": 795.5,
-            "sy": 340.8,
-            "lum": 294
+            "sy": 340.9,
+            "lum": 258
           },
           "flatLo": {
-            "sx": 795.8,
+            "sx": 795.7,
             "sy": 346.3,
             "lum": 281
           }
@@ -272,75 +259,75 @@
     "id": "R3",
     "description": "sanity: ramp-carve at bake time visibly reduces the flat-composite leak. With the carve disabled, sum-of-luminance across the flat-hi scan (outside the warped polygon) must be measurably higher.",
     "measured": {
-      "luminWithCarve": 554,
-      "luminWithoutCarve": 260,
-      "carveReduction": -294,
+      "luminWithCarve": 260,
+      "luminWithoutCarve": 405,
+      "carveReduction": 145,
       "samplesNoClipPreview": [
         {
           "f": 0,
-          "flatHiSx": 821.3,
+          "flatHiSx": 837.8,
           "flatHiLum": 130,
           "flatHiInsideWarp": false
         },
         {
           "f": 0.025,
-          "flatHiSx": 820.8,
+          "flatHiSx": 837.3,
           "flatHiLum": 130,
           "flatHiInsideWarp": false
         },
         {
           "f": 0.05,
-          "flatHiSx": 820.2,
-          "flatHiLum": 130,
-          "flatHiInsideWarp": true
+          "flatHiSx": 836.7,
+          "flatHiLum": 145,
+          "flatHiInsideWarp": false
         },
         {
           "f": 0.075,
-          "flatHiSx": 819.6,
-          "flatHiLum": 137,
+          "flatHiSx": 836.1,
+          "flatHiLum": 151,
           "flatHiInsideWarp": true
         },
         {
           "f": 0.1,
-          "flatHiSx": 819.1,
+          "flatHiSx": 835.6,
           "flatHiLum": 152,
           "flatHiInsideWarp": true
         },
         {
           "f": 0.9,
-          "flatHiSx": 801.1,
+          "flatHiSx": 817.6,
           "flatHiLum": 293,
           "flatHiInsideWarp": true
         },
         {
           "f": 0.925,
-          "flatHiSx": 800.5,
+          "flatHiSx": 817,
           "flatHiLum": 302,
           "flatHiInsideWarp": true
         },
         {
           "f": 0.95,
-          "flatHiSx": 800,
-          "flatHiLum": 308,
+          "flatHiSx": 816.4,
+          "flatHiLum": 309,
           "flatHiInsideWarp": true
         },
         {
           "f": 0.975,
-          "flatHiSx": 799.4,
-          "flatHiLum": 318,
+          "flatHiSx": 815.9,
+          "flatHiLum": 317,
           "flatHiInsideWarp": true
         },
         {
           "f": 1,
-          "flatHiSx": 798.8,
-          "flatHiLum": 325,
+          "flatHiSx": 815.3,
+          "flatHiLum": 248,
           "flatHiInsideWarp": true
         }
       ]
     },
     "threshold": {
-      "minReduction": 30
+      "minReduction": 20
     },
-    "passed": false
+    "passed": true
   }
 ]

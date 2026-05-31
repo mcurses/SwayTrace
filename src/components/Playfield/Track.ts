@@ -190,6 +190,13 @@ class Track {
     // paint inside the ramp area at any parallax. The original
     // (lightingCanvases) stays intact for the per-ramp warp sampler.
     private lightingCanvasesForFlat: Map<number, HTMLCanvasElement> = new Map();
+    // P087 — single dedicated lit canvas for the per-ramp WARP sampler.
+    // Baked from ALL lamps (no layer filter), masked to the union of all
+    // ramp polygons. Replaces the dual sample of per-layer canvases that
+    // double-counted lamps in the chunk-overlap zone (HI lamp baked into
+    // BOTH lo and hi canvases → 2× contribution where chunks overlap →
+    // visible "3 disjoint light layers" artifact on the ramp surface).
+    private rampLitCanvas: HTMLCanvasElement | null = null;
     private lightingBakeMs: number | null = null;
     private lightingGL: PointLightGL | null = null;
     private lightingTrackName: string = '';
@@ -501,6 +508,7 @@ class Track {
         }
         this.lightingCanvases.clear();
         this.lightingCanvasesForFlat.clear();
+        this.rampLitCanvas = null;
     }
 
     /** E24.1 — auto-placed street lamps from the current centerline. */
@@ -527,6 +535,17 @@ class Track {
      */
     public getLightingCanvasForFlat(layer: number): HTMLCanvasElement | null {
         return this.lightingCanvasesForFlat.get(layer) ?? this.lightingCanvases.get(layer) ?? null;
+    }
+
+    /**
+     * P087 — single lit canvas for the per-ramp warp sampler. Baked from
+     * ALL lamps (not filtered by layer), masked to the union of ramp
+     * polygons. Sampled ONCE in drawRampSurfaces' warp pass so the ramp
+     * surface receives one continuous lamp gradient — no double-count of
+     * lamps that landed in BOTH adjacent chunks' per-layer canvases.
+     */
+    public getRampLitCanvas(): HTMLCanvasElement | null {
+        return this.rampLitCanvas;
     }
 
     public getLastLightingBakeMs(): number | null {
@@ -557,6 +576,7 @@ class Track {
         if (this.streetLamps.length === 0) {
             this.lightingCanvases.clear();
         this.lightingCanvasesForFlat.clear();
+        this.rampLitCanvas = null;
             return -1;
         }
         // Lazy-init GL helper (no-op when WebGL2 unavailable).
@@ -586,6 +606,7 @@ class Track {
             : Date.now();
         this.lightingCanvases.clear();
         this.lightingCanvasesForFlat.clear();
+        this.rampLitCanvas = null;
 
         // E27 — compute the bake worldRect from the ACTUAL extent of
         // lamps + their radii instead of trusting this.mapSize. For
@@ -703,6 +724,38 @@ class Track {
         }
         this.lightingWorldRect = worldRect;
 
+        // P087 — bake the dedicated ramp lighting canvas. Single bake
+        // pass with ALL lamps at a receiver Z that averages the layers
+        // each ramp spans. Masked to the union of ramp polygons (in
+        // world coords) so it only has alpha where the ramp surface is.
+        if (this.rampPolygons.length > 0 && this.lightingGL) {
+            let zSum = 0, zN = 0;
+            for (const r of this.rampPolygons) {
+                zSum += (r.fromLayer + r.toLayer) * 0.5;
+                zN++;
+            }
+            const rampReceiverZ = (zN > 0 ? zSum / zN : 0) * HEIGHT_PER_LAYER_FOR_LIGHTING;
+            const rampLights: PointLight[] = this.streetLamps.map(l => ({
+                x: l.x,
+                y: l.y,
+                height: l.layer * HEIGHT_PER_LAYER_FOR_LIGHTING + l.bulbHeight,
+                radius: l.radius,
+                colorCss: l.colorCss,
+            }));
+            // No occluders for the ramp bake — bridges/obstacles cast
+            // their own shadows separately; the ramp surface lighting
+            // should be a clean continuous gradient from every lamp.
+            const baked = this.lightingGL.bake(
+                rampLights, [],
+                rampReceiverZ, worldRect,
+                { width: bakeW, height: bakeH },
+            );
+            if (baked) {
+                this.maskBakedToRampPolygons(baked, bakeW, bakeH, worldRect);
+                this.rampLitCanvas = baked;
+            }
+        }
+
         const endedAt = (typeof performance !== 'undefined' && performance.now)
             ? performance.now()
             : Date.now();
@@ -777,6 +830,40 @@ class Track {
         // for the FLAT per-layer composite (P086). Sampling the ramp
         // surface itself uses this original, untouched canvas so the
         // RampTrailGL warp pass still has light to paint onto the ramp.
+    }
+
+    /**
+     * P087 — mask `baked` to the UNION of all ramp polygons (world
+     * coords). Used by the per-ramp warp sampler so the ramp surface
+     * gets light only where the ramp surface actually is.
+     */
+    private maskBakedToRampPolygons(
+        baked: HTMLCanvasElement,
+        bakeW: number,
+        bakeH: number,
+        worldRect: { x: number; y: number; w: number; h: number },
+    ): void {
+        const ctx = baked.getContext('2d');
+        if (!ctx || this.rampPolygons.length === 0) return;
+        const sxScale = bakeW / worldRect.w;
+        const syScale = bakeH / worldRect.h;
+        const ox = worldRect.x;
+        const oy = worldRect.y;
+        const path = new Path2D();
+        for (const ramp of this.rampPolygons) {
+            const p = ramp.polygon;
+            if (p.length < 4) continue;
+            path.moveTo((p[0][0] - ox) * sxScale, (p[0][1] - oy) * syScale);
+            for (let i = 1; i < p.length; i++) {
+                path.lineTo((p[i][0] - ox) * sxScale, (p[i][1] - oy) * syScale);
+            }
+            path.closePath();
+        }
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-in';
+        ctx.fillStyle = 'rgb(0,0,0)';
+        ctx.fill(path);
+        ctx.restore();
     }
 
     /**
