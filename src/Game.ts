@@ -978,6 +978,7 @@ class Game {
                 shadowStrength: this.currentShadowStrength,
             }),
             getShadowStats: () => this.worldRenderer?.getLastShadowStats() ?? [],
+            rebakeLighting: () => this.track?.bakeLighting?.(true) ?? -1,
         });
 
         // Always expose a one-shot light readout on window so the user can

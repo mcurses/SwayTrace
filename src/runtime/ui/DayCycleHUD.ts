@@ -26,6 +26,9 @@ interface DayCycleHooks {
     getLightReadout?: () => { angle: number; elevation: number; shadowStrength: number };
     // P024 — per-layer shadow state (last rendered frame).
     getShadowStats?: () => readonly ShadowStatRow[];
+    // P085 — force a fresh lighting bake. Returns the bake ms, or -1 if
+    // the bake was skipped (no lamps / WebGL2 unavailable).
+    rebakeLighting?: () => number;
 }
 
 const RESOLUTION = 1000; // slider integer range; t = value / RESOLUTION
@@ -122,6 +125,48 @@ export class DayCycleHUD {
         footer.appendChild(this.statusLabel);
         footer.appendChild(this.resumeBtn);
         this.container.appendChild(footer);
+
+        // P085 — Rebake Lighting button. Hot-reloads the per-layer light
+        // bake without leaving the game; useful after tweaking
+        // streetLamps constants or moving the camera into a fresh
+        // visible area whose bake needs refreshing.
+        if (this.hooks.rebakeLighting) {
+            const rebakeRow = document.createElement('div');
+            Object.assign(rebakeRow.style, {
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginTop: '4px',
+            });
+            const rebakeLabel = document.createElement('span');
+            rebakeLabel.textContent = 'Lighting';
+            rebakeLabel.style.color = '#888';
+            const rebakeBtn = document.createElement('button');
+            rebakeBtn.textContent = 'Rebake';
+            Object.assign(rebakeBtn.style, {
+                background: 'transparent',
+                border: '1px solid rgba(255, 255, 255, 0.25)',
+                color: '#ddd',
+                padding: '2px 6px',
+                font: '10px monospace',
+                cursor: 'pointer',
+                borderRadius: '3px',
+            });
+            rebakeBtn.addEventListener('click', () => {
+                const ms = this.hooks.rebakeLighting!();
+                rebakeLabel.textContent = ms >= 0
+                    ? `baked ${Math.round(ms)}ms`
+                    : 'no lamps';
+                rebakeLabel.style.color = ms >= 0 ? '#a3e635' : '#888';
+                window.setTimeout(() => {
+                    rebakeLabel.textContent = 'Lighting';
+                    rebakeLabel.style.color = '#888';
+                }, 2000);
+            });
+            rebakeRow.appendChild(rebakeLabel);
+            rebakeRow.appendChild(rebakeBtn);
+            this.container.appendChild(rebakeRow);
+        }
 
         // Optional readout: live light angle / elevation / shadow strength.
         // Useful for diagnosing shadow-visibility bugs without DevTools.
