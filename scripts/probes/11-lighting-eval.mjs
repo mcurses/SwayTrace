@@ -95,7 +95,7 @@ export async function run({ page, outDir }) {
         // on-road-edge point. The "anchor" probe point is 30 units
         // inward (into the road).
         //
-        // P083 — pick a lamp whose lit-canvas position actually has
+        // E27.3 — pick a lamp whose lit-canvas position actually has
         // light (the chunk classifier sometimes labels segments
         // differently from the centerline annotation, so a lamp whose
         // ANNOTATION says layer-0 can sit over a layer-2 chunk → the
@@ -133,7 +133,7 @@ export async function run({ page, outDir }) {
         const txn = tDx / tLen, tyn = tDy / tLen;
         const nxn = -tyn, nyn = txn;
         const localHalfW = csA.halfWidth * (csA.widthSeries?.[targetSampleIdx] ?? 1);
-        // P083 — find an anchor by scanning the lit-canvas bake around
+        // E27.3 — find an anchor by scanning the lit-canvas bake around
         // the lamp for the brightest pixel within 60 world units. The
         // brightest pixel is guaranteed to be both on-road (alpha > 0
         // after the mask) AND well within the lamp's halo. Avoids the

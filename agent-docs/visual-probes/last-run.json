@@ -1,11 +1,11 @@
 {
-  "at": "2026-05-31T14:26:23.211Z",
+  "at": "2026-05-31T14:50:52.525Z",
   "results": [
     {
-      "name": "11-lighting-eval",
+      "name": "12-hoonicat-render",
       "pass": true,
-      "message": "12/12 assertions passed",
-      "durationMs": 339
+      "message": "hoonicat active, sprite=assets/cars/hoonicat.png, dims={\"width\":35,\"length\":44}",
+      "durationMs": 68
     }
   ]
 }

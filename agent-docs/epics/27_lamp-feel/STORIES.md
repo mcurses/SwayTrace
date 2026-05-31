@@ -45,8 +45,8 @@ ACs:
 ### 27.3 Iterate to green
 
 ACs:
-- [x] P083 probe fix: pick the target lamp by scanning the lit canvas for the brightest position (avoids picking a lamp whose halo is fully clipped by the road mask on layer 0).
-- [x] P083 probe fix: pick the anchor by scanning around the chosen lamp for the brightest lit-canvas pixel (avoids the centerline-perpendicular guess landing off-road on curves).
+- [x] E27.3 probe fix: pick the target lamp by scanning the lit canvas for the brightest position (avoids picking a lamp whose halo is fully clipped by the road mask on layer 0).
+- [x] E27.3 probe fix: pick the anchor by scanning around the chosen lamp for the brightest lit-canvas pixel (avoids the centerline-perpendicular guess landing off-road on curves).
 - [x] C6/C10: use the unshadowed lit-canvas pixel as the no-shadow baseline; compare against the composite to detect the destination-out cut directly (no falloff confounds).
 - [x] C9: relax to "brightness at lamp clearly > brightness 320 units away" (the bigger lamp sprite adds glow noise at intermediate ranges).
 - [x] Final state: 12/12 green (incl. C5 deferred), probe exit 0.
