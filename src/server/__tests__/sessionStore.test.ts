@@ -1,0 +1,105 @@
+import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { SessionStore } from '../sessionStore';
+
+describe('SessionStore', () => {
+    let store: SessionStore;
+
+    beforeEach(() => {
+        store = new SessionStore(':memory:');
+    });
+
+    afterEach(() => {
+        store.close();
+    });
+
+    it('returns null for unknown session', () => {
+        expect(store.getSnapshot('nope')).toBeNull();
+    });
+
+    it('inserts then reads a session', () => {
+        store.upsertSession('s1', { trackId: 't1', carType: 'hoonivan' }, 1000);
+        const snap = store.getSnapshot('s1');
+        expect(snap).toMatchObject({
+            id: 's1',
+            trackId: 't1',
+            carType: 'hoonivan',
+            name: null,
+            lastPose: null,
+            bestLaps: [],
+            updatedAt: 1000,
+        });
+    });
+
+    it('partial upsert preserves unset fields', () => {
+        store.upsertSession('s1', { trackId: 't1', carType: 'hoonivan' }, 1000);
+        store.upsertSession('s1', { lastPose: { x: 10, y: 20, angle: 1.5, layer: 2 } }, 2000);
+        const snap = store.getSnapshot('s1')!;
+        expect(snap.trackId).toBe('t1');
+        expect(snap.carType).toBe('hoonivan');
+        expect(snap.lastPose).toEqual({ x: 10, y: 20, angle: 1.5, layer: 2 });
+        expect(snap.updatedAt).toBe(2000);
+    });
+
+    it('accepts a first best lap', () => {
+        store.upsertSession('s1', { trackId: 't1' }, 1000);
+        const accepted = store.upsertBestLap('s1', {
+            trackId: 't1', bestMs: 30000, pathDownsampled: [[1, 2], [3, 4]], ghostFrames: [{ t: 0 }],
+        }, 1100);
+        expect(accepted).toBe(true);
+        const snap = store.getSnapshot('s1')!;
+        expect(snap.bestLaps).toHaveLength(1);
+        expect(snap.bestLaps[0]).toMatchObject({
+            trackId: 't1',
+            bestMs: 30000,
+            pathDownsampled: [[1, 2], [3, 4]],
+        });
+    });
+
+    it('rejects a non-improving best lap', () => {
+        store.upsertSession('s1', { trackId: 't1' }, 1000);
+        store.upsertBestLap('s1', {
+            trackId: 't1', bestMs: 30000, pathDownsampled: [], ghostFrames: [],
+        }, 1100);
+        const acceptedEqual = store.upsertBestLap('s1', {
+            trackId: 't1', bestMs: 30000, pathDownsampled: [], ghostFrames: [],
+        }, 1200);
+        expect(acceptedEqual).toBe(false);
+        const acceptedSlower = store.upsertBestLap('s1', {
+            trackId: 't1', bestMs: 31000, pathDownsampled: [], ghostFrames: [],
+        }, 1300);
+        expect(acceptedSlower).toBe(false);
+        const snap = store.getSnapshot('s1')!;
+        expect(snap.bestLaps[0].bestMs).toBe(30000);
+        expect(snap.bestLaps[0].updatedAt).toBe(1100);
+    });
+
+    it('accepts a strictly better lap and overwrites the row', () => {
+        store.upsertSession('s1', { trackId: 't1' }, 1000);
+        store.upsertBestLap('s1', {
+            trackId: 't1', bestMs: 30000, pathDownsampled: [[0, 0]], ghostFrames: [],
+        }, 1100);
+        const accepted = store.upsertBestLap('s1', {
+            trackId: 't1', bestMs: 29500, pathDownsampled: [[1, 1]], ghostFrames: [{ t: 5 }],
+        }, 1200);
+        expect(accepted).toBe(true);
+        const snap = store.getSnapshot('s1')!;
+        expect(snap.bestLaps[0].bestMs).toBe(29500);
+        expect(snap.bestLaps[0].pathDownsampled).toEqual([[1, 1]]);
+        expect(snap.bestLaps[0].ghostFrames).toEqual([{ t: 5 }]);
+    });
+
+    it('keeps best laps separate per track', () => {
+        store.upsertSession('s1', { trackId: 't1' }, 1000);
+        store.upsertBestLap('s1', { trackId: 't1', bestMs: 30000, pathDownsampled: [], ghostFrames: [] }, 1100);
+        store.upsertBestLap('s1', { trackId: 't2', bestMs: 45000, pathDownsampled: [], ghostFrames: [] }, 1200);
+        const snap = store.getSnapshot('s1')!;
+        expect(snap.bestLaps.map((l) => l.trackId).sort()).toEqual(['t1', 't2']);
+    });
+
+    it('isolates sessions from each other', () => {
+        store.upsertSession('a', { trackId: 't1' }, 1000);
+        store.upsertSession('b', { trackId: 't2' }, 1000);
+        store.upsertBestLap('a', { trackId: 't1', bestMs: 30000, pathDownsampled: [], ghostFrames: [] }, 1100);
+        expect(store.getSnapshot('b')!.bestLaps).toEqual([]);
+    });
+});

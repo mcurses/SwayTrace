@@ -1,0 +1,213 @@
+/**
+ * E28.1 — SQLite-backed session store.
+ *
+ * Reload-survives-reload: the client persists a per-tab identity in
+ * sessionStorage and POSTs session updates / best-lap upserts here. On
+ * fresh load the client fetches the snapshot back and the page boots
+ * into the same state.
+ *
+ * Two tables: `sessions` (the lightweight session row) and `best_laps`
+ * (one row per session × track). Best laps are accepted only when
+ * strictly better than the stored one — the server is the gatekeeper
+ * so a slow client can't clobber a faster ghost.
+ *
+ * Synchronous (better-sqlite3) — fine for our scale, no locking needed
+ * because Node's event loop serialises all callers.
+ */
+
+import Database from 'better-sqlite3';
+
+export interface LastPose {
+    x: number;
+    y: number;
+    angle: number;
+    layer: number;
+}
+
+export interface SessionRow {
+    id: string;
+    trackId: string | null;
+    carType: string | null;
+    name: string | null;
+    lastPose: LastPose | null;
+    updatedAt: number;
+}
+
+export interface BestLapRow {
+    trackId: string;
+    bestMs: number;
+    pathDownsampled: Array<[number, number]>;
+    ghostFrames: unknown[];
+    updatedAt: number;
+}
+
+export interface SessionSnapshot {
+    id: string;
+    trackId: string | null;
+    carType: string | null;
+    name: string | null;
+    lastPose: LastPose | null;
+    bestLaps: BestLapRow[];
+    updatedAt: number;
+}
+
+export interface SessionUpdate {
+    trackId?: string;
+    carType?: string;
+    name?: string;
+    lastPose?: LastPose;
+}
+
+export class SessionStore {
+    private db: Database.Database;
+
+    constructor(filename: string) {
+        this.db = new Database(filename);
+        this.db.pragma('journal_mode = WAL');
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS sessions (
+                id TEXT PRIMARY KEY,
+                trackId TEXT,
+                carType TEXT,
+                lastX REAL,
+                lastY REAL,
+                lastAngle REAL,
+                lastLayer INTEGER,
+                name TEXT,
+                updatedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS best_laps (
+                sessionId TEXT NOT NULL,
+                trackId TEXT NOT NULL,
+                bestMs INTEGER NOT NULL,
+                pathJson TEXT NOT NULL,
+                ghostFramesJson TEXT NOT NULL,
+                updatedAt INTEGER NOT NULL,
+                PRIMARY KEY (sessionId, trackId)
+            );
+        `);
+    }
+
+    getSnapshot(id: string): SessionSnapshot | null {
+        const row = this.db.prepare(
+            'SELECT id, trackId, carType, name, lastX, lastY, lastAngle, lastLayer, updatedAt FROM sessions WHERE id = ?',
+        ).get(id) as {
+            id: string;
+            trackId: string | null;
+            carType: string | null;
+            name: string | null;
+            lastX: number | null;
+            lastY: number | null;
+            lastAngle: number | null;
+            lastLayer: number | null;
+            updatedAt: number;
+        } | undefined;
+        if (!row) return null;
+        const lapRows = this.db.prepare(
+            'SELECT trackId, bestMs, pathJson, ghostFramesJson, updatedAt FROM best_laps WHERE sessionId = ?',
+        ).all(id) as Array<{
+            trackId: string;
+            bestMs: number;
+            pathJson: string;
+            ghostFramesJson: string;
+            updatedAt: number;
+        }>;
+        const bestLaps: BestLapRow[] = lapRows.map((r) => ({
+            trackId: r.trackId,
+            bestMs: r.bestMs,
+            pathDownsampled: JSON.parse(r.pathJson),
+            ghostFrames: JSON.parse(r.ghostFramesJson),
+            updatedAt: r.updatedAt,
+        }));
+        const hasPose = row.lastX !== null && row.lastY !== null
+            && row.lastAngle !== null && row.lastLayer !== null;
+        return {
+            id: row.id,
+            trackId: row.trackId,
+            carType: row.carType,
+            name: row.name,
+            lastPose: hasPose ? {
+                x: row.lastX!, y: row.lastY!,
+                angle: row.lastAngle!, layer: row.lastLayer!,
+            } : null,
+            bestLaps,
+            updatedAt: row.updatedAt,
+        };
+    }
+
+    upsertSession(id: string, patch: SessionUpdate, now: number): void {
+        const existing = this.db.prepare(
+            'SELECT trackId, carType, name, lastX, lastY, lastAngle, lastLayer FROM sessions WHERE id = ?',
+        ).get(id) as {
+            trackId: string | null;
+            carType: string | null;
+            name: string | null;
+            lastX: number | null;
+            lastY: number | null;
+            lastAngle: number | null;
+            lastLayer: number | null;
+        } | undefined;
+        const trackId = patch.trackId ?? existing?.trackId ?? null;
+        const carType = patch.carType ?? existing?.carType ?? null;
+        const name = patch.name ?? existing?.name ?? null;
+        const pose = patch.lastPose ?? (existing && existing.lastX !== null ? {
+            x: existing.lastX!, y: existing.lastY!,
+            angle: existing.lastAngle!, layer: existing.lastLayer!,
+        } : null);
+        this.db.prepare(`
+            INSERT INTO sessions (id, trackId, carType, lastX, lastY, lastAngle, lastLayer, name, updatedAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                trackId = excluded.trackId,
+                carType = excluded.carType,
+                lastX = excluded.lastX,
+                lastY = excluded.lastY,
+                lastAngle = excluded.lastAngle,
+                lastLayer = excluded.lastLayer,
+                name = excluded.name,
+                updatedAt = excluded.updatedAt
+        `).run(
+            id, trackId, carType,
+            pose ? pose.x : null,
+            pose ? pose.y : null,
+            pose ? pose.angle : null,
+            pose ? pose.layer : null,
+            name, now,
+        );
+    }
+
+    /**
+     * Returns true if the upsert was accepted (new best). Returns false
+     * if `bestMs` is not strictly better than the stored one. Either
+     * way the call is side-effect-free on rejection.
+     */
+    upsertBestLap(
+        sessionId: string,
+        lap: { trackId: string; bestMs: number; pathDownsampled: Array<[number, number]>; ghostFrames: unknown[] },
+        now: number,
+    ): boolean {
+        const existing = this.db.prepare(
+            'SELECT bestMs FROM best_laps WHERE sessionId = ? AND trackId = ?',
+        ).get(sessionId, lap.trackId) as { bestMs: number } | undefined;
+        if (existing && lap.bestMs >= existing.bestMs) return false;
+        this.db.prepare(`
+            INSERT INTO best_laps (sessionId, trackId, bestMs, pathJson, ghostFramesJson, updatedAt)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(sessionId, trackId) DO UPDATE SET
+                bestMs = excluded.bestMs,
+                pathJson = excluded.pathJson,
+                ghostFramesJson = excluded.ghostFramesJson,
+                updatedAt = excluded.updatedAt
+        `).run(
+            sessionId, lap.trackId, lap.bestMs,
+            JSON.stringify(lap.pathDownsampled),
+            JSON.stringify(lap.ghostFrames),
+            now,
+        );
+        return true;
+    }
+
+    close(): void {
+        this.db.close();
+    }
+}

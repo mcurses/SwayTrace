@@ -50,13 +50,13 @@ Endpoints:
 DB file at `~/.swaytrace/sessions.db` (mirrors tracks dir convention).
 
 ### Acceptance
-- [ ] `better-sqlite3` added to `dependencies`, server boots without errors.
-- [ ] On boot, db file + tables created if missing (idempotent).
-- [ ] `GET /session/:id` returns 404 for unknown id; 200 with full snapshot for known id.
-- [ ] `POST /session/:id` upserts (insert when missing, partial update when present — unset fields preserved).
-- [ ] `POST /session/:id/best-lap` rejects (`bestMs >= existing`) without error, accepts when strictly better.
-- [ ] Jest tests under `__tests__/sessionStore.test.ts` cover insert/update/best-lap-rejection paths against an in-memory sqlite (`:memory:`).
-- [ ] `npm run build` + `npm run typecheck` green.
+- [x] `better-sqlite3` added to `dependencies`, server boots without errors.
+- [x] On boot, db file + tables created if missing (idempotent).
+- [x] `GET /session/:id` returns 404 for unknown id; 200 with full snapshot for known id.
+- [x] `POST /session/:id` upserts (insert when missing, partial update when present — unset fields preserved).
+- [x] `POST /session/:id/best-lap` rejects (`bestMs >= existing`) without error, accepts when strictly better.
+- [x] Jest tests under `__tests__/sessionStore.test.ts` cover insert/update/best-lap-rejection paths against an in-memory sqlite (`:memory:`).
+- [x] `npm run build` + `npm run typecheck` green.
 
 ### Findings Reference
 - `server.ts:1-276` — currently ws + track sharing only, no per-player persistence.

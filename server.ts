@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { performance: perfHooks } = require('perf_hooks');
+import { SessionStore } from './src/server/sessionStore';
 
 const app = express();
 const server = http.createServer(app);
@@ -238,6 +239,67 @@ app.get('/tracks', (_req: any, res: any) => {
         console.error('Failed to list tracks', err);
         res.status(500).json({ error: 'list failed' });
     }
+});
+
+// --- Sessions (E28) ---
+// Per-tab session identity (client lives in sessionStorage). Stores
+// last-pose, carType, trackId, and per-track best laps + ghost frames
+// so a tab reload re-enters the same state.
+
+const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+const SESSION_DB_DIR = path.join(os.homedir(), '.swaytrace');
+fs.mkdirSync(SESSION_DB_DIR, { recursive: true });
+const sessionStore = new SessionStore(path.join(SESSION_DB_DIR, 'sessions.db'));
+
+app.get('/session/:id', (req: any, res: any) => {
+    const id = req.params.id;
+    if (!SESSION_ID_PATTERN.test(id)) {
+        return res.status(400).json({ error: 'invalid session id' });
+    }
+    const snap = sessionStore.getSnapshot(id);
+    if (!snap) return res.status(404).json({ error: 'not found' });
+    res.json(snap);
+});
+
+app.post('/session/:id', (req: any, res: any) => {
+    const id = req.params.id;
+    if (!SESSION_ID_PATTERN.test(id)) {
+        return res.status(400).json({ error: 'invalid session id' });
+    }
+    const body = req.body ?? {};
+    const patch: any = {};
+    if (typeof body.trackId === 'string') patch.trackId = body.trackId;
+    if (typeof body.carType === 'string') patch.carType = body.carType;
+    if (typeof body.name === 'string') patch.name = body.name;
+    if (body.lastPose && typeof body.lastPose === 'object'
+        && typeof body.lastPose.x === 'number' && typeof body.lastPose.y === 'number'
+        && typeof body.lastPose.angle === 'number' && typeof body.lastPose.layer === 'number') {
+        patch.lastPose = {
+            x: body.lastPose.x, y: body.lastPose.y,
+            angle: body.lastPose.angle, layer: body.lastPose.layer,
+        };
+    }
+    sessionStore.upsertSession(id, patch, Date.now());
+    res.json({ ok: true });
+});
+
+app.post('/session/:id/best-lap', (req: any, res: any) => {
+    const id = req.params.id;
+    if (!SESSION_ID_PATTERN.test(id)) {
+        return res.status(400).json({ error: 'invalid session id' });
+    }
+    const body = req.body ?? {};
+    if (typeof body.trackId !== 'string' || typeof body.bestMs !== 'number'
+        || !Array.isArray(body.pathDownsampled) || !Array.isArray(body.ghostFrames)) {
+        return res.status(400).json({ error: 'invalid best-lap payload' });
+    }
+    const accepted = sessionStore.upsertBestLap(id, {
+        trackId: body.trackId,
+        bestMs: body.bestMs,
+        pathDownsampled: body.pathDownsampled,
+        ghostFrames: body.ghostFrames,
+    }, Date.now());
+    res.json({ ok: true, accepted });
 });
 
 app.get('/healthz', (_req: any, res: any) => res.send('ok'));
