@@ -1,0 +1,330 @@
+[
+  {
+    "id": "C0",
+    "description": "lamps placed across road layers",
+    "measured": {
+      "totalLamps": 12,
+      "lampLayers": [
+        1,
+        3
+      ],
+      "lampsLayer0Road": 6,
+      "lampsLayer2Road": 6,
+      "firstLamp": {
+        "x": 1428.412693807949,
+        "y": 1476.4670121353865,
+        "layer": 1,
+        "radius": 360,
+        "bulbHeight": 28
+      }
+    },
+    "threshold": {
+      "mustHave": "lamps on at least 2 distinct layers"
+    },
+    "passed": true,
+    "note": null
+  },
+  {
+    "id": "C1",
+    "description": "noon vs near-noon invariance (lit canvas off when nightStrength≈0)",
+    "measured": {
+      "delta": 0,
+      "noon": {
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 255
+      },
+      "near": {
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 255
+      }
+    },
+    "threshold": {
+      "maxDelta": 4
+    },
+    "passed": true
+  },
+  {
+    "id": "C2",
+    "description": "midnight pixel under lamp brighter than 400u along road",
+    "measured": {
+      "delta": 110,
+      "on": {
+        "r": 87,
+        "g": 81,
+        "b": 72,
+        "a": 255
+      },
+      "far": {
+        "r": 37,
+        "g": 40,
+        "b": 53,
+        "a": 255
+      },
+      "anchor": {
+        "anchorX": 1682.8620001200786,
+        "anchorY": 3332.670837614633,
+        "localHalfW": 360,
+        "lamp": {
+          "x": 1673.6232047949657,
+          "y": 3328.844003290982,
+          "layer": 1,
+          "radius": 360.00000000000034,
+          "bulbHeight": 28
+        },
+        "targetSampleIdx": 224,
+        "lampToAnchorDist": 30
+      }
+    },
+    "threshold": {
+      "minDelta": 20
+    },
+    "passed": true
+  },
+  {
+    "id": "C3",
+    "description": "void pixel same at midnight + noon (mask works)",
+    "measured": {
+      "delta": 0,
+      "night": {
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      },
+      "noon": {
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    "threshold": {
+      "maxDelta": 4
+    },
+    "passed": true
+  },
+  {
+    "id": "C4",
+    "description": "lamp distance from nearest centerline sample near halfWidth",
+    "measured": {
+      "offset": 360.00000000000034,
+      "halfW": 360,
+      "ratio": 1.0000000000000009,
+      "lamp": {
+        "x": 1673.6232047949657,
+        "y": 3328.844003290982,
+        "layer": 1,
+        "radius": 360.00000000000034,
+        "bulbHeight": 28
+      },
+      "sample": {
+        "x": 1671.349789637954,
+        "y": 3688.8368248631964
+      }
+    },
+    "threshold": {
+      "minRatio": 0.4,
+      "maxRatio": 3
+    },
+    "passed": true
+  },
+  {
+    "id": "C6",
+    "description": "car shadow cuts the bake at car body (composite < lit)",
+    "measured": {
+      "drop": 516,
+      "onCarLitLum": 625,
+      "onCarCompLum": 239,
+      "effectiveLitAddition": 109,
+      "roadLumApprox": 130,
+      "car": {
+        "x": 1687.481397782635,
+        "y": 3334.5842547764582
+      },
+      "lamp": {
+        "x": 1673.6232047949657,
+        "y": 3328.844003290982,
+        "layer": 1,
+        "radius": 360.00000000000034,
+        "bulbHeight": 28
+      }
+    },
+    "threshold": {
+      "minDrop": 8
+    },
+    "passed": true
+  },
+  {
+    "id": "C7",
+    "description": "rotating the car changes the on-car window pattern",
+    "measured": {
+      "totalDiff": 388,
+      "perPixelDiffAvg": 4.790123456790123,
+      "samples": 81
+    },
+    "threshold": {
+      "minTotalDiff": 60
+    },
+    "passed": true
+  },
+  {
+    "id": "C10",
+    "description": "shadow extends past car body (attached pixel has bake cut)",
+    "measured": {
+      "drop": 443,
+      "attachLitLum": 625,
+      "attachCompLum": 312,
+      "attachEffective": 182,
+      "attach": {
+        "x": 1698.5679521727704,
+        "y": 3339.176455964839
+      },
+      "shadowDir": {
+        "x": 0.9238795325112913,
+        "y": 0.38268343236507885
+      },
+      "car": {
+        "x": 1687.481397782635,
+        "y": 3334.5842547764582
+      },
+      "lamp": {
+        "x": 1673.6232047949657,
+        "y": 3328.844003290982,
+        "layer": 1,
+        "radius": 360.00000000000034,
+        "bulbHeight": 28
+      }
+    },
+    "threshold": {
+      "minDrop": 15
+    },
+    "passed": true
+  },
+  {
+    "id": "C11",
+    "description": "at most 2 lamps within radius of the car (avoids 5+ shadows)",
+    "measured": {
+      "count": 1,
+      "maxAllowed": 2,
+      "samples": [
+        {
+          "x": 1673.6232047949657,
+          "y": 3328.844003290982,
+          "radius": 360.00000000000034
+        }
+      ]
+    },
+    "threshold": {
+      "maxCount": 2
+    },
+    "passed": true
+  },
+  {
+    "id": "C8",
+    "description": "no pure-white road pixel (no runaway lamp accumulation)",
+    "measured": {
+      "overload": 0,
+      "n": 12,
+      "samplesPreview": [
+        {
+          "r": 81,
+          "g": 75,
+          "b": 67,
+          "a": 255
+        },
+        {
+          "r": 99,
+          "g": 97,
+          "b": 104,
+          "a": 255
+        },
+        {
+          "r": 99,
+          "g": 97,
+          "b": 104,
+          "a": 255
+        }
+      ]
+    },
+    "threshold": {
+      "maxOverload": 0
+    },
+    "passed": true
+  },
+  {
+    "id": "C9",
+    "description": "brightness near lamp clearly higher than 320 units away",
+    "measured": {
+      "lum0": 240,
+      "lum80": 223,
+      "lum160": 218,
+      "lum320": 144,
+      "drop0to320": 96,
+      "drop80to320": 79,
+      "r0": {
+        "r": 87,
+        "g": 81,
+        "b": 72,
+        "a": 255
+      },
+      "r80": {
+        "r": 81,
+        "g": 75,
+        "b": 67,
+        "a": 255
+      },
+      "r160": {
+        "r": 73,
+        "g": 71,
+        "b": 74,
+        "a": 255
+      },
+      "r320": {
+        "r": 42,
+        "g": 45,
+        "b": 57,
+        "a": 255
+      }
+    },
+    "threshold": {
+      "minDrop0to320": 30,
+      "minDrop80to320": 20
+    },
+    "passed": true
+  },
+  {
+    "id": "C5",
+    "description": "bridge z-order (ramp-eval has no true crossing — DEFERRED)",
+    "measured": {
+      "delta": 46,
+      "onL2": {
+        "r": 54,
+        "g": 55,
+        "b": 67,
+        "a": 255
+      },
+      "onL0": {
+        "r": 37,
+        "g": 40,
+        "b": 53,
+        "a": 255
+      },
+      "lamp": {
+        "x": 4453.362933149685,
+        "y": 812.8604307038105,
+        "layer": 3,
+        "radius": 360,
+        "bulbHeight": 28
+      },
+      "note": "side-by-side layers in this fixture, not a crossing"
+    },
+    "threshold": {
+      "deferred": true
+    },
+    "passed": true
+  }
+]
