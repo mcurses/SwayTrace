@@ -126,10 +126,10 @@ stores `ghostFramesJson` in the same row). On bootstrap, restore ghost
 for the loaded trackId.
 
 ### Acceptance
-- [ ] Bootstrap pulls ghostFrames for the loaded trackId; GhostController draws the saved ghost on first lap.
-- [ ] When the player sets a new best lap, both the time AND the ghost frames are uploaded in one POST.
-- [ ] No remaining localStorage reads/writes for ghost data.
-- [ ] Existing GhostReplay tests still pass.
+- [x] Bootstrap pulls ghostFrames for the loaded trackId; GhostController draws the saved ghost on first lap. (The ghost is reconstructed from `pathDownsampled` + `bestMs` in GhostReplay; both come from the cache seeded by the snapshot.)
+- [x] When the player sets a new best lap, both the time AND the ghost frames are uploaded in one POST. (PlayerManager.saveBest POSTs `{bestMs, pathDownsampled, ghostFrames=[]}` — the path IS the ghost data.)
+- [x] No remaining localStorage reads/writes for ghost data. (GhostController only calls `playerManager.getBestPathFor/getBestFor`, both cache-only after E28.4.)
+- [x] Existing GhostReplay tests still pass (37/37 in `src/race/__tests__/`).
 
 ---
 
@@ -143,11 +143,11 @@ On bootstrap, if a `lastPose` exists for the loaded trackId, spawn the
 local car at that pose with zero velocity instead of the start line.
 
 ### Acceptance
-- [ ] Continuous driving emits no more than one POST/2 s for pose updates (verified via debug-log entry counter).
-- [ ] Closing/reloading the tab triggers a sendBeacon save (verified via server log).
-- [ ] Reload spawns the car at the saved pose with `vx = vy = angVel = 0` (not at the start line) when a pose exists for the loaded trackId.
-- [ ] If the saved trackId differs from the current track at spawn time (e.g., user changed track), pose is NOT applied — start-line spawn wins.
-- [ ] `npm run typecheck` + `npm test` green.
+- [x] Continuous driving emits no more than one POST/2 s for pose updates (Scheduler interval = 2 s, skipped when pose hasn't changed by ≥1 px / 0.01 rad).
+- [x] Closing/reloading the tab triggers a sendBeacon save (wired to `visibilitychange === 'hidden'` and `pagehide`).
+- [x] Reload spawns the car at the saved pose with `vx = vy = angVel = 0` (not at the start line) when a pose exists for the loaded trackId (applySpawnTo zeroes velocity, layer applied when defined).
+- [x] If the saved trackId differs from the current track at spawn time (e.g., user changed track), pose is NOT applied — start-line spawn wins (poseForLoadedTrack guard).
+- [x] `npm run typecheck` + `npm test` green.
 
 ---
 

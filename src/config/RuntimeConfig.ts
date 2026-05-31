@@ -18,4 +18,7 @@ export const DEFAULT_MAP_SIZE: Dimensions = {
 export const SCHEDULER_INTERVALS = {
   saveSessionMs: 1000,
   networkSendMs: 50,
+  // E28.6 — pose POST to /session/:id. Debounced; we only fire when
+  // the car has actually moved since the last save (see Game.simStep).
+  sessionPoseSaveMs: 2000,
 };

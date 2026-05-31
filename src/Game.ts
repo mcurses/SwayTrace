@@ -148,7 +148,10 @@ class Game {
     // Spawn point captured by loadTrack — applied to the local car on the
     // first simStep tick after creation (the local player doesn't exist yet
     // during the initial loadTrack call).
-    private pendingSpawn: { x: number; y: number; angle: number } | null = null;
+    private pendingSpawn: { x: number; y: number; angle: number; layer?: number } | null = null;
+    // E28.6 — last pose we POSTed to /session. Used to skip the
+    // periodic save when nothing has changed (idle car, paused tab).
+    private lastSavedPose: { x: number; y: number; angle: number; layer: number; trackId: string; carType: string } | null = null;
     private readonly layerTransitions = new LayerTransitionController();
     private showCheckpoints: boolean = false;
     private worldScale: number = .67;
@@ -247,6 +250,32 @@ class Game {
         this.scheduler.add('save', SCHEDULER_INTERVALS.saveSessionMs, () => {
             this.state.persist();
         });
+
+        // E28.6 — periodic pose save. Skipped when the car hasn't moved
+        // (lastSavedPose comparison), otherwise POSTs the current
+        // {trackId, carType, lastPose} so a reload restores the same view.
+        this.scheduler.add('sessionPose', SCHEDULER_INTERVALS.sessionPoseSaveMs, () => {
+            this.maybeSavePose();
+        });
+        // Unload-time beacon — sendBeacon is the only API that reliably
+        // fires during visibilitychange='hidden' / pagehide. Without it
+        // a tab-close right after movement would skip the last 2 s of
+        // pose updates.
+        if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+            const beaconSave = () => {
+                const pose = this.currentPoseSnapshot();
+                if (!pose) return;
+                this.sessionClient.saveBeacon({
+                    trackId: pose.trackId,
+                    carType: pose.carType,
+                    lastPose: pose.lastPose,
+                });
+            };
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'hidden') beaconSave();
+            });
+            window.addEventListener('pagehide', beaconSave);
+        }
 
         // Create track with placeholder bounds - loadTrack will set the correct scaled bounds
         this.track = new Track(this.session.trackName, this.trackCtx, this.mapSize, [])
@@ -1414,11 +1443,18 @@ class Game {
                 if (start) {
                     const dx = start.b.x - start.a.x;
                     const dy = start.b.y - start.a.y;
-                    const spawn = {
+                    const startSpawn: { x: number; y: number; angle: number; layer?: number } = {
                         x: (start.a.x + start.b.x) / 2,
                         y: (start.a.y + start.b.y) / 2,
                         angle: Math.atan2(dy, dx) + Math.PI / 2,
                     };
+                    // E28.6 — if the bootstrap snapshot has a pose saved
+                    // for THIS exact trackId, restore it instead of the
+                    // start line (zero velocity, matching layer). When
+                    // the trackId differs (e.g. user picked a new track
+                    // since the save), the start line wins.
+                    const restored = this.poseForLoadedTrack(this.session.trackName);
+                    const spawn = restored ?? startSpawn;
                     this.pendingSpawn = spawn;
                     const lp = this.playerManager.getLocalPlayer();
                     if (lp) this.applySpawnTo(lp, spawn);
@@ -1468,13 +1504,85 @@ class Game {
         // PlayerManager updates via the session:updated subscription in setup().
     }
 
-    private applySpawnTo(player: Player, spawn: { x: number; y: number; angle: number }): void {
+    /**
+     * E28.6 — restored pose for the loaded trackId, or null when the
+     * snapshot's saved pose targets a different track (in which case
+     * the start line wins). Also resets the snapshot pose to null
+     * after first use so a subsequent in-session track-switch back to
+     * the same track doesn't replay a stale teleport.
+     */
+    private poseForLoadedTrack(trackId: string): { x: number; y: number; angle: number; layer: number } | null {
+        const snap = this.sessionSnapshot;
+        if (!snap || !snap.lastPose || snap.trackId !== trackId) return null;
+        const pose = snap.lastPose;
+        snap.lastPose = null;
+        return { x: pose.x, y: pose.y, angle: pose.angle, layer: pose.layer };
+    }
+
+    private applySpawnTo(player: Player, spawn: { x: number; y: number; angle: number; layer?: number }): void {
         const car = player.car;
         car.position.x = spawn.x;
         car.position.y = spawn.y;
         car.angle = spawn.angle;
         car.velocity.x = 0;
         car.velocity.y = 0;
+        if (typeof spawn.layer === 'number' && typeof (car as any).layer !== 'undefined') {
+            (car as any).layer = spawn.layer;
+        }
+    }
+
+    /**
+     * E28.6 — assemble the pose snapshot we POST to /session. Returns
+     * null when there's no local player or no current track context yet
+     * (early frames before setup completes).
+     */
+    private currentPoseSnapshot(): { trackId: string; carType: string; lastPose: { x: number; y: number; angle: number; layer: number } } | null {
+        const lp = this.playerManager.getLocalPlayer();
+        if (!lp || !this.session?.trackName) return null;
+        const car = lp.car;
+        return {
+            trackId: this.session.trackName,
+            carType: this.session.carType,
+            lastPose: {
+                x: car.position.x,
+                y: car.position.y,
+                angle: car.angle,
+                layer: typeof (car as any).layer === 'number' ? (car as any).layer : 0,
+            },
+        };
+    }
+
+    /**
+     * E28.6 — POSTs the current pose only if it differs from the
+     * last successful save (~1px / ~0.01 rad / layer change). Avoids
+     * a constant network thrum when the car sits idle on the start
+     * line.
+     */
+    private maybeSavePose(): void {
+        const snap = this.currentPoseSnapshot();
+        if (!snap) return;
+        const prev = this.lastSavedPose;
+        const eq = prev
+            && prev.trackId === snap.trackId
+            && prev.carType === snap.carType
+            && prev.layer === snap.lastPose.layer
+            && Math.abs(prev.x - snap.lastPose.x) < 1
+            && Math.abs(prev.y - snap.lastPose.y) < 1
+            && Math.abs(prev.angle - snap.lastPose.angle) < 0.01;
+        if (eq) return;
+        this.sessionClient.saveSession({
+            trackId: snap.trackId,
+            carType: snap.carType,
+            lastPose: snap.lastPose,
+        });
+        this.lastSavedPose = {
+            x: snap.lastPose.x,
+            y: snap.lastPose.y,
+            angle: snap.lastPose.angle,
+            layer: snap.lastPose.layer,
+            trackId: snap.trackId,
+            carType: snap.carType,
+        };
     }
 
     /**
