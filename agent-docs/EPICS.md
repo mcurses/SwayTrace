@@ -35,3 +35,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 26 | [lighting-verification](epics/26_lighting-verification/STORIES.md) | Medium | ✅ Complete (2026-05-31) | 25 |
 | 27 | [lamp-feel](epics/27_lamp-feel/STORIES.md) | Small | ✅ Complete (2026-05-31) | 26 |
 | 28 | [session-persistence](epics/28_session-persistence/STORIES.md) | High | ✅ Complete (2026-05-31) | — |
+| 29 | [multiplayer-gameplay-loop](epics/29_multiplayer-gameplay-loop/STORIES.md) | High | 🔵 In Progress (2026-05-31) | 28 |
