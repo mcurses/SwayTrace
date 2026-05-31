@@ -1,0 +1,85 @@
+[
+  {
+    "id": "R1",
+    "description": "lit canvas has alpha at BOTH ramp and adjacent road samples (fixture sanity)",
+    "measured": {
+      "litRampAlpha": 63,
+      "litRoadAlpha": 79,
+      "litRamp": {
+        "r": 255,
+        "g": 223,
+        "b": 150,
+        "a": 63
+      },
+      "litRoad": {
+        "r": 255,
+        "g": 219,
+        "b": 152,
+        "a": 79
+      }
+    },
+    "threshold": {
+      "minAlpha": 10
+    },
+    "passed": true
+  },
+  {
+    "id": "R2",
+    "description": "composite ramp pixel should not be much darker than composite road pixel (when lit-canvas similar)",
+    "measured": {
+      "compLumDelta": 17,
+      "litLumDelta": 2,
+      "compRamp": {
+        "r": 45,
+        "g": 47,
+        "b": 60,
+        "a": 255
+      },
+      "compRoad": {
+        "r": 52,
+        "g": 53,
+        "b": 64,
+        "a": 255
+      },
+      "litRamp": {
+        "r": 255,
+        "g": 223,
+        "b": 150,
+        "a": 63
+      },
+      "litRoad": {
+        "r": 255,
+        "g": 219,
+        "b": 152,
+        "a": 79
+      },
+      "sample": {
+        "sxRamp": 4319.0784506287555,
+        "syRamp": 1196.4157402447954,
+        "sxRoad": 4423.013508027872,
+        "syRoad": 1192.7409826416192
+      }
+    },
+    "threshold": {
+      "maxCompDelta": 40
+    },
+    "passed": true
+  },
+  {
+    "id": "R3",
+    "description": "fixture sanity: at least one lamp radius covers the ramp centroid",
+    "measured": {
+      "inReach": true,
+      "lampCount": 12,
+      "distances": [
+        2824,
+        1547,
+        723
+      ]
+    },
+    "threshold": {
+      "mustReach": true
+    },
+    "passed": true
+  }
+]
