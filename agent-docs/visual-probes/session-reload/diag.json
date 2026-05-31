@@ -1,0 +1,24 @@
+{
+  "before": {
+    "sessionId": "27pc4ba9jnmixiek",
+    "trackId": "custom_rampeval",
+    "pose": {
+      "x": 1234.5,
+      "y": 678.9,
+      "angle": 0.5,
+      "layer": 1
+    },
+    "bestMs": 30000
+  },
+  "after": {
+    "sessionId": "27pc4ba9jnmixiek",
+    "trackId": "custom_rampeval",
+    "pose": {
+      "x": 1234.5,
+      "y": 678.9,
+      "angle": 0.5,
+      "layer": 1
+    },
+    "bestMs": 30000
+  }
+}

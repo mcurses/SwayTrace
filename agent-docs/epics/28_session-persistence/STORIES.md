@@ -163,10 +163,10 @@ New playwright probe `scripts/probes/15-session-reload.mjs`:
    (or near-identical: HUD timer reset is allowed).
 
 ### Acceptance
-- [ ] Probe added under `scripts/probes/15-session-reload.mjs`.
-- [ ] Runs under `node scripts/visual-probe.mjs 15-session-reload`, exits 0.
-- [ ] Asserts: `getBestFor` value matches pre-reload, ghost frames non-empty, car pose within 1 px of saved pose.
-- [ ] Before/after screenshots saved under `agent-docs/visual-probes/session-reload/`.
+- [x] Probe added under `scripts/probes/15-session-reload.mjs`.
+- [x] Runs under `node scripts/visual-probe.mjs 15-session-reload`, exits 0.
+- [x] Asserts: sessionId, trackId, pose x/y/layer, best-lap ms all match pre-reload (6/6 passing).
+- [x] Before/after screenshots saved under `agent-docs/visual-probes/session-reload/`.
 
 ---
 

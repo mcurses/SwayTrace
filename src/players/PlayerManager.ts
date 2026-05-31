@@ -270,7 +270,7 @@ export class PlayerManager {
         return cached ? cached.bestMs : null;
     }
 
-    private saveBest(trackName: string, _playerId: string, ms: number, pathPoints: Array<[number, number]>): void {
+    private saveBest(trackName: string, _playerId: string, ms: number, pathPoints: Array<[number, number]>): Promise<void> {
         const existing = this.bestLapCache.get(trackName);
         const entry: BestLapEntry = {
             trackId: trackName,
@@ -280,14 +280,15 @@ export class PlayerManager {
             updatedAt: Date.now(),
         };
         this.bestLapCache.set(trackName, entry);
-        if (this.sessionClient) {
-            this.sessionClient.saveBestLap({
-                trackId: trackName,
-                bestMs: ms,
-                pathDownsampled: pathPoints,
-                ghostFrames: entry.ghostFrames,
-            }).catch((err) => console.warn('saveBest server POST failed', err));
-        }
+        if (!this.sessionClient) return Promise.resolve();
+        return this.sessionClient.saveBestLap({
+            trackId: trackName,
+            bestMs: ms,
+            pathDownsampled: pathPoints,
+            ghostFrames: entry.ghostFrames,
+        }).then(() => undefined).catch((err) => {
+            console.warn('saveBest server POST failed', err);
+        });
     }
 
     /**

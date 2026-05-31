@@ -1,0 +1,56 @@
+[
+  {
+    "id": "A1-sessionId",
+    "description": "sessionStorage id preserved across reload",
+    "pass": true,
+    "detail": {
+      "before": "27pc4ba9jnmixiek",
+      "after": "27pc4ba9jnmixiek"
+    }
+  },
+  {
+    "id": "A2-trackId",
+    "description": "loaded trackId restored from snapshot",
+    "pass": true,
+    "detail": {
+      "before": "custom_rampeval",
+      "after": "custom_rampeval"
+    }
+  },
+  {
+    "id": "A3-pose-x",
+    "description": "car x within 1 px of saved pose",
+    "pass": true,
+    "detail": {
+      "saved": 1234.5,
+      "after": 1234.5
+    }
+  },
+  {
+    "id": "A4-pose-y",
+    "description": "car y within 1 px of saved pose",
+    "pass": true,
+    "detail": {
+      "saved": 678.9,
+      "after": 678.9
+    }
+  },
+  {
+    "id": "A5-pose-layer",
+    "description": "car layer restored",
+    "pass": true,
+    "detail": {
+      "saved": 1,
+      "after": 1
+    }
+  },
+  {
+    "id": "A6-best-lap-ms",
+    "description": "best lap ms preserved (cache seeded from snapshot)",
+    "pass": true,
+    "detail": {
+      "saved": 30000,
+      "after": 30000
+    }
+  }
+]

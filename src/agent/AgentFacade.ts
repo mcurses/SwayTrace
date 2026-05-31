@@ -587,6 +587,67 @@ export class AgentFacade {
         return { r: d[0], g: d[1], b: d[2], a: d[3] };
     }
 
+    // ---------- session-reload probe support (E28.7) ----------
+
+    /** Per-tab session identity (sessionStorage). */
+    getSessionId(): string {
+        return this.game['sessionClient']?.getSessionId?.() ?? '';
+    }
+
+    /** Current local-car pose for assertion. */
+    getLocalCarPose(): { x: number; y: number; angle: number; layer: number } | null {
+        const lp = this.game['playerManager']?.getLocalPlayer?.();
+        if (!lp) return null;
+        const car = lp.car;
+        return {
+            x: car.position.x,
+            y: car.position.y,
+            angle: car.angle ?? 0,
+            layer: typeof (car as any).layer === 'number' ? (car as any).layer : 0,
+        };
+    }
+
+    /** Currently loaded track id (matches session.trackName). */
+    getCurrentTrackId(): string {
+        return this.game['session']?.trackName ?? '';
+    }
+
+    /** Persisted best-lap ms for a given trackId (cache read). */
+    getBestForTrack(trackName: string): number | null {
+        const pm = this.game['playerManager'];
+        const lp = pm?.getLocalPlayer?.();
+        if (!pm?.getBestFor || !lp) return null;
+        return pm.getBestFor(trackName, lp.id);
+    }
+
+    /** Force the pose-save scheduler tick to fire now (bypasses 2 s debounce). Awaits the POST. */
+    async savePoseNow(): Promise<void> {
+        const g: any = this.game;
+        if (typeof g.maybeSavePose !== 'function') return;
+        await g.maybeSavePose();
+    }
+
+    /** Push a synthetic best lap to the server (skips the lap-completion path). Awaits the POST. */
+    async pushSyntheticBestLap(trackName: string, bestMs: number, path: Array<[number, number]>): Promise<void> {
+        const pm: any = this.game['playerManager'];
+        const lp = pm?.getLocalPlayer?.();
+        if (!pm || !lp) return;
+        // Reach into the private saveBest so we exercise the same code
+        // path a real lap completion would. saveBest now returns a
+        // Promise that resolves when the POST round-trips.
+        await pm.saveBest(trackName, lp.id, bestMs, path);
+    }
+
+    /**
+     * E28.7 probe helper — clear any pending start-line spawn that's
+     * queued from a recent loadTrack so a subsequent setLocalCarPose
+     * isn't immediately overwritten on the next simStep.
+     */
+    clearPendingSpawn(): void {
+        const g: any = this.game;
+        g.pendingSpawn = null;
+    }
+
     /** Last per-layer parallax factor used by compositeTrack. */
     getLayerParallaxFactors(): Record<number, number> {
         const wr: any = this.game['worldRenderer'];

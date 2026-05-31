@@ -1558,9 +1558,9 @@ class Game {
      * a constant network thrum when the car sits idle on the start
      * line.
      */
-    private maybeSavePose(): void {
+    private maybeSavePose(): Promise<void> {
         const snap = this.currentPoseSnapshot();
-        if (!snap) return;
+        if (!snap) return Promise.resolve();
         const prev = this.lastSavedPose;
         const eq = prev
             && prev.trackId === snap.trackId
@@ -1569,8 +1569,8 @@ class Game {
             && Math.abs(prev.x - snap.lastPose.x) < 1
             && Math.abs(prev.y - snap.lastPose.y) < 1
             && Math.abs(prev.angle - snap.lastPose.angle) < 0.01;
-        if (eq) return;
-        this.sessionClient.saveSession({
+        if (eq) return Promise.resolve();
+        const result = this.sessionClient.saveSession({
             trackId: snap.trackId,
             carType: snap.carType,
             lastPose: snap.lastPose,
@@ -1583,6 +1583,7 @@ class Game {
             trackId: snap.trackId,
             carType: snap.carType,
         };
+        return result;
     }
 
     /**
