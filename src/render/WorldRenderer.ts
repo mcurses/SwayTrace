@@ -2407,6 +2407,61 @@ export class WorldRenderer {
                     );
                     const wr = track.getLightingWorldRect() ?? { x: 0, y: 0, w: track.mapSize.width, h: track.mapSize.height };
                     ctx.save();
+                    // P088 — screen-space carve. The world-coords carve (P086)
+                    // is at uniform L parallax, but the ramp warp uses mixed
+                    // parallax per vertex. With small ramps the misalignment
+                    // is sub-pixel; with rampLengthFraction → 1 the polygon
+                    // grows enough that the un-carved kink shows up as a
+                    // horizontal flat-light slab floating beside the tilted
+                    // warp. Subtract every ramp's mixed-parallax screen
+                    // polygon via evenodd clip before the drawImage so the
+                    // flat lit blit physically cannot paint inside the warp
+                    // footprint at any per-layer parallax.
+                    if (!dbgDisableClip && layerTransitions) {
+                        const transitions = layerTransitions.getTransitions();
+                        if (transitions.length > 0) {
+                            const cw = this.canvasSizeRef.width;
+                            const ch = this.canvasSizeRef.height;
+                            const clipPath = new Path2D();
+                            clipPath.rect(0, 0, cw, ch);
+                            let anyRamp = false;
+                            for (const t of transitions) {
+                                if (t.fromLayer === t.toLayer) continue;
+                                const poly = t.polygon;
+                                if (poly.length < 4) continue;
+                                const lo = Math.min(t.fromLayer, t.toLayer);
+                                const hi = Math.max(t.fromLayer, t.toLayer);
+                                const kLoR = worldScale * factorForLayer(lo);
+                                const kHiR = worldScale * factorForLayer(hi);
+                                const fromIsLo = t.fromLayer === lo;
+                                const kFor = (vIdx: number): number => {
+                                    const isFromSide = vIdx === 0 || vIdx === 3;
+                                    const onLowSide = isFromSide ? fromIsLo : !fromIsLo;
+                                    return onLowSide ? kLoR : kHiR;
+                                };
+                                const sx = (i: number): number =>
+                                    canvasCenterX + (poly[i][0] - pivotX) * kFor(i);
+                                const sy = (i: number): number =>
+                                    canvasCenterY + (poly[i][1] - pivotY) * kFor(i);
+                                clipPath.moveTo(sx(0), sy(0));
+                                clipPath.lineTo(sx(1), sy(1));
+                                clipPath.lineTo(sx(2), sy(2));
+                                clipPath.lineTo(sx(3), sy(3));
+                                clipPath.closePath();
+                                anyRamp = true;
+                            }
+                            if (anyRamp) {
+                                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                                ctx.clip(clipPath, 'evenodd');
+                                // Restore L's parallax for the blit.
+                                ctx.setTransform(
+                                    k, 0, 0, k,
+                                    canvasCenterX - pivotX * k,
+                                    canvasCenterY - pivotY * k,
+                                );
+                            }
+                        }
+                    }
                     ctx.globalCompositeOperation = 'screen';
                     ctx.globalAlpha = nightStrength;
                     ctx.drawImage(composited, wr.x, wr.y, wr.w, wr.h);
