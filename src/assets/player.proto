@@ -97,4 +97,33 @@ message PlayerState {
   // which client did the picking). Sent on the broadcast right after
   // a pickup is processed.
   repeated CollectibleBurst collectibleBursts = 12;
+  // E29.1 — track the player is currently on. Clients filter incoming
+  // snapshots so a player on track A doesn't render a phantom of a
+  // player on track B.
+  string trackId = 17;
+  // E29.2 — car type name (matches CarData.types[*].name). Remote
+  // sprite renderer reads this; without it everyone renders as the
+  // first car type by default.
+  string carType = 18;
+  // E29.3 — lap-finish events. Mirror the collectibleBursts pattern:
+  // server queues per tick, attaches to next broadcast, clients filter
+  // by trackId for the local notification.
+  repeated LapFinish lapFinishes = 19;
+  // E29.4 — boost state. `boosting=true` while a recent pickup boost
+  // impulse is still adding visible thrust; remote renderer can light
+  // exhaust / extra particles.
+  bool boosting = 20;
+  uint32 boostMsRemaining = 21;
+}
+
+// E29.3 — broadcast when a player crosses the lap-finish line. Server
+// re-broadcasts to every client; UI on each client filters by trackId
+// and shows a brief toast ("Bob — 1:23.45 — lap 2").
+message LapFinish {
+  string playerId = 1;
+  string playerName = 2;
+  string trackId = 3;
+  uint32 lapMs = 4;
+  uint32 lapNumber = 5;
+  uint32 finishServerMs = 6;
 }

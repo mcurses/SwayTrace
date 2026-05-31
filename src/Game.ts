@@ -429,6 +429,12 @@ class Game {
         this.scheduler.add('netSend', SCHEDULER_INTERVALS.networkSendMs, () => {
             const localPlayer = this.playerManager.getLocalPlayer();
             if (localPlayer) {
+                // E29.1 / E29.2 — refresh per-tick context so the
+                // outbound PlayerState carries trackId + carType.
+                this.net.setContext(
+                    this.session?.trackName ?? '',
+                    this.session?.carType ?? '',
+                );
                 this.net.sendInput(localPlayer);
             }
         });

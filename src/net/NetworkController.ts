@@ -16,8 +16,15 @@ export const REMOTE_INTERPOLATION_DELAY_MS = 100;
 const MAX_STAMPS_PER_SEND = 5;
 const MAX_BURSTS_PER_KIND_PER_SEND = 2;
 
+export interface RemoteMeta {
+    trackId: string;
+    carType: string;
+    boosting: boolean;
+    boostMsRemaining: number;
+}
+
 export interface NetworkControllerCallbacks {
-    onRemoteUpdate: (id: string, snapshot: Snapshot | null, stamps: TrailStamp[]) => void;
+    onRemoteUpdate: (id: string, snapshot: Snapshot | null, stamps: TrailStamp[], meta?: RemoteMeta) => void;
     onRemove: (id: string) => void;
     onDisconnect?: () => void;
     onError?: (error: unknown) => void;
@@ -29,6 +36,9 @@ export interface NetworkControllerCallbacks {
     // the burst at the orb's last XY, not just the picker.
     // P068 — vx/vy carry the picker's velocity for momentum inheritance.
     onCollectibleBursts?: (bursts: { x: number; y: number; vx: number; vy: number }[]) => void;
+    // E29.3 — server attaches any lap-finish events the senders queued
+    // this tick. Receivers filter by trackId before showing a toast.
+    onRemoteLapFinishes?: (events: import('./ServerMessageTranslator').LapFinishEvent[]) => void;
 }
 
 /**
@@ -50,6 +60,7 @@ export class NetworkController {
     private ScoreState: any = null;
     private TrailStamp: any = null;
     private SparkBurst: any = null;
+    private LapFinish: any = null;
     private messageDecoder: ServerMessageDecoder | null = null;
 
     private pendingTrailStamps: TrailStamp[] = [];
@@ -63,6 +74,16 @@ export class NetworkController {
     // P068 — vx/vy carry the picker's velocity so the server-broadcast
     // burst event inherits momentum on every client.
     private pendingPickup: { id: string; x: number; y: number; vx: number; vy: number } | null = null;
+    // E29 — context the client knows about itself; attached to every
+    // outbound PlayerState so remotes can filter by trackId, render the
+    // right car sprite, and surface lap-finish toasts.
+    private contextTrackId: string = '';
+    private contextCarType: string = '';
+    private pendingLapFinishes: Array<{
+        playerId: string; playerName: string; trackId: string;
+        lapMs: number; lapNumber: number; finishServerMs: number;
+    }> = [];
+    private boostActiveUntilMs: number = 0;
 
     constructor(callbacks: NetworkControllerCallbacks, effects: VisualEffectsController) {
         this.callbacks = callbacks;
@@ -98,6 +119,39 @@ export class NetworkController {
      */
     queueCollectiblePickup(id: string, x: number, y: number, vx: number = 0, vy: number = 0): void {
         this.pendingPickup = { id, x, y, vx, vy };
+    }
+
+    /**
+     * E29.1 / E29.2 — local context for the next outbound PlayerState.
+     * Trivially cheap to set every frame; the proto is just two strings.
+     */
+    setContext(trackId: string, carType: string): void {
+        this.contextTrackId = trackId;
+        this.contextCarType = carType;
+    }
+
+    /**
+     * E29.3 — queue a lap-finish event for the next broadcast. Server
+     * mirrors the collectibleBursts pattern: accumulates per tick,
+     * attaches to outbound messages, clients filter by trackId.
+     */
+    queueLapFinish(event: {
+        playerId: string; playerName: string; trackId: string;
+        lapMs: number; lapNumber: number;
+    }): void {
+        this.pendingLapFinishes.push({
+            ...event,
+            finishServerMs: 0, // server stamps on receive (Date.now)
+        });
+    }
+
+    /**
+     * E29.4 — flag the local boost-from-pickup so the next broadcast
+     * carries `boosting=true` for the visible flash duration.
+     */
+    triggerBoostFlash(durationMs: number = 800): void {
+        const now = Date.now();
+        this.boostActiveUntilMs = Math.max(this.boostActiveUntilMs, now + durationMs);
     }
 
     sendInput(player: Player): void {
@@ -141,6 +195,7 @@ export class NetworkController {
             this.ScoreState = root.lookupType("ScoreState");
             this.TrailStamp = root.lookupType("TrailStamp");
             this.SparkBurst = root.lookupType("SparkBurst");
+            this.LapFinish = root.lookupType("LapFinish");
             this.messageDecoder = new ServerMessageDecoder(this.PlayerState);
         });
     }
@@ -160,9 +215,16 @@ export class NetworkController {
             this.timeSync.sample(playerState.tServerMs);
         }
 
-        const { snapshot, trailStamps, bursts } = translatePlayerState(playerState);
+        const translated = translatePlayerState(playerState);
+        const { snapshot, trailStamps, bursts, trackId, carType, lapFinishes, boosting, boostMsRemaining } = translated;
 
         this.effects.applyRemoteBursts(bursts, { score: snapshot.score }, playerState.id);
+
+        // E29.3 — surface remote lap-finish events. Game filters by
+        // local trackId before showing a toast.
+        if (lapFinishes.length > 0) {
+            this.callbacks.onRemoteLapFinishes?.(lapFinishes);
+        }
 
         // E21.5 — surface the server's authoritative collectibles list +
         // burst events to Game (via callbacks). Every PlayerState
@@ -183,7 +245,9 @@ export class NetworkController {
             );
         }
 
-        this.callbacks.onRemoteUpdate(playerState.id, snapshot, trailStamps);
+        this.callbacks.onRemoteUpdate(playerState.id, snapshot, trailStamps, {
+            trackId, carType, boosting, boostMsRemaining,
+        });
     }
 
     private encodePlayerState(player: Player, nowMs: number): Uint8Array | null {
@@ -226,6 +290,10 @@ export class NetworkController {
         const pickup = this.pendingPickup;
         this.pendingPickup = null;
 
+        const lapFinishes = this.pendingLapFinishes.splice(0);
+        const boosting = nowMs < this.boostActiveUntilMs;
+        const boostMsRemaining = boosting ? this.boostActiveUntilMs - nowMs : 0;
+
         const playerState = {
             id: player.id,
             name: player.name,
@@ -254,6 +322,12 @@ export class NetworkController {
             collectiblePickupY: pickup?.y ?? 0,
             collectiblePickupVx: pickup?.vx ?? 0,
             collectiblePickupVy: pickup?.vy ?? 0,
+            // E29 — multiplayer context fields.
+            trackId: this.contextTrackId,
+            carType: this.contextCarType,
+            lapFinishes: lapFinishes.map((lf) => this.LapFinish.create(lf)),
+            boosting,
+            boostMsRemaining,
         };
 
         const message = this.PlayerState.create(playerState);

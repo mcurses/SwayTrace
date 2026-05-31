@@ -72,20 +72,55 @@ export class PlayerManager {
         return this.localPlayer;
     }
 
-    onNetworkSnapshot(id: string, snapshot: Snapshot | null, stamps: TrailStamp[]): void {
+    onNetworkSnapshot(
+        id: string,
+        snapshot: Snapshot | null,
+        stamps: TrailStamp[],
+        meta?: { trackId: string; carType: string; boosting: boolean; boostMsRemaining: number },
+    ): void {
         if (!snapshot) {
             this.removePlayer(id);
             return;
         }
-        
+
+        // E29.1 — drop snapshots from players on a different track. The
+        // local player's trackName is the source of truth; empty trackId
+        // from the remote (older clients pre-E29) is treated as "match
+        // any" so mixed-version clients still see each other.
+        if (meta?.trackId && this.localPlayer) {
+            const myTrack = (this.localPlayer as any).trackName ?? '';
+            if (myTrack && meta.trackId !== myTrack) {
+                this.removePlayer(id);
+                return;
+            }
+        }
+
+        // E29.2 — pick the car type from the wire. Fallback to default
+        // when the remote didn't include carType (older client / blank).
+        const carType = (meta?.carType && CarData.getByName(meta.carType)) || CarData.types[0] || null;
+
         if (this.players[id]) {
             this.players[id].addSnapshot(snapshot);
             this.players[id].addTrailStamps(stamps);
+            // Live car-type swap (e.g., remote opened the inspector and
+            // changed sprite) — pointer reassignment is cheap.
+            if (carType && this.players[id].car.carType !== carType) {
+                this.players[id].car.carType = carType;
+            }
+            // E29.4 — surface boost flag on the remote Player so the
+            // renderer can light exhaust particles for the duration.
+            if (meta) {
+                (this.players[id] as any).remoteBoosting = meta.boosting;
+                (this.players[id] as any).remoteBoostMsRemaining = meta.boostMsRemaining;
+            }
         } else {
-            const carType = CarData.types[0] || null;
             const newPlayer = new Player(id, snapshot.name, new Car(0, 0, 0, carType), new Score());
             newPlayer.addSnapshot(snapshot);
             newPlayer.addTrailStamps(stamps);
+            if (meta) {
+                (newPlayer as any).remoteBoosting = meta.boosting;
+                (newPlayer as any).remoteBoostMsRemaining = meta.boostMsRemaining;
+            }
             this.players[id] = newPlayer;
         }
     }
@@ -121,12 +156,17 @@ export class PlayerManager {
     }
 
     onTrackChanged(track: Track, options?: { minLapMs?: number; requireAllCheckpoints?: boolean }): void {
+        // E29.1 — keep localPlayer.trackName in sync so the remote-filter
+        // in onNetworkSnapshot picks the right comparison key after a
+        // mid-session track switch.
+        if (this.localPlayer) this.localPlayer.trackName = track.name || '';
+
         if (track.checkpoints.length > 0) {
             this.lapCounter = new LapCounter(track.checkpoints, {
                 minLapMs: options?.minLapMs ?? 10000,
                 requireAllCheckpoints: options?.requireAllCheckpoints ?? true
             });
-            
+
             // Set best lap from storage if available
             if (this.localPlayer) {
                 const bestMs = this.loadBestMs(track.name || 'unknown', this.localPlayer.id);
@@ -137,7 +177,7 @@ export class PlayerManager {
         } else {
             this.lapCounter = null;
         }
-        
+
         // Reset lap trace for new track
         this.currentLapTrace = [];
         this.lastCompletedTrace = null;

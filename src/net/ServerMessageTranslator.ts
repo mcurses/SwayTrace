@@ -3,10 +3,28 @@ import { TrailStamp } from "../components/Player/Player";
 import { SparkBurst } from "../particles/SparkEmitter";
 import { PlayerStateMessage } from "./ServerMessageDecoder";
 
+export interface LapFinishEvent {
+  playerId: string;
+  playerName: string;
+  trackId: string;
+  lapMs: number;
+  lapNumber: number;
+  finishServerMs: number;
+}
+
 export interface TranslatedMessage {
   snapshot: Snapshot;
   trailStamps: TrailStamp[];
   bursts: SparkBurst[];
+  /** E29.1 — track the sender is on. Receivers filter by this. */
+  trackId: string;
+  /** E29.2 — car type for the remote sprite renderer. */
+  carType: string;
+  /** E29.3 — lap-finish events accumulated by the server. */
+  lapFinishes: LapFinishEvent[];
+  /** E29.4 — boost flash flags. */
+  boosting: boolean;
+  boostMsRemaining: number;
 }
 
 export function translatePlayerState(state: PlayerStateMessage): TranslatedMessage {
@@ -64,5 +82,23 @@ export function translatePlayerState(state: PlayerStateMessage): TranslatedMessa
     targetTag: burst.targetTag || "center",
   }));
 
-  return { snapshot, trailStamps, bursts };
+  const lapFinishes: LapFinishEvent[] = ((state as any).lapFinishes ?? []).map((lf: any) => ({
+    playerId: String(lf.playerId ?? ''),
+    playerName: String(lf.playerName ?? ''),
+    trackId: String(lf.trackId ?? ''),
+    lapMs: Number(lf.lapMs ?? 0),
+    lapNumber: Number(lf.lapNumber ?? 0),
+    finishServerMs: Number(lf.finishServerMs ?? 0),
+  }));
+
+  return {
+    snapshot,
+    trailStamps,
+    bursts,
+    trackId: String((state as any).trackId ?? ''),
+    carType: String((state as any).carType ?? ''),
+    lapFinishes,
+    boosting: Boolean((state as any).boosting ?? false),
+    boostMsRemaining: Number((state as any).boostMsRemaining ?? 0),
+  };
 }

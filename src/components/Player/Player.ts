@@ -31,6 +31,8 @@ export default class Player {
     idleTime: number;
     lastDriftTime: number;
     id: string;
+    /** E29.1 — which track this player is currently on, for remote-snapshot filtering. */
+    trackName: string = '';
     snapshotBuffer: SnapshotBuffer;
     pendingTrailStamps: TrailStamp[];
     lastRemoteSampleMs: number | null;
@@ -61,6 +63,7 @@ export default class Player {
         this.snapshotBuffer = new SnapshotBuffer();
         this.pendingTrailStamps = [];
         this.lastRemoteSampleMs = null;
+        this.trackName = trackName ?? '';
         
         // Initialize lap timing
         this.lastPos = null;
