@@ -3,9 +3,9 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** E27: lamp-feel — 2026-05-31
+**Source epic:** E28: session-persistence — 2026-05-31
 
-- [ ] User visual confirmation (gameplay drive-test): drive a multi-layer track at night with lamps, verify pools are tight and focused, shadows attach cleanly to car body, lamp sprites are clearly recognizable as streetlights. Probe validates code invariants; user eyes validate UX feel.
-- [ ] If user reports multi-player shadow issues (overlap, clutter), add probe scenario with two cars and measure shadow overlap area / visibility.
-- [ ] If user feedback suggests radius is still wrong (too wide, too narrow, or layer-dependent), adjust DEFAULT_RADIUS_FACTOR and MIN_RADIUS, re-run probe to confirm C11 still holds.
-- [ ] Consider E28: either (A) true crossing fixture for C5 bridge z-order (requires curved-track author + ramp bridge in same fixture), (B) a different feature (perf, gameplay, editor), or (C) deferred if lighting is perceived as complete by user feedback.
+- [ ] User gameplay verification (multi-track reload test): load two different tracks, set a best lap on each, reload the tab. Confirm both best laps appear in the ghost list, car spawns at the saved pose for whichever track is loaded. Probe validates code invariants; user eyes validate UX flow.
+- [ ] Monitor bootstrap latency in production (if applicable): measure session fetch time on real networks. If >200ms, consider deferring non-critical snapshot fields (e.g., populate best-lap cache async after first paint).
+- [ ] Document out-of-scope areas: multi-player independent sessions, server data loss recovery (assumed manual via ~/.swaytrace/sessions.db), cross-tab player identity (intentional separation per design).
+- [ ] Consider E29: either (A) session migration/export (download/restore player data), (B) gameplay feature (collectibles, achievements), (C) performance (perf gate on bake time), or (D) deferred if session persistence is perceived as complete.

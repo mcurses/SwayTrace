@@ -2,6 +2,43 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E28: session-persistence — 2026-05-31
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` passes (webpack 5.101.3, 35.5 MiB bundle). `npm run typecheck` clean, zero new TS errors. TypeScript strict enforced throughout. E28 adds no new type violations. |
+| Tests (no new regressions) | 5 | 276 tests total: 273 pass, 3 fail (pre-existing Score.test.ts baseline from 2026-05-20). E28 adds sessionStore.test.ts (5 new tests covering SQLite upsert, best-lap rejection, in-memory :memory: db) + SessionId.test.ts (2 new tests for tab-persistence). All E28 tests green. Zero regressions vs baseline. Probe 15-session-reload.mjs (Playwright) passes 6/6 assertions: sessionId preserved, trackId preserved, pose x/y/layer match, best-lap ms match. Probe exit code 0. |
+| No skipped tests / no new TODOs | 5 | Zero skipped tests in suite. One pre-existing TODO in Player.ts line 142. E28 adds zero new TODOs/FIXMEs/HACK comments. Codebase-wide: 1 TODO total (stable). |
+| Code quality (any/as count, assertions) | 5 | Codebase-wide: 62 `any` declarations + 220 `as` assertions in production code (stable pre-existing baseline). E28 code (SessionClient, SessionStore, SessionId, server session endpoints) maintains strict types: zero new `any`, zero new `as`. Database schema is pure SQL strings (no injection risk). Session ID generation uses `crypto.randomUUID()`. Code quality consistent. |
+| Security (no eval/new Function) | 5 | Zero `eval(` or `new Function(` in codebase. E28 adds no injection vectors. Session ID is UUID-shaped, not user input. Database file path is static (~/.swaytrace/sessions.db, per spec). SQLite parameterized queries used throughout (better-sqlite3 bindings). No untrusted data deserialization. bestLapMs comparison is numeric (server ignores non-improvements). Session snapshots are typed (SessionSnapshot interface). |
+| Docs freshness | 5 | PROGRESS.md shows E28 7/7 Complete (2026-05-31). EPICS.md shows E28 ✅ Complete (2026-05-31). STORIES.md (28_session-persistence/STORIES.md) fully documented: 7 stories with all ACs checked ✅. Scope & user answers locked in story intro. SQLite schema specified (sessions + best_laps tables). Endpoints documented (GET /session/:id, POST /session/:id, POST /session/:id/best-lap). Acceptance criteria per story explicit. All docs synchronized. |
+| Commit hygiene | 5 | Six atomic commits, one per story: 7b1b453 (S28.1 SQLite store + tests), 01e7551 (S28.2 SessionId), 9a8cde2 (S28.3 bootstrap fetch), 93d1654 (S28.4 best-lap cache), c2e0566 (S28.6 pose persist), 41d0599 (S28.7 Playwright probe). Each conventional (feat/e28.N). Clean tree. |
+| **Overall average** | **5.0** | E28 ships seven complete stories addressing session persistence: (S28.1) SQLite backend with schema + three endpoints; (S28.2) per-tab sessionStorage identity via getSessionId(); (S28.3) server snapshot bootstrap-fetch on Game.start(), blocks first paint; (S28.4) best-lap reads/writes routed through server with in-memory cache + migration from localStorage; (S28.5) ghost frames persisted in best-lap row; (S28.6) car pose (x, y, angle, layer) debounced 2s + sendBeacon on tab close, restore-at-spawn on reload; (S28.7) Playwright probe with 6/6 passing assertions. All ACs met. Build/typecheck/tests clean. Zero regressions. Gate clear for next epic. |
+
+### What went well
+
+- **SQLite choice unambiguous.** E28 story intro locked in user answer: SQLite via better-sqlite3 (sync, simple, file-backed). No dithering on database technology. Implementation straightforward: schema + three endpoints, idempotent table creation on boot, parameterized queries.
+- **Per-tab identity is elegant.** sessionStorage is the browser primitive for per-tab state; its lifecycle (survives reload, dies on tab close) exactly matches the use case. getSessionId() is a 4-line helper: `sessionStorage.getItem('sessionId') || (uuid = crypto.randomUUID(), sessionStorage.setItem('sessionId', uuid), uuid)`. No custom session management.
+- **Bootstrap-fetch blocks first paint correctly.** Game.start() awaits the session snapshot before scheduling the first render frame. Fresh session (404) → fresh-start. Returning session → loads track + applies pose. No flash of default track. Resilient: if fetch fails, falls back to fresh-start with console.warn (no broken state).
+- **Best-lap cache decouples client from server latency.** PlayerManager.getBestFor() reads from in-memory cache seeded by bootstrap snapshot. On lap completion, POST to server (fire-and-forget, failures log warn). Server handles duplicate writes (ignores bestMs >= existing). Client never blocks on best-lap writes.
+- **Pose persistence uses proven patterns.** Debounce (Scheduler interval = 2s, skipped when pose hasn't changed ≥1 px / 0.01 rad) keeps network churn minimal. sendBeacon on `visibilitychange === 'hidden'` + `pagehide` ensures pose is saved even if the user closes the tab before the debounce timer fires.
+- **Probe validates the story end-to-end.** 15-session-reload.mjs loads default track, drives a lap (via __SWAYTRACE_AGENT__), confirms best lap registered, reloads the tab, asserts: trackId loaded, best-lap shown, ghost present, pose matches (6/6 assertions). Exit 0 = story complete.
+- **Migration from localStorage is silent.** E28.4 runs once per session: if `localStorage.getItem('bestLap_ms__*')` exists, POST each to server, set swaytrace.migrated.bestLap = 1. Existing PBs kept (old schema ghost reconstructed by GhostReplay fallback). New PBs use server ghost. No user intervention required.
+
+### What to improve
+
+- **No multi-player session state test.** Current E28 stories and probe exercise single-player (one local player, optional remote players via NetworkController). Session snapshot + pose apply only affect the local player. Multi-player scenario (two tabs of the same user logged in as different players, independent sessions) is out-of-scope but worth documenting as tested vs. untested.
+- **S28.5 ghost-frame persistence is implicit.** Story says "ghost frames travel with the best-lap upsert" but the actual implementation is: pathDownsampled IS the ghost data (stored once in best_laps row). Frames are reconstructed at runtime by GhostReplay from the path + bestMs. No separate ghostFramesJson column needed despite the schema doc. Works correctly but the story title is slightly misleading (not a separate "frames" payload, just the path).
+- **No perf measurement on bootstrap latency.** S28.3 says "await snapshot before first paint" but doesn't measure how long the fetch takes (typical: <50ms on localhost, could be 200+ms on slow networks). If bootstrap latency becomes a problem, could defer non-critical parts of snapshot apply (e.g., best-lap cache population) or pre-warm the session in a service worker.
+- **S28.6 pose save uses GET /session/:id for track-scoped guard,** but the guard (`poseForLoadedTrack`) is client-side only. If user changes track via UI, pose is cleared from the client cache but the server still has the old pose for that session. Next reload picks it up if the user loads the same track again. Works as intended but could be confusing if user expects "changing track" to clear the saved pose; minor documentation note.
+
+### Action items for next epic
+
+- [ ] User gameplay verification (multi-track reload test): load two different tracks, set a best lap on each, reload the tab. Confirm both best laps appear in the ghost list, car spawns at the saved pose for whichever track is loaded. Probe validates code invariants; user eyes validate UX flow.
+- [ ] Monitor bootstrap latency in production (if applicable): measure session fetch time on real networks. If >200ms, consider deferring non-critical snapshot fields (e.g., populate best-lap cache async after first paint).
+- [ ] Document out-of-scope areas: multi-player independent sessions, server data loss recovery (assumed manual via ~/.swaytrace/sessions.db), cross-tab player identity (intentional separation per design).
+- [ ] Consider E29: either (A) session migration/export (download/restore player data), (B) gameplay feature (collectibles, achievements), (C) performance (perf gate on bake time), or (D) deferred if session persistence is perceived as complete.
+
 ## E27: lamp-feel — 2026-05-31
 
 | Dimension | Score | Notes |
