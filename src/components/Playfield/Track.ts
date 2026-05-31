@@ -468,6 +468,26 @@ class Track {
         };
     }
 
+    /**
+     * P080 — Track's mapSize was set once at construction (initial
+     * DEFAULT_MAP_SIZE) and never updated after a track loaded with
+     * different dimensions. Code that read `track.mapSize` for things
+     * baked-once-at-track-load (the lighting bake's worldRect) ended
+     * up clipping lamps placed past the original bounds. Game now
+     * calls this whenever it calls applyMapSize.
+     */
+    public setMapSize(size: Dimensions): void {
+        if (this.mapSize.width === size.width && this.mapSize.height === size.height) return;
+        this.mapSize = { ...size };
+        // The cached PointLightGL canvas was sized to the OLD mapSize —
+        // drop it so the next bake allocates one matching the new bounds.
+        if (this.lightingGL) {
+            this.lightingGL.dispose();
+            this.lightingGL = null;
+        }
+        this.lightingCanvases.clear();
+    }
+
     /** E24.1 — auto-placed street lamps from the current centerline. */
     public getStreetLamps(): readonly StreetLamp[] {
         return this.streetLamps;

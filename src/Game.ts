@@ -1020,9 +1020,13 @@ class Game {
         if (size.width === this.mapSize.width && size.height === this.mapSize.height) {
             return;
         }
-        
+
         this.mapSize = { ...size };
-        
+        // P080 — Track held a stale mapSize from construction time, which
+        // broke the lighting bake's worldRect on any non-default-size
+        // track. Propagate explicitly.
+        this.track?.setMapSize(this.mapSize);
+
         this.playModeController?.applyMapSize(this.mapSize, this.trackCanvas, this.miniMapCanvas);
         
         this.trackCtx = this.trackCanvas.getContext('2d')!;
