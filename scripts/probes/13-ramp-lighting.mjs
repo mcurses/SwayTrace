@@ -143,12 +143,16 @@ export async function run({ page, outDir }) {
         const litRampHi = sampleLitCanvas(sxRamp, syRamp, rampA.toLayer);
         const litRoadHi = sampleLitCanvas(sxRoad, syRoad, rampA.toLayer);
 
-        // R1 — sanity: the lit canvas DOES have light at both probe
-        // positions (so a fix would have something to composite).
-        const r1Pass = litRampHi.a > 10 && litRoadHi.a > 10;
-        record('R1', 'lit canvas has alpha at BOTH ramp and adjacent road samples (fixture sanity)',
+        // R1 — after P084-followup carve: the LIT CANVAS for the
+        // ramp area should be EMPTY (alpha 0), since the ramp surface
+        // gets its own perspective-correct light from
+        // lightOneRampAtNight rather than from the flat per-layer bake.
+        // The adjacent road sample should STILL have lit-canvas alpha
+        // (sanity that lamps reach the area at all).
+        const r1Pass = litRampHi.a === 0 && litRoadHi.a > 10;
+        record('R1', 'lit canvas: carved at ramp, lit at adjacent road',
             { litRampAlpha: litRampHi.a, litRoadAlpha: litRoadHi.a, litRamp: litRampHi, litRoad: litRoadHi },
-            { minAlpha: 10 }, r1Pass);
+            { rampAlpha: 0, roadAlphaMin: 10 }, r1Pass);
 
         // R2 — the visible bug: composite at the ramp is significantly
         // darker than composite at the lit road, even though both

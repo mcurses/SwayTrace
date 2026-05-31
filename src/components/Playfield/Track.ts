@@ -740,6 +740,37 @@ class Track {
         ctx.fillStyle = 'rgb(0,0,0)';
         ctx.fill(path);
         ctx.restore();
+
+        // P084 follow-up — carve ramp areas out of the lit canvas. The
+        // per-layer road canvas already does this in `drawLayer` so the
+        // ramp's warp surface paints over a hole rather than over road;
+        // without the same carve here, the lit canvas still has flat
+        // (layer-plane parallax) light pixels in the ramp's footprint,
+        // which when composited at the layer's flat parallax don't
+        // visually align with the warped ramp surface. The mismatch is
+        // the "flat sheet of paper hovering over a sloped sheet of
+        // paper" gap the user described. Carving here lets the ramp's
+        // own per-pixel lighting (lightOneRampAtNight) own that area
+        // exclusively.
+        if (this.rampPolygons.length > 0) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.fillStyle = 'rgb(0,0,0)';
+            for (const ramp of this.rampPolygons) {
+                const isFromCanvas = ramp.fromLayer === layer;
+                const isToCanvas = ramp.toLayer === layer;
+                if (!isFromCanvas && !isToCanvas) continue;
+                const carve = buildCarvePolygon(ramp.polygon, ramp.renderExtension, isFromCanvas);
+                ctx.beginPath();
+                ctx.moveTo((carve[0][0] - ox) * sx, (carve[0][1] - oy) * sy);
+                for (let i = 1; i < carve.length; i++) {
+                    ctx.lineTo((carve[i][0] - ox) * sx, (carve[i][1] - oy) * sy);
+                }
+                ctx.closePath();
+                ctx.fill();
+            }
+            ctx.restore();
+        }
     }
 
     private rebuildStreetLamps(): void {

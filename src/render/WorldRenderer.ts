@@ -1564,17 +1564,26 @@ export class WorldRenderer {
             if (D3D < 1e-6 || D3D > lamp.radius) continue;
 
             // Lambert factor: cosine of angle between surface normal and
-            // direction to the lamp. Negative = surface faces away → skip.
+            // direction to the lamp. Used as a BIAS, not a hard multiplier:
+            // physical Lambert at shallow slopes (~10°) is tiny (<0.3)
+            // even for a well-positioned lamp, which would make the
+            // ramp visibly darker than the bake-lit surrounding road
+            // (which uses no Lambert at all — PointLightGL only does
+            // radial falloff in 2D). The mix factor below floors at
+            // 0.3 so even a worst-case angle still contributes about
+            // 30% of nominal brightness; a perfectly-facing lamp hits
+            // full brightness. Lambert ≤ 0 = surface backfacing → skip.
             const NdotD = (Nx * Dx + Ny * Dy + Nz * Dz) / D3D;
             if (NdotD <= 0) continue;
+            const lambertBias = 0.3 + 0.7 * NdotD;
 
-            // Smooth radial falloff matching the bake's visual feel:
-            // (1 - d/r)² gives a soft inner pool with quick fade at the edge.
-            const dn = D3D / lamp.radius;
-            const falloff = (1 - dn) * (1 - dn);
-
-            const intensity = NdotD * falloff * alphaScale;
-            if (intensity < 0.005) continue;
+            // Spatial falloff is handled by the radial-gradient stops
+            // below (extent = lamp.radius in screen space). The bake
+            // uses (1−r²)² implicitly via the GL shader; this Canvas2D
+            // gradient approximates the same shape via the 50% midpoint
+            // stop. Lambert is the only analytical pre-multiply here.
+            const intensity = lambertBias * alphaScale;
+            if (intensity < 0.02) continue;
 
             // Lamp foot = lamp.xy projected straight onto the ramp's XY
             // plane (z doesn't matter for screen projection — only for
@@ -1591,8 +1600,8 @@ export class WorldRenderer {
             const cb = m ? +m[3] : 150;
 
             const grad = ctx.createRadialGradient(footSx, footSy, 0, footSx, footSy, screenRadius);
-            const a0 = Math.min(1, intensity * 0.85);
-            const a1 = Math.min(1, intensity * 0.3);
+            const a0 = Math.min(1, intensity);
+            const a1 = Math.min(1, intensity * 0.5);
             grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${a0})`);
             grad.addColorStop(0.5, `rgba(${cr}, ${cg}, ${cb}, ${a1})`);
             grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
