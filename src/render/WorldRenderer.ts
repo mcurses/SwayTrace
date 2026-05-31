@@ -1259,7 +1259,10 @@ export class WorldRenderer {
             this.rampLightGL.resize(canvasW, canvasH);
         }
         const litGL = this.rampLightGL;
-        const litGLEnabled = litGL.isEnabled() && nightStrength > 0.02 && !!track;
+        const dbgDisableRampWarpLight = typeof window !== 'undefined'
+            && (window as unknown as { __SWAYTRACE_DISABLE_RAMP_WARP_LIGHT__?: boolean })
+                .__SWAYTRACE_DISABLE_RAMP_WARP_LIGHT__ === true;
+        const litGLEnabled = litGL.isEnabled() && nightStrength > 0.02 && !!track && !dbgDisableRampWarpLight;
         let litGLTouched = false;
         const litWR = litGLEnabled ? track!.getLightingWorldRect() : null;
         if (litGLEnabled && litWR) {
@@ -2386,6 +2389,12 @@ export class WorldRenderer {
             // nightStrength is near zero this drawImage short-circuits.
             if (nightStrength > 0.02) {
                 const litCanvas = track.getLightingCanvas(L);
+                // Probe-only diagnostic flags. Setting these on `window`
+                // disables a render stage so the probe can assert each
+                // half of the ramp-lighting fix independently.
+                const dbgDisableClip = typeof window !== 'undefined'
+                    && (window as unknown as { __SWAYTRACE_DISABLE_RAMP_CLIP__?: boolean })
+                        .__SWAYTRACE_DISABLE_RAMP_CLIP__ === true;
                 if (litCanvas) {
                     const composited = this.applyCarShadowToLitCanvas(
                         litCanvas, L, localPlayer, streetLamps, track,
@@ -2405,14 +2414,32 @@ export class WorldRenderer {
                     // screen space using each ramp's actual warp corners,
                     // then evenodd-clip to "everywhere except inside any
                     // ramp screen polygon".
+                    // Clip ALL ramps' warped screen polygons out of the
+                    // flat composite — not just ramps touching this layer.
+                    // Other layers' lit canvases can also have pixels
+                    // whose world coords land at flat-parallax screen
+                    // positions overlapping the warped ramp surface.
                     const ramps = track.getRampPolygons();
-                    const layerRamps = ramps.filter(r => r.fromLayer === L || r.toLayer === L);
-                    if (layerRamps.length > 0) {
+                    if (ramps.length > 0 && !dbgDisableClip) {
                         const prevTransform = ctx.getTransform();
                         ctx.setTransform(1, 0, 0, 1, 0, 0);
                         const clip = new Path2D();
                         clip.rect(0, 0, this.canvasSizeRef.width, this.canvasSizeRef.height);
-                        for (const ramp of layerRamps) {
+                        // Per ramp, build ONE cutout polygon that covers
+                        // BOTH the warped footprint (mixed kLo/kHi per
+                        // vertex — where the ramp is visually painted)
+                        // AND the flat-projected footprint at this
+                        // layer's parallax (where THIS layer's lit
+                        // canvas would paint the ramp's world coords).
+                        // Per vertex, take max(kFor(idx), k_L) — the
+                        // larger parallax pushes the vertex further from
+                        // the canvas center, so this enclosing polygon
+                        // contains both projections. (Don't add the two
+                        // polygons separately: evenodd treats their
+                        // overlap as "in path" → 3 enclosures = the
+                        // overlap region wouldn't be clipped.)
+                        const kL = worldScale * factorForLayer(L);
+                        for (const ramp of ramps) {
                             const polyR = ramp.polygon;
                             if (polyR.length < 4) continue;
                             const lo = Math.min(ramp.fromLayer, ramp.toLayer);
@@ -2425,15 +2452,15 @@ export class WorldRenderer {
                                 const onLowSide = isFromSide ? fromIsLo : !fromIsLo;
                                 return onLowSide ? kLo : kHi;
                             };
-                            const project = (idx: number): [number, number] => {
-                                const k = kFor(idx);
+                            const projectMax = (idx: number): [number, number] => {
+                                const k = Math.max(kFor(idx), kL);
                                 return [
                                     canvasCenterX + (polyR[idx][0] - pivotX) * k,
                                     canvasCenterY + (polyR[idx][1] - pivotY) * k,
                                 ];
                             };
-                            const s0 = project(0), s1 = project(1);
-                            const s2 = project(2), s3 = project(3);
+                            const s0 = projectMax(0), s1 = projectMax(1);
+                            const s2 = projectMax(2), s3 = projectMax(3);
                             clip.moveTo(s0[0], s0[1]);
                             clip.lineTo(s1[0], s1[1]);
                             clip.lineTo(s2[0], s2[1]);

@@ -27,18 +27,18 @@
     "id": "R2",
     "description": "composite at ramp pixel is brighter than unlit-road baseline (warp sample active)",
     "measured": {
-      "compRampLum": 214,
+      "compRampLum": 188,
       "compRamp": {
-        "r": 68,
-        "g": 68,
-        "b": 78,
+        "r": 58,
+        "g": 59,
+        "b": 71,
         "a": 255
       },
       "compRoad": {
-        "r": 83,
-        "g": 82,
-        "b": 91,
-        "a": 255
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
       },
       "sample": {
         "sxRamp": 4319.0784506287555,

@@ -1,0 +1,55 @@
+[
+  {
+    "id": "L0",
+    "description": "baseline: composite at warped-ramp center is lit (warp pass works)",
+    "measured": {
+      "px": {
+        "r": 55,
+        "g": 55,
+        "b": 63,
+        "a": 255
+      },
+      "lum": 173
+    },
+    "threshold": {
+      "minLum": 145
+    },
+    "passed": true
+  },
+  {
+    "id": "L1",
+    "description": "with warp disabled + clip enabled: composite at warped-ramp center is NOT lit (no leak)",
+    "measured": {
+      "px": {
+        "r": 30,
+        "g": 32,
+        "b": 42,
+        "a": 255
+      },
+      "lum": 104,
+      "dropFromBaseline": 69
+    },
+    "threshold": {
+      "minDropFromBaseline": 40
+    },
+    "passed": true
+  },
+  {
+    "id": "L2",
+    "description": "sanity: with warp AND clip disabled, the leak appears (proves test detects it)",
+    "measured": {
+      "px": {
+        "r": 46,
+        "g": 47,
+        "b": 56,
+        "a": 255
+      },
+      "lum": 149,
+      "gainFromL1": 45
+    },
+    "threshold": {
+      "minGainFromL1": 15
+    },
+    "passed": true
+  }
+]
