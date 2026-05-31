@@ -3,9 +3,10 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** E24: street-lamps — 2026-05-30
+**Source epic:** E25: realistic-lamp-light — 2026-05-31
 
-- [ ] User visual verification (E24.4): drive a track with bridge at night, confirm lamps on bridge cast warm light on underpass with bridge shadow correctly cut out (not just a halo). Confirm Rebake button works and bake time updates.
-- [ ] If bake time exceeds 200ms on any test track, measure lamps + occluders and consider resolution reduction or streaming bake.
-- [ ] Monitor lamp render cost (perf frame composite). If per-layer screen-blend drawImage shows up in profiles, consider batching or atlas.
-- [ ] Proceed to next epic when ready (gate clear, all stories complete, user visual confirmation complete).
+- [ ] User visual verification (all four stories): (25.1) night drive, confirm lights illuminate road only, void stays black; (25.2) drive past lamps, confirm visual placement on kerb (not center road); (25.3) cross a bridge at night, confirm lamps below are dark, lamps above illuminate; (25.4) park under a lamp, rotate car, confirm shadow rotates smoothly.
+- [ ] If user reports performance issues on shadow pass, profile rampTrailGLMs + applyCarShadowToLitCanvas and consider batching or scratch canvas pooling.
+- [ ] Update README feature list to mention car shadows + bridge-aware lamp z-order.
+- [ ] Consider filing E26 as multi-player car shadows if user feedback is positive (currently out of scope per STORIES.md line 82).
+- [ ] Proceed to next epic when gate clear (build, typecheck, tests pass; user visual verification complete).

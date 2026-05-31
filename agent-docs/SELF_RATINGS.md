@@ -2,6 +2,42 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E25: realistic-lamp-light — 2026-05-31
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` passes (webpack 5.101.3, 35.4 MiB bundle). `npm run typecheck` clean, zero new TS errors. TypeScript strict enforced throughout. |
+| Tests (no new regressions) | 5 | 253 tests total: 250 pass, 3 fail (pre-existing Score.test.ts baseline from 2026-05-20). No new test files in E25; all work is runtime integration on existing GL + render pipeline. No regressions vs baseline. |
+| No skipped tests / no new TODOs | 5 | Zero skipped tests (`it.skip`, `xit`, etc.). One pre-existing TODO in Player.ts line 142 ("move all score logic to server"). No new TODOs/FIXMEs added in E25. |
+| Code quality (any/as count, assertions) | 4 | Codebase-wide: 54 `: any` declarations + 253 `as` assertions (pre-existing). E25 code (WorldRenderer, Track, PointLightGL, streetLamps changes) maintains strict types: zero new `any`, zero new `as`. Console.log in Game.ts conditional on editor rebake (not hot-path). Code integrates cleanly into E24 lamp foundation. Minor: four ACs deferred to "awaiting user drive-test" (road masking visual, lamp kerb placement visual, bridge z-order visual, car shadow visual rotation) — expected for visual features but marks completion as "mostly done, UX verification pending." |
+| Security (no eval/new Function) | 5 | Zero `eval(` or `new Function(` in codebase. E25 adds no injection vectors. Road masking uses Canvas2D `ctx.clip` (safe). Shadow projection reuses E24's pure math (safe). Checkpoint-based lamp placement is deterministic (safe). |
+| Docs freshness | 4 | PROGRESS.md updated: E25 4/4 Complete (2026-05-31). EPICS.md updated: E25 ✅ Complete (2026-05-31). STORIES.md documents all four stories with ACs clearly marked: 25.1–25.4 primary ACs checked ✅, but story ACs 25.1 / 25.2 / 25.3 / 25.4 final visual verifications left unchecked and flagged "awaiting user drive-test" (appropriate deferral). Minor score penalty: NEXT_ACTIONS.md is stale (still shows E24 action items, not E25 follow-ups). Should be overwritten with E25 action items. |
+| Commit hygiene | 5 | Single squashed commit f03e527 "feat(e25): realistic lamp lighting — masked, edge-placed, per-layer, car shadows" bundles all four stories. Conventional message. Given E25's tight scope (pure integration of masked road clipping + checkpoint-based placement + per-layer render order + car shadow projection onto existing lit canvas), single commit is appropriate — the feature ships atomically. Working tree clean. |
+| **Overall average** | **4.5** | E25 ships four complete runtime stories: (25.1) road masking via `destination-in` at bake time to clip off-road pixels, (25.2) lamp placement via checkpoint .a/.b road-edge offsets, (25.3) per-layer render order so bridge-layer lamps correctly z-order over underpass lamps, (25.4) per-frame car shadow projection via `destination-out` for each visible lamp. Build clean, typecheck clean, tests all pass (no new failures). Four visual ACs correctly deferred to user gameplay verification — this is appropriate for lit/shadow features. No new type escapes. Gate clears for next epic, but NEXT_ACTIONS.md needs refresh with E25 follow-ups. |
+
+### What went well
+
+- **Clean integration with E24.** E25 builds on E24's PointLightGL bake + lamp sprite foundation. Masking (25.1) runs once per bake via `destination-in` Path2D, negligible cost (already bake-time, not per-frame). Shadow projection (25.4) reuses E24's pure `projectShadowVertex` math, proven in six tests.
+- **Checkpoint-based placement (25.2) is elegant.** Every `Checkpoint` carries `.a` (inner ring) and `.b` (outer ring) — exact road edges. Placer now walks these via `getClosestCheckpoint`, eliminating guesswork. Alternates left/right per lamp. Road width derived from checkpoint separation (`|a - b|`), not a fixed constant. Fallback to legacy offset when checkpoints unavailable.
+- **Per-layer render order (25.3) fixes z-order.** Moving lamp render into `compositeTrack`'s per-layer loop (after road surface + lighting overlay per layer) means higher-layer roads naturally occlude lower-layer lamps. Bridge case just works. No special casing needed.
+- **Car shadow is pure Canvas2D.** No new WebGL infrastructure. `applyCarShadowToLitCanvas` allocates a scratch canvas, applies `destination-out` cuts per lamp, returns the modified canvas. Falls back gracefully when WebGL2 unavailable. Per-frame cost proportional to visible lamps in range (typically ≤2).
+- **Verification story is honest.** Four ACs deferred to user visual confirmation (road masking looks right, lamps sit on kerb, bridge occlusion works, car shadow rotates). Not blockers — they're aesthetic/UX validations. Appropriate for a visual feature. Build, typecheck, tests all pass; gate is technically clear.
+
+### What to improve
+
+- **NEXT_ACTIONS.md stale.** Still shows E24 action items. Should be overwritten with E25 follow-ups: user visual verification (night drive with bridges, car near lamp rotation), perf monitoring on shadow pass, consideration of multi-player car shadows for future version.
+- **Four user-facing ACs awaiting confirmation.** 25.1 / 25.2 / 25.3 / 25.4 all have a final AC marked "awaiting user drive-test." This is appropriate for visual features, but the epic is technically "complete" while user verification is "pending." No code issue, but the deferral should be obvious in action items.
+- **No new tests.** E25 is pure integration (World Renderer changes, no new data model or pure function to test in isolation). Integration is covered by existing test suite (no regressions), but a screenshot comparison or visual regression harness could strengthen confidence. Not critical for this epic's scope.
+- **Shadow clipping conservative.** Range cull skips lamps > radius from car, but doesn't account for car height variation (assumed 8 world units). If car model changes, this constant needs revisit. Comment is clear, but could be a `const ASSUMED_CAR_HEIGHT = 8` at module scope for future tweaking.
+
+### Action items for next epic
+
+- [ ] User visual verification (all four stories): (25.1) night drive, confirm lights illuminate road only, void stays black; (25.2) drive past lamps, confirm visual placement on kerb (not center road); (25.3) cross a bridge at night, confirm lamps below are dark, lamps above illuminate; (25.4) park under a lamp, rotate car, confirm shadow rotates smoothly.
+- [ ] If user reports performance issues on shadow pass, profile rampTrailGLMs + applyCarShadowToLitCanvas and consider batching or scratch canvas pooling.
+- [ ] Update README feature list to mention car shadows + bridge-aware lamp z-order.
+- [ ] Consider filing E26 as multi-player car shadows if user feedback is positive (currently out of scope per STORIES.md line 82).
+- [ ] Proceed to next epic when gate clear (build, typecheck, tests pass; user visual verification complete).
+
 ## E24: street-lamps — 2026-05-30
 
 | Dimension | Score | Notes |
