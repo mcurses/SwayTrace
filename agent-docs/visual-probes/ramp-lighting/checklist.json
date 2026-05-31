@@ -1,15 +1,15 @@
 [
   {
     "id": "R1",
-    "description": "lit canvas has alpha at BOTH ramp and adjacent road samples (fixture sanity)",
+    "description": "lit canvas: carved at ramp, lit at adjacent road",
     "measured": {
-      "litRampAlpha": 63,
+      "litRampAlpha": 0,
       "litRoadAlpha": 79,
       "litRamp": {
-        "r": 255,
-        "g": 223,
-        "b": 150,
-        "a": 63
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
       },
       "litRoad": {
         "r": 255,
@@ -19,7 +19,8 @@
       }
     },
     "threshold": {
-      "minAlpha": 10
+      "rampAlpha": 0,
+      "roadAlphaMin": 10
     },
     "passed": true
   },
@@ -27,25 +28,25 @@
     "id": "R2",
     "description": "composite ramp pixel should not be much darker than composite road pixel (when lit-canvas similar)",
     "measured": {
-      "compLumDelta": 13,
-      "litLumDelta": 2,
+      "compLumDelta": 6,
+      "litLumDelta": 626,
       "compRamp": {
-        "r": 52,
-        "g": 53,
-        "b": 63,
+        "r": 42,
+        "g": 45,
+        "b": 57,
         "a": 255
       },
       "compRoad": {
-        "r": 56,
-        "g": 57,
-        "b": 68,
+        "r": 44,
+        "g": 47,
+        "b": 59,
         "a": 255
       },
       "litRamp": {
-        "r": 255,
-        "g": 223,
-        "b": 150,
-        "a": 63
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
       },
       "litRoad": {
         "r": 255,
