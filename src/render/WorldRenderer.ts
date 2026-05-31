@@ -34,6 +34,34 @@ const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
  */
 const HEIGHT_PER_LAYER = 50;
 
+/**
+ * E27.2 — 2D convex hull via Andrew's monotone chain. Used to wrap the
+ * car corners + their projected shadow corners into a single connected
+ * polygon so the shadow stays attached to the car body (was: detached
+ * far-end quad only).
+ */
+function convexHull(pts: [number, number][]): [number, number][] {
+    const sorted = pts.slice().sort((a, b) => a[0] === b[0] ? a[1] - b[1] : a[0] - b[0]);
+    const n = sorted.length;
+    if (n < 3) return sorted;
+    const cross = (o: [number, number], a: [number, number], b: [number, number]) =>
+        (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lower: [number, number][] = [];
+    for (const p of sorted) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+        lower.push(p);
+    }
+    const upper: [number, number][] = [];
+    for (let i = n - 1; i >= 0; i--) {
+        const p = sorted[i];
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+        upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    return lower.concat(upper);
+}
+
 /** P024 — per-layer shadow stat exposed to the debug HUD + session log. */
 export interface ShadowStat {
     L: number;
@@ -993,31 +1021,49 @@ export class WorldRenderer {
         const g = (dayG + (nightG - dayG) * t) | 0;
         const b = (dayB + (nightB - dayB) * t) | 0;
         const bulbFill = `rgb(${r}, ${g}, ${b})`;
+        // E27 — clearly recognisable streetlight at game scale. The
+        // visual post height is decoupled from lamp.bulbHeight (which
+        // is used by the LIGHTING physics — keeping it small keeps
+        // shadows soft). Post 5w x 60h, arm 25 long, bulb r=12,
+        // glow out to 60u.
+        const VIS_POST_H = 60;
+        const VIS_POST_W = 5;
+        const VIS_ARM_LEN = 25;
+        const VIS_ARM_W = 5;
+        const VIS_BULB_R = 12;
+        const VIS_GLOW_R = 60;
         for (const lamp of lamps) {
             if (lamp.layer !== layer) continue;
-            // Post: thin dark rectangle from lamp.y to lamp.y - bulbHeight.
+            // Post: thin dark rectangle from lamp.y upward.
             ctx.fillStyle = 'rgb(35, 35, 40)';
-            ctx.fillRect(lamp.x - 1, lamp.y - lamp.bulbHeight, 2, lamp.bulbHeight);
+            ctx.fillRect(lamp.x - VIS_POST_W / 2, lamp.y - VIS_POST_H, VIS_POST_W, VIS_POST_H);
             // Arm reaching toward road centre.
             const armSign = lamp.y > 0 ? -1 : 1;
-            ctx.fillRect(lamp.x, lamp.y - lamp.bulbHeight, armSign * 6, 1.5);
+            ctx.fillRect(lamp.x, lamp.y - VIS_POST_H, armSign * VIS_ARM_LEN, VIS_ARM_W);
             // Bulb.
+            const bulbCx = lamp.x + armSign * VIS_ARM_LEN;
+            const bulbCy = lamp.y - VIS_POST_H;
             ctx.fillStyle = bulbFill;
             ctx.beginPath();
-            ctx.arc(lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 2.6, 0, Math.PI * 2);
+            ctx.arc(bulbCx, bulbCy, VIS_BULB_R, 0, Math.PI * 2);
             ctx.fill();
+            // Dark bulb housing edge for definition.
+            ctx.strokeStyle = 'rgb(20, 20, 25)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
             if (t > 0.1) {
                 ctx.save();
                 ctx.globalCompositeOperation = 'lighter';
-                ctx.globalAlpha = 0.55 * t;
+                ctx.globalAlpha = 0.6 * t;
                 const grad = ctx.createRadialGradient(
-                    lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 0,
-                    lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 14,
+                    bulbCx, bulbCy, 0,
+                    bulbCx, bulbCy, VIS_GLOW_R,
                 );
                 grad.addColorStop(0, `rgb(${nightR}, ${nightG}, ${nightB})`);
                 grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
                 ctx.fillStyle = grad;
-                ctx.fillRect(lamp.x + armSign * 6 - 16, lamp.y - lamp.bulbHeight - 16, 32, 32);
+                const gs = VIS_GLOW_R + 4;
+                ctx.fillRect(bulbCx - gs, bulbCy - gs, gs * 2, gs * 2);
                 ctx.restore();
             }
         }
@@ -1110,8 +1156,11 @@ export class WorldRenderer {
         sctx.drawImage(lit, 0, 0);
 
         const corners = car.getCorners();
-        const sx = scratch.width / track.mapSize.width;
-        const sy = scratch.height / track.mapSize.height;
+        const wr = track.getLightingWorldRect() ?? { x: 0, y: 0, w: track.mapSize.width, h: track.mapSize.height };
+        const sx = scratch.width / wr.w;
+        const sy = scratch.height / wr.h;
+        const ox = wr.x;
+        const oy = wr.y;
         // Car silhouette height above the receiver. Small but non-zero
         // so the projected shadow extends past the car footprint.
         const carZ = receiverLayer * HEIGHT_PER_LAYER + 8;
@@ -1129,11 +1178,28 @@ export class WorldRenderer {
             const p1 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[1].x, y: corners[1].y, z: carZ }, recvZ);
             const p2 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[3].x, y: corners[3].y, z: carZ }, recvZ);
             const p3 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[2].x, y: corners[2].y, z: carZ }, recvZ);
+            // E27.2 — instead of drawing the projected polygon alone
+            // (which leaves a gap between the car body and the
+            // far-end shadow), draw the convex hull of (car corners
+            // ∪ projected corners). The hull is a single connected
+            // polygon covering from the car silhouette out to the
+            // far edge — the shadow stays attached.
+            const pts: [number, number][] = [
+                [corners[0].x, corners[0].y],
+                [corners[1].x, corners[1].y],
+                [corners[3].x, corners[3].y],
+                [corners[2].x, corners[2].y],
+                [p0[0], p0[1]],
+                [p1[0], p1[1]],
+                [p2[0], p2[1]],
+                [p3[0], p3[1]],
+            ];
+            const hull = convexHull(pts);
             sctx.beginPath();
-            sctx.moveTo(p0[0] * sx, p0[1] * sy);
-            sctx.lineTo(p1[0] * sx, p1[1] * sy);
-            sctx.lineTo(p2[0] * sx, p2[1] * sy);
-            sctx.lineTo(p3[0] * sx, p3[1] * sy);
+            sctx.moveTo((hull[0][0] - ox) * sx, (hull[0][1] - oy) * sy);
+            for (let i = 1; i < hull.length; i++) {
+                sctx.lineTo((hull[i][0] - ox) * sx, (hull[i][1] - oy) * sy);
+            }
             sctx.closePath();
             sctx.fill();
         }
@@ -2258,10 +2324,14 @@ export class WorldRenderer {
                     const composited = this.applyCarShadowToLitCanvas(
                         litCanvas, L, localPlayer, streetLamps, track,
                     );
+                    // E27 — use the bake's actual world rect (covers lamp
+                    // + centerline extent), not mapSize (which the bundle
+                    // can store in too-small editor units).
+                    const wr = track.getLightingWorldRect() ?? { x: 0, y: 0, w: track.mapSize.width, h: track.mapSize.height };
                     ctx.save();
                     ctx.globalCompositeOperation = 'screen';
                     ctx.globalAlpha = nightStrength;
-                    ctx.drawImage(composited, 0, 0, track.mapSize.width, track.mapSize.height);
+                    ctx.drawImage(composited, wr.x, wr.y, wr.w, wr.h);
                     ctx.restore();
                 }
             }

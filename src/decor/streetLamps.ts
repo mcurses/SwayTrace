@@ -67,13 +67,14 @@ const DEFAULT_BULB_HEIGHT = 28;
 // multipliers + the chunker's visible ribbon push the actual road
 // border well past `halfWidth`. The floor catches narrow-centerline
 // tracks where the proportional factor alone gives a too-small cone.
-// E26 iteration — was 6 / 1000. Probe C2 failed because radius 4320
-// uniformly lit the entire visible road (no falloff). Factor 2.5
-// gives a halo of ~2.5× road width — covers both kerbs with spill
-// and leaves a clear bright→dim gradient at the edges. Floor 600
-// keeps narrow tracks visible.
-const DEFAULT_RADIUS_FACTOR = 2.5;
-const MIN_RADIUS = 600;
+// E27 iteration — was 2.5 / 600. User saw 5 simultaneous car shadows
+// because radius 1800 covered 5 neighbouring lamps. Realistic
+// streetlights illuminate a small pool, not the whole road. Factor
+// 0.5 of road width = ~360 world units for a 720-wide road; floor
+// 200 keeps very narrow tracks visible. Adjacent lamps (spacing
+// 1200) no longer overlap → focused "pool" feel.
+const DEFAULT_RADIUS_FACTOR = 0.5;
+const MIN_RADIUS = 200;
 const DEFAULT_COLOR = 'rgb(255, 220, 150)';
 
 export function placeLampsAlongCenterline(

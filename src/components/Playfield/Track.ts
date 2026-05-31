@@ -188,6 +188,10 @@ class Track {
     private lightingBakeMs: number | null = null;
     private lightingGL: PointLightGL | null = null;
     private lightingTrackName: string = '';
+    // E27 — actual world rect the lit canvas covers. Computed from
+    // lamp + centerline extent so we don't trust the bundle's
+    // potentially-too-small mapSize.
+    private lightingWorldRect: { x: number; y: number; w: number; h: number } | null = null;
     // E17 — width metadata for road grain. halfWidth in world units;
     // widthSeries is per-sample multipliers from EditorState's
     // widthProfile (so per-node widthScale survives into the grain).
@@ -507,6 +511,11 @@ class Track {
         return this.lightingBakeMs;
     }
 
+    /** E27 — actual world rect the lit canvases cover (>= mapSize, anchored on lamp/centerline extent). */
+    public getLightingWorldRect(): { x: number; y: number; w: number; h: number } | null {
+        return this.lightingWorldRect;
+    }
+
     public setLightingTrackName(name: string): void {
         this.lightingTrackName = name;
     }
@@ -554,9 +563,52 @@ class Track {
             : Date.now();
         this.lightingCanvases.clear();
 
-        const worldRect = { x: 0, y: 0, w: this.mapSize.width, h: this.mapSize.height };
-        const bakeW = Math.max(1, Math.floor(this.mapSize.width * LIGHTING_BAKE_RES_FACTOR));
-        const bakeH = Math.max(1, Math.floor(this.mapSize.height * LIGHTING_BAKE_RES_FACTOR));
+        // E27 — compute the bake worldRect from the ACTUAL extent of
+        // lamps + their radii instead of trusting this.mapSize. For
+        // chunked tracks the bundle's mapSize is in EDITOR units (a
+        // tiny number like 1200×800) while the rendered world coords
+        // run much larger after scaling, so anchoring on mapSize put
+        // every lamp outside the bake canvas → no light reached the
+        // road. The new rect always contains every lamp's full radius.
+        let bbMinX = Infinity, bbMinY = Infinity, bbMaxX = -Infinity, bbMaxY = -Infinity;
+        for (const lamp of this.streetLamps) {
+            const r = lamp.radius;
+            if (lamp.x - r < bbMinX) bbMinX = lamp.x - r;
+            if (lamp.y - r < bbMinY) bbMinY = lamp.y - r;
+            if (lamp.x + r > bbMaxX) bbMaxX = lamp.x + r;
+            if (lamp.y + r > bbMaxY) bbMaxY = lamp.y + r;
+        }
+        // Also include the existing centerline samples (their extent
+        // bounds the road geometry that the mask Path2D needs).
+        for (const s of this.centerlineSamples) {
+            if (s.x < bbMinX) bbMinX = s.x;
+            if (s.y < bbMinY) bbMinY = s.y;
+            if (s.x > bbMaxX) bbMaxX = s.x;
+            if (s.y > bbMaxY) bbMaxY = s.y;
+        }
+        const worldRect = {
+            x: bbMinX,
+            y: bbMinY,
+            w: Math.max(1, bbMaxX - bbMinX),
+            h: Math.max(1, bbMaxY - bbMinY),
+        };
+        // Cap canvas to a sane size so wide worlds don't blow memory.
+        const MAX_BAKE_SIDE = 2048;
+        const scale = Math.min(
+            LIGHTING_BAKE_RES_FACTOR,
+            MAX_BAKE_SIDE / Math.max(worldRect.w, worldRect.h),
+        );
+        const bakeW = Math.max(1, Math.floor(worldRect.w * scale));
+        const bakeH = Math.max(1, Math.floor(worldRect.h * scale));
+        // Reallocate the GL helper if the canvas size needs to grow.
+        if (this.lightingGL && (this.lightingGL.getOutputCanvas().width !== bakeW || this.lightingGL.getOutputCanvas().height !== bakeH)) {
+            this.lightingGL.dispose();
+            this.lightingGL = null;
+        }
+        if (!this.lightingGL) {
+            this.lightingGL = new PointLightGL({ width: bakeW, height: bakeH });
+            if (!this.lightingGL.isEnabled()) return -1;
+        }
 
         // All-occluder bridge polygons keyed by layer, gathered once.
         const occludersByLayer = new Map<number, { vertices: [number, number][]; topZ: number }[]>();
@@ -613,10 +665,11 @@ class Track {
                 // E25.1 — mask the baked light to the receiver layer's
                 // road shape so the runtime composite doesn't spill
                 // light onto the surrounding void / space background.
-                this.maskBakedToRoad(baked, receiverLayer, bakeW, bakeH);
+                this.maskBakedToRoad(baked, receiverLayer, bakeW, bakeH, worldRect);
                 this.lightingCanvases.set(receiverLayer, baked);
             }
         }
+        this.lightingWorldRect = worldRect;
 
         const endedAt = (typeof performance !== 'undefined' && performance.now)
             ? performance.now()
@@ -646,20 +699,23 @@ class Track {
         layer: number,
         bakeW: number,
         bakeH: number,
+        worldRect: { x: number; y: number; w: number; h: number },
     ): void {
         const ctx = baked.getContext('2d');
         if (!ctx) return;
-        const sx = bakeW / this.mapSize.width;
-        const sy = bakeH / this.mapSize.height;
+        const sx = bakeW / worldRect.w;
+        const sy = bakeH / worldRect.h;
+        const ox = worldRect.x;
+        const oy = worldRect.y;
         const path = new Path2D();
         let any = false;
         // Primary (layer 0) when not suppressed.
         if (layer === 0 && !this.suppressPrimary) {
             for (const ring of this.boundaries) {
                 if (ring.length < 3) continue;
-                path.moveTo(ring[0][0] * sx, ring[0][1] * sy);
+                path.moveTo((ring[0][0] - ox) * sx, (ring[0][1] - oy) * sy);
                 for (let i = 1; i < ring.length; i++) {
-                    path.lineTo(ring[i][0] * sx, ring[i][1] * sy);
+                    path.lineTo((ring[i][0] - ox) * sx, (ring[i][1] - oy) * sy);
                 }
                 path.closePath();
                 any = true;
@@ -670,9 +726,9 @@ class Track {
             if (this.extraLayerForRender[i] !== layer) continue;
             for (const ring of this.extraBoundariesForRender[i]) {
                 if (ring.length < 3) continue;
-                path.moveTo(ring[0][0] * sx, ring[0][1] * sy);
+                path.moveTo((ring[0][0] - ox) * sx, (ring[0][1] - oy) * sy);
                 for (let j = 1; j < ring.length; j++) {
-                    path.lineTo(ring[j][0] * sx, ring[j][1] * sy);
+                    path.lineTo((ring[j][0] - ox) * sx, (ring[j][1] - oy) * sy);
                 }
                 path.closePath();
                 any = true;
