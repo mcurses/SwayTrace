@@ -1142,12 +1142,22 @@ export class WorldRenderer {
         // E26: lamp.layer = roadLayer + 1 (lamps sit one layer above
         // the road they border), so a lamp lights this receiver iff
         // lamp.layer > receiverLayer.
+        // P092 — extend the cull by the car's bounding-radius
+        // (corner-to-center) so we keep drawing the shadow until the
+        // entire body has exited the lit disc. Without this, the near
+        // side of the car is still inside the halo when the center
+        // crosses the radius and the shadow visibly vanishes mid-pool.
+        const dims = car.carType?.dimensions;
+        const carBoundingRadius = dims
+            ? Math.hypot(dims.width, dims.length) * 0.5
+            : 20;
         const inRange: typeof streetLamps[number][] = [];
         for (const lamp of streetLamps) {
             if (lamp.layer <= receiverLayer) continue;
             const dx = lamp.x - car.position.x;
             const dy = lamp.y - car.position.y;
-            if (dx * dx + dy * dy > lamp.radius * lamp.radius) continue;
+            const cutoff = lamp.radius + carBoundingRadius;
+            if (dx * dx + dy * dy > cutoff * cutoff) continue;
             inRange.push(lamp);
         }
         if (inRange.length === 0) return lit;
