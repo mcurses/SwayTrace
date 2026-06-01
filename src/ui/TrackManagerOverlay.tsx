@@ -510,12 +510,14 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
         }
     }
 
-    async function handleShare() {
-        if (selectedRecords.length !== 1 || selectedRecords[0].type !== 'custom') return;
-        const track = selectedRecords[0];
+    async function handleShare(record?: TrackRow) {
+        // E30.4 — accept an optional explicit row so the per-row menu
+        // action can publish without first selecting the row.
+        const target = record ?? selectedRecords[0];
+        if (!target || target.type !== 'custom') return;
 
         try {
-            const bundle = Integrations.getCustomTrackBundle(track.id);
+            const bundle = Integrations.getCustomTrackBundle(target.id);
             if (!bundle) throw new Error('Track bundle not found');
 
             const result = await publishSharedTrack(bundle);
@@ -523,15 +525,25 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
                 showNotification('error', 'Failed to publish — is the server running?');
                 return;
             }
+            // E30.4 — server returns {id: '', url: '', reason} on a P090
+            // validation failure. Surface the reason verbatim so the
+            // user sees "centerPath length > 2000" etc.
+            if (result.id === '' && result.reason) {
+                showNotification('error', `Publish rejected: ${result.reason}`);
+                return;
+            }
 
             const shareUrl = `${location.origin}/?track=${result.id}`;
             try {
                 await navigator.clipboard.writeText(shareUrl);
-                showNotification('success', `Share URL copied: ${shareUrl}`);
+                showNotification('success', `Published! URL copied: ${shareUrl}`);
             } catch {
                 // Clipboard can fail on insecure origins; still show the URL.
-                showNotification('success', `Shared at ${shareUrl}`);
+                showNotification('success', `Published at ${shareUrl}`);
             }
+            // E30.4 — refresh the Browse-server cache so the newly
+            // published track shows up next time the tab is opened.
+            setCommunity([]);
         } catch (error) {
             console.error('Failed to share track:', error);
             showNotification('error', 'Failed to share track');
@@ -721,7 +733,7 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
                     <Button leftSection={<IconCopy size={16}/>} disabled={!canDuplicate} onClick={handleDuplicate}>
                         Duplicate
                     </Button>
-                    <Button leftSection={<IconLink size={16}/>} disabled={!canShare} onClick={handleShare}>
+                    <Button leftSection={<IconLink size={16}/>} disabled={!canShare} onClick={() => handleShare()}>
                         Share
                     </Button>
                     <Button leftSection={<IconSearch size={16}/>} loading={communityLoading} onClick={handleBrowseCommunity}>
@@ -853,6 +865,11 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
                                         </Menu.Item>
                                         {record.type === 'custom' && (
                                             <>
+                                                <Menu.Item leftSection={<IconLink size={14}/>} onClick={() => {
+                                                    handleShare(record);
+                                                }}>
+                                                    Publish to server
+                                                </Menu.Item>
                                                 <Menu.Item leftSection={<IconEdit size={14}/>} onClick={() => {
                                                     setSelectedRecords([record]);
                                                     handleRename();
