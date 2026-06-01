@@ -279,6 +279,10 @@ export class WorldRenderer {
         this.jitterHotkeyRegistered = true;
         window.addEventListener('keydown', (e) => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
+            // P091 — don't fire when typing in any input.
+            const t = e.target as HTMLElement | null;
+            const tag = t?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || t?.isContentEditable === true) return;
             if (e.key === 'j' || e.key === 'J' || e.code === 'KeyJ') {
                 this.dumpJitterRing();
             }

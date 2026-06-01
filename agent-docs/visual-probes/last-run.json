@@ -1,35 +1,17 @@
 {
-  "at": "2026-06-01T13:39:16.196Z",
+  "at": "2026-06-01T13:48:54.423Z",
   "results": [
-    {
-      "name": "15-session-reload",
-      "pass": true,
-      "message": "7/7 assertions passed",
-      "durationMs": 676
-    },
     {
       "name": "16-multiplayer-loop",
       "pass": true,
       "message": "5/5 assertions passed",
-      "durationMs": 3979
-    },
-    {
-      "name": "17-server-hardening",
-      "pass": true,
-      "message": "11/11 assertions passed",
-      "durationMs": 54
-    },
-    {
-      "name": "18-track-manager",
-      "pass": true,
-      "message": "4/4 assertions passed",
-      "durationMs": 9
+      "durationMs": 6476
     },
     {
       "name": "19-rooms",
       "pass": true,
       "message": "4/4 assertions passed",
-      "durationMs": 17135
+      "durationMs": 20152
     }
   ]
 }

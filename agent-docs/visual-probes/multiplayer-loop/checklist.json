@@ -18,7 +18,7 @@
         "p2LocalTrack": "custom_rampsteep",
         "p2OutboundTrack": "custom_rampsteep",
         "p1LastRemoteMeta": {
-          "or42t96c9zlmpv98ivk": {
+          "gg172yir0nnmpv9ktcq": {
             "trackId": "custom_rampeval",
             "carType": "default",
             "boosting": false,
@@ -50,16 +50,16 @@
     "detail": {
       "board": [
         {
-          "sessionId": "89ezy4ficw0yvruw",
+          "sessionId": "9utpy08vsv6z4fog",
           "playerName": "",
           "bestMs": 28000,
-          "updatedAt": 1780321136713
+          "updatedAt": 1780321711880
         },
         {
-          "sessionId": "6g39sl6l95a5gnr9",
+          "sessionId": "y5oq76epgqihnvdn",
           "playerName": "",
           "bestMs": 32000,
-          "updatedAt": 1780321135037
+          "updatedAt": 1780321707875
         }
       ]
     }

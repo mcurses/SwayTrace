@@ -1,4 +1,5 @@
 import { DEFAULT_BINDINGS, isActionDown, Action } from './input/Controls';
+import { eventTargetIsTextInput } from './utils/Dom';
 
 export enum InputType {
     KEYBOARD,
@@ -15,6 +16,12 @@ export class InputController {
         this.type = type;
 
         this.onKeyDown = (e: KeyboardEvent) => {
+            // P091 — if the user is typing in a text input, suppress
+            // BOTH the action codesDown.add AND the hotkey dispatch.
+            // We don't preventDefault on Space so the input still
+            // receives the space character.
+            if (eventTargetIsTextInput(e)) return;
+
             const code = e.code || '';
             if (code) {
                 this.codesDown.add(code);
@@ -30,11 +37,17 @@ export class InputController {
         };
 
         this.onKeyUp = (e: KeyboardEvent) => {
+            // P091 — always update codesDown on keyup regardless of
+            // target. If a key was held with body focus, then focus
+            // shifted to an input mid-press, keyup would otherwise
+            // leave the action permanently stuck. preventDefault on
+            // Space is still skipped while typing so the input gets
+            // the space char.
             const code = e.code || '';
             if (code) {
                 this.codesDown.delete(code);
             }
-            if (code === 'Space') {
+            if (code === 'Space' && !eventTargetIsTextInput(e)) {
                 e.preventDefault();
             }
         };

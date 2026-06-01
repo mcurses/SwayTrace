@@ -11,7 +11,7 @@
     "id": "T2-join-shares-vision",
     "pass": true,
     "detail": {
-      "roomId": "sq3grgjjre2v",
+      "roomId": "364t45ryk5b5",
       "joined": true,
       "seenByP1": 1,
       "seenByP2": 1
@@ -29,8 +29,8 @@
     "id": "T4-host-leaves-revert",
     "pass": true,
     "detail": {
-      "p2RoomId": "bxxa66iko27146u8",
-      "p2SessionId": "bxxa66iko27146u8"
+      "p2RoomId": "hnvdwnnqkehu43us",
+      "p2SessionId": "hnvdwnnqkehu43us"
     }
   }
 ]

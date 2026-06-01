@@ -134,6 +134,14 @@ export class RuntimeShell {
     };
 
     private handleGlobalKeydown = (event: KeyboardEvent) => {
+        // P091 — when the user is typing in a text input, let the
+        // default arrow/space behaviour through so caret motion and
+        // space insertion work normally.
+        const target = event.target as HTMLElement | null;
+        const tag = target?.tagName;
+        const typing = tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable === true;
+        if (typing) return;
+
         if ([32, 37, 38, 39, 40].includes(event.keyCode)) {
             event.preventDefault();
         }
