@@ -60,12 +60,12 @@ P090-style caps: `name ≤ 60`, `participantCount ≤ 16`, total rooms ≤
 50 (in-memory ceiling). Return 400 on overflow.
 
 ### Acceptance
-- [ ] `src/server/roomStore.ts` module with `createRoom`, `listPublic`,
+- [x] `src/server/roomStore.ts` module with `createRoom`, `listPublic`,
       `getRoom`, `joinRoom`, `leaveRoom`, `setTrack`.
-- [ ] Jest tests covering create, join, leave, host-left-cleanup,
+- [x] Jest tests covering create, join, leave, host-left-cleanup,
       participant cap.
-- [ ] All five REST endpoints wired in `server.ts`.
-- [ ] Returns 404 for unknown room ids.
+- [x] All five REST endpoints wired in `server.ts`.
+- [x] Returns 404 for unknown room ids.
 
 ---
 
@@ -81,11 +81,11 @@ the server just sees "nobody else has this roomId" and doesn't forward
 to anyone, which makes temp sessions truly private.
 
 ### Acceptance
-- [ ] `PlayerState.roomId` added to `src/assets/player.proto`.
-- [ ] `NetworkController.setContext` extended to carry `roomId`.
-- [ ] Server keeps `roomIdByWs: WeakMap<WebSocket, string>`; updates on
+- [x] `PlayerState.roomId` added to `src/assets/player.proto`.
+- [x] `NetworkController.setContext` extended to carry `roomId`.
+- [x] Server keeps `roomIdByWs: WeakMap<WebSocket, string>`; updates on
       each incoming message; broadcast loop filters by equality.
-- [ ] Two clients in different rooms (or default temp sessions) never
+- [x] Two clients in different rooms (or default temp sessions) never
       see each other in the integration probe.
 
 ---
@@ -102,7 +102,7 @@ Each one POSTs/GETs the matching `/rooms/...` endpoint and reports
 network failures as `null` (gameplay never blocks on these).
 
 ### Acceptance
-- [ ] Helpers added with unit tests against a mocked fetch.
+- [x] Helpers added with unit tests against a mocked fetch.
 
 ---
 
@@ -115,11 +115,11 @@ calls `RoomController.currentRoomId` when telling
 event to call `loadTrack` when the host changes the track.
 
 ### Acceptance
-- [ ] `RoomController` lazily fetches `/rooms/:id` on join + every 5 s
+- [x] `RoomController` lazily fetches `/rooms/:id` on join + every 5 s
       while in a non-temp room.
-- [ ] On detecting `currentTrackId` change for a non-host, calls
+- [x] On detecting `currentTrackId` change for a non-host, calls
       `game.loadTrack(...)`.
-- [ ] Host-leaves-room cleanup: when a non-host fetches and gets 404,
+- [x] Host-leaves-room cleanup: when a non-host fetches and gets 404,
       it reverts to its own temp room.
 
 ---
@@ -144,12 +144,12 @@ When hosting: clicking "Change track" in the existing track manager
 updates the room's `currentTrackId` via `setRoomTrack`.
 
 ### Acceptance
-- [ ] `SessionPanel.tsx` mounted unconditionally (mirrors
+- [x] `SessionPanel.tsx` mounted unconditionally (mirrors
       `BestLapDisplay`); current-room label visible.
-- [ ] Host action creates a room, the badge updates immediately.
-- [ ] Browse-public fetches and lists rooms; clicking one calls
+- [x] Host action creates a room, the badge updates immediately.
+- [x] Browse-public fetches and lists rooms; clicking one calls
       `joinRoom` and changes the badge.
-- [ ] Leave action reverts to temp; badge shows "Session: temp".
+- [x] Leave action reverts to temp; badge shows "Session: temp".
 
 ---
 
@@ -166,8 +166,8 @@ Two-page Playwright probe:
    404 → reverts to its own temp session.
 
 ### Acceptance
-- [ ] `scripts/probes/19-rooms.mjs` added.
-- [ ] 4/4 assertions pass against a real server.
+- [x] `scripts/probes/19-rooms.mjs` added.
+- [x] 4/4 assertions pass against a real server.
 
 ---
 

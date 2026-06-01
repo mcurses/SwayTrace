@@ -1,6 +1,6 @@
 {
   "before": {
-    "sessionId": "19kgoyex336de4ig",
+    "sessionId": "6g39sl6l95a5gnr9",
     "trackId": "custom_rampeval",
     "pose": {
       "x": 1234.5,
@@ -9,10 +9,10 @@
       "layer": 1
     },
     "bestMs": 30000,
-    "timeOfDay": 0.3491766666666667
+    "timeOfDay": 0.1749966666666667
   },
   "after": {
-    "sessionId": "19kgoyex336de4ig",
+    "sessionId": "6g39sl6l95a5gnr9",
     "trackId": "custom_rampeval",
     "pose": {
       "x": 1234.5,
@@ -21,6 +21,6 @@
       "layer": 1
     },
     "bestMs": 30000,
-    "timeOfDay": 0.35046
+    "timeOfDay": 0.1765066666666666
   }
 }

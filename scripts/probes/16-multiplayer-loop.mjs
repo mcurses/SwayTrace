@@ -81,6 +81,17 @@ export async function run({ page, outDir, browser }) {
         await a.pushSyntheticBestLap(args.lbId, 28000, [[3, 3]]);
     }, { trackId: TRACK_A, lbId: TRACK_LEADERBOARD_ID });
 
+    // E31 — temp sessions are private by design. Host a room from P1
+    // and have P2 join so they actually share the broadcast stream.
+    // Without this both players are in their own temp sessions and
+    // the server-side roomId filter (correctly) drops everything.
+    const sharedRoomId = await page.evaluate(async () => {
+        return await window.__SWAYTRACE_AGENT__.hostRoom('Probe Loop Room');
+    });
+    await page2.evaluate(async (id) => {
+        await window.__SWAYTRACE_AGENT__.joinRoom(id);
+    }, sharedRoomId);
+
     // Give the WS broadcast a few ticks to deliver both players to both
     // clients.
     await new Promise((r) => setTimeout(r, 500));

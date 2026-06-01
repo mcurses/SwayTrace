@@ -4,7 +4,7 @@
     "pass": true,
     "detail": {
       "status": 200,
-      "id": "1gomzmnzsk"
+      "id": "lnuvps8mlq"
     }
   },
   {
@@ -12,10 +12,10 @@
     "pass": true,
     "detail": {
       "found": {
-        "id": "1gomzmnzsk",
-        "name": "probe-1780320176371-6brqkwm4",
-        "createdAt": 1780320176372,
-        "authorSessionId": "auth8kesm7n2xxxx",
+        "id": "lnuvps8mlq",
+        "name": "probe-1780321139053-6y42jsle",
+        "createdAt": 1780321139054,
+        "authorSessionId": "authnnouebxpxxxx",
         "authorName": "ProbeAlice"
       }
     }
@@ -24,7 +24,7 @@
     "id": "T3-detail-roundtrip",
     "pass": true,
     "detail": {
-      "name": "probe-1780320176371-6brqkwm4"
+      "name": "probe-1780321139053-6y42jsle"
     }
   },
   {

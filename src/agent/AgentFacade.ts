@@ -638,6 +638,43 @@ export class AgentFacade {
         return lp?.trackName ?? '';
     }
 
+    // ---------- room probe helpers (E31.6) ----------
+
+    /** Current roomId (sessionId when in a temp session). */
+    getCurrentRoomId(): string {
+        return this.game['roomController']?.currentRoomId ?? '';
+    }
+
+    /** True when hosting; false when joined as participant or in temp. */
+    isRoomHost(): boolean {
+        return !!this.game['roomController']?.isHost;
+    }
+
+    async hostRoom(name: string): Promise<string> {
+        const rc = this.game['roomController'];
+        if (!rc) return '';
+        const created = await rc.host(name);
+        return created?.id ?? '';
+    }
+
+    async joinRoom(roomId: string): Promise<boolean> {
+        const rc = this.game['roomController'];
+        if (!rc) return false;
+        const r = await rc.join(roomId);
+        return !!r;
+    }
+
+    async leaveRoom(): Promise<void> {
+        await this.game['roomController']?.leave();
+    }
+
+    async setRoomTrack(trackId: string): Promise<boolean> {
+        const rc = this.game['roomController'];
+        if (!rc) return false;
+        const r = await rc.setTrack(trackId);
+        return !!r;
+    }
+
     /** E29.6 — list remote players currently being interpolated (excludes the local player). */
     getRemotePlayers(): Array<{ id: string; name: string; carType: string; trackName: string; x: number; y: number; boosting: boolean }> {
         const pm: any = this.game['playerManager'];

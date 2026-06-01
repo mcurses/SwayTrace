@@ -1,0 +1,36 @@
+[
+  {
+    "id": "T1-temp-isolated",
+    "pass": true,
+    "detail": {
+      "tempP1": 0,
+      "tempP2": 0
+    }
+  },
+  {
+    "id": "T2-join-shares-vision",
+    "pass": true,
+    "detail": {
+      "roomId": "sq3grgjjre2v",
+      "joined": true,
+      "seenByP1": 1,
+      "seenByP2": 1
+    }
+  },
+  {
+    "id": "T3-host-setTrack-follows",
+    "pass": true,
+    "detail": {
+      "p2Track": "custom_rampsteep",
+      "expected": "custom_rampsteep"
+    }
+  },
+  {
+    "id": "T4-host-leaves-revert",
+    "pass": true,
+    "detail": {
+      "p2RoomId": "bxxa66iko27146u8",
+      "p2SessionId": "bxxa66iko27146u8"
+    }
+  }
+]

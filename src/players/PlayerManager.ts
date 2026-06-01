@@ -10,6 +10,7 @@ import Session from "../components/Session/Session";
 import { BestLapEntry, SessionClient, SessionSnapshot } from "../net/SessionClient";
 
 const MIGRATION_FLAG_KEY = 'swaytrace.migrated.bestLap';
+const STALE_REMOTE_MS = 3000;
 
 export interface LapTimingResult {
     crossedStart: boolean;
@@ -38,6 +39,11 @@ export class PlayerManager {
 
     // E29.6 — last meta payload received per remote id; probe helper.
     private lastRemoteMeta: Map<string, any> = new Map();
+    // E31.6 — last `Date.now()` we received any snapshot for a remote
+    // id. When the server stops forwarding their messages (they left
+    // our room, or are on a different track), their entry would
+    // otherwise live forever. Drop after STALE_REMOTE_MS of silence.
+    private lastSeenMs: Map<string, number> = new Map();
     getLastRemoteMeta(): Record<string, any> {
         const out: Record<string, any> = {};
         for (const [k, v] of this.lastRemoteMeta) out[k] = v;
@@ -92,6 +98,7 @@ export class PlayerManager {
         }
 
         if (meta) this.lastRemoteMeta.set(id, meta);
+        this.lastSeenMs.set(id, Date.now());
 
         // E29.1 — drop snapshots from players on a different track. The
         // local player's trackName is the source of truth; empty trackId
@@ -143,16 +150,33 @@ export class PlayerManager {
 
     removePlayer(id: string): void {
         delete this.players[id];
+        this.lastSeenMs.delete(id);
+        this.lastRemoteMeta.delete(id);
     }
 
     interpolateRemotes(renderTimeMs: number, pruneBeforeMs: number, localPlayerId: string): void {
+        // E31.6 — drop remotes who haven't sent a snapshot in
+        // STALE_REMOTE_MS. Happens when the server's roomId filter
+        // stops forwarding their traffic (they left our room, or are on
+        // a different track). Without this their entry lives forever
+        // because removePlayer is only called on null snapshot — which
+        // never arrives once the filter activates.
+        const nowMs = Date.now();
+        for (const id of Object.keys(this.players)) {
+            if (id === localPlayerId) continue;
+            const lastSeen = this.lastSeenMs.get(id);
+            if (lastSeen !== undefined && nowMs - lastSeen > STALE_REMOTE_MS) {
+                this.removePlayer(id);
+            }
+        }
+
         for (let id in this.players) {
             const player = this.players[id];
             if (id !== localPlayerId) {
                 // Remote player - use interpolation
                 const { before, after } = player.snapshotBuffer.getBracketing(renderTimeMs);
                 const interpolated = Interpolator.sample(before, after, renderTimeMs);
-                
+
                 if (interpolated) {
                     player.car.position.x = interpolated.x;
                     player.car.position.y = interpolated.y;

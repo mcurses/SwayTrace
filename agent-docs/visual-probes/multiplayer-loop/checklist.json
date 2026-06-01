@@ -18,15 +18,9 @@
         "p2LocalTrack": "custom_rampsteep",
         "p2OutboundTrack": "custom_rampsteep",
         "p1LastRemoteMeta": {
-          "venkfqpo2empuvb18s": {
+          "or42t96c9zlmpv98ivk": {
             "trackId": "custom_rampeval",
             "carType": "default",
-            "boosting": false,
-            "boostMsRemaining": 0
-          },
-          "2w7b30qfn1gmpuvb2m9": {
-            "trackId": "custom_rampsteep",
-            "carType": "hoonivan",
             "boosting": false,
             "boostMsRemaining": 0
           }
@@ -56,16 +50,16 @@
     "detail": {
       "board": [
         {
-          "sessionId": "lsmkqcoyrj091xgm",
+          "sessionId": "89ezy4ficw0yvruw",
           "playerName": "",
           "bestMs": 28000,
-          "updatedAt": 1780297738681
+          "updatedAt": 1780321136713
         },
         {
-          "sessionId": "19kgoyex336de4ig",
+          "sessionId": "6g39sl6l95a5gnr9",
           "playerName": "",
           "bestMs": 32000,
-          "updatedAt": 1780297737440
+          "updatedAt": 1780321135037
         }
       ]
     }

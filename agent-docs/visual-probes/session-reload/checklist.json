@@ -4,8 +4,8 @@
     "description": "sessionStorage id preserved across reload",
     "pass": true,
     "detail": {
-      "before": "19kgoyex336de4ig",
-      "after": "19kgoyex336de4ig"
+      "before": "6g39sl6l95a5gnr9",
+      "after": "6g39sl6l95a5gnr9"
     }
   },
   {
@@ -58,8 +58,8 @@
     "description": "timeOfDay is server-anchored (continuous across reload)",
     "pass": true,
     "detail": {
-      "before": 0.3491766666666667,
-      "after": 0.35046
+      "before": 0.1749966666666667,
+      "after": 0.1765066666666666
     }
   }
 ]
