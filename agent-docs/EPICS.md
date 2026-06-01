@@ -38,4 +38,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 29 | [multiplayer-gameplay-loop](epics/29_multiplayer-gameplay-loop/STORIES.md) | High | ✅ Complete (2026-05-31) | 28 |
 | 30 | [track-manager-ux](epics/30_track-manager-ux/STORIES.md) | High | ✅ Complete (2026-06-01) | — |
 | 31 | [multiplayer-sessions](epics/31_multiplayer-sessions/STORIES.md) | High | ✅ Complete (2026-06-01) | 28, 29 |
-| 32 | [unified-panel-layout](epics/32_unified-panel-layout/STORIES.md) | High | 🔵 In Progress (2026-06-01) | — |
+| 32 | [unified-panel-layout](epics/32_unified-panel-layout/STORIES.md) | High | ✅ Complete (2026-06-01) | — |
