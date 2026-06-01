@@ -77,6 +77,16 @@ export interface LeaderboardEntry {
     updatedAt: number;
 }
 
+export interface RoomSummary {
+    id: string;
+    name: string;
+    hostSessionId: string;
+    hostName: string;
+    currentTrackId: string;
+    participantCount: number;
+    createdAt: number;
+}
+
 export class SessionClient {
     private baseUrl: string;
     private sessionId: string;
@@ -160,6 +170,88 @@ export class SessionClient {
             return await res.json() as { accepted: boolean };
         } catch (err) {
             console.warn('[SessionClient] saveBestLap failed', err);
+            return null;
+        }
+    }
+
+    // --- E31.3 — room helpers ---
+
+    async createRoom(payload: { name: string; currentTrackId?: string; isPublic?: boolean }): Promise<{ id: string } | null> {
+        try {
+            const res = await fetch(`${this.baseUrl}/rooms`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ ...payload, hostSessionId: this.sessionId }),
+            });
+            if (!res.ok) return null;
+            return await res.json() as { id: string };
+        } catch (err) {
+            console.warn('[SessionClient] createRoom failed', err);
+            return null;
+        }
+    }
+
+    async listPublicRooms(): Promise<RoomSummary[]> {
+        try {
+            const res = await fetch(`${this.baseUrl}/rooms`);
+            if (!res.ok) return [];
+            const body = await res.json() as { rooms?: RoomSummary[] };
+            return Array.isArray(body.rooms) ? body.rooms : [];
+        } catch (err) {
+            console.warn('[SessionClient] listPublicRooms failed', err);
+            return [];
+        }
+    }
+
+    async getRoom(roomId: string): Promise<RoomSummary | null> {
+        try {
+            const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}`);
+            if (!res.ok) return null;
+            return await res.json() as RoomSummary;
+        } catch (err) {
+            console.warn('[SessionClient] getRoom failed', err);
+            return null;
+        }
+    }
+
+    async joinRoom(roomId: string): Promise<{ ok: true } | null> {
+        try {
+            const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/join`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ sessionId: this.sessionId }),
+            });
+            if (!res.ok) return null;
+            return { ok: true };
+        } catch (err) {
+            console.warn('[SessionClient] joinRoom failed', err);
+            return null;
+        }
+    }
+
+    async leaveRoom(roomId: string): Promise<void> {
+        try {
+            await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/leave`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ sessionId: this.sessionId }),
+            });
+        } catch (err) {
+            console.warn('[SessionClient] leaveRoom failed', err);
+        }
+    }
+
+    async setRoomTrack(roomId: string, trackId: string): Promise<{ ok: true } | null> {
+        try {
+            const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/track`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ sessionId: this.sessionId, trackId }),
+            });
+            if (!res.ok) return null;
+            return { ok: true };
+        } catch (err) {
+            console.warn('[SessionClient] setRoomTrack failed', err);
             return null;
         }
     }

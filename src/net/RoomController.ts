@@ -1,0 +1,132 @@
+/**
+ * E31.4 — client-side multiplayer room state.
+ *
+ * Lifecycle:
+ *  - default: temp session. `currentRoomId` === local sessionId, `isHost`
+ *    is false. The server's broadcast filter (E31.2) drops anything
+ *    that would otherwise leak from peers on the same trackId.
+ *  - host: `host(name)` creates a room, the controller flips
+ *    `isHost = true` and starts polling /rooms/:id every 5 s.
+ *  - join: `join(roomId)` joins an existing room.
+ *  - leave: `leave()` returns to a fresh temp session.
+ *
+ * Polling does two jobs:
+ *   1. detect host-led track changes → emit 'mp:roomTrackChanged' so
+ *      Game.loadTrack picks up the new track.
+ *   2. detect the host leaving (room 404s) → revert to temp.
+ */
+
+import { SessionClient, RoomSummary } from './SessionClient';
+
+const POLL_INTERVAL_MS = 5000;
+
+export interface RoomEvents {
+    onTrackChanged?: (trackId: string) => void;
+    onLeftRoom?: () => void;
+    onUpdated?: (summary: RoomSummary | null) => void;
+}
+
+export class RoomController {
+    private currentRoom: RoomSummary | null = null;
+    private isHostFlag = false;
+    private pollTimer: number | null = null;
+
+    constructor(
+        private client: SessionClient,
+        private localSessionId: string,
+        private events: RoomEvents = {},
+    ) {}
+
+    /** Either the joined room's id or the local sessionId (= temp session). */
+    get currentRoomId(): string {
+        return this.currentRoom?.id ?? this.localSessionId;
+    }
+
+    get isHost(): boolean {
+        return this.isHostFlag;
+    }
+
+    /** Snapshot of the current room (null when in a temp session). */
+    get room(): RoomSummary | null {
+        return this.currentRoom;
+    }
+
+    async host(name: string, currentTrackId?: string): Promise<{ id: string } | null> {
+        const created = await this.client.createRoom({ name, currentTrackId, isPublic: true });
+        if (!created) return null;
+        this.isHostFlag = true;
+        const fresh = await this.client.getRoom(created.id);
+        if (fresh) {
+            this.currentRoom = fresh;
+            this.events.onUpdated?.(fresh);
+        }
+        this.startPolling();
+        return created;
+    }
+
+    async join(roomId: string): Promise<{ ok: true } | null> {
+        const result = await this.client.joinRoom(roomId);
+        if (!result) return null;
+        this.isHostFlag = false;
+        const fresh = await this.client.getRoom(roomId);
+        if (fresh) {
+            this.currentRoom = fresh;
+            this.events.onUpdated?.(fresh);
+            if (fresh.currentTrackId) this.events.onTrackChanged?.(fresh.currentTrackId);
+        }
+        this.startPolling();
+        return { ok: true };
+    }
+
+    async leave(): Promise<void> {
+        const id = this.currentRoom?.id;
+        if (id) await this.client.leaveRoom(id);
+        this.resetToTemp();
+    }
+
+    async setTrack(trackId: string): Promise<{ ok: true } | null> {
+        if (!this.currentRoom || !this.isHostFlag) return null;
+        const result = await this.client.setRoomTrack(this.currentRoom.id, trackId);
+        if (!result) return null;
+        this.currentRoom = { ...this.currentRoom, currentTrackId: trackId };
+        this.events.onUpdated?.(this.currentRoom);
+        return result;
+    }
+
+    private startPolling(): void {
+        this.stopPolling();
+        if (typeof window === 'undefined') return;
+        this.pollTimer = window.setInterval(() => { void this.pollOnce(); }, POLL_INTERVAL_MS);
+    }
+
+    private stopPolling(): void {
+        if (this.pollTimer !== null && typeof window !== 'undefined') {
+            window.clearInterval(this.pollTimer);
+        }
+        this.pollTimer = null;
+    }
+
+    private async pollOnce(): Promise<void> {
+        if (!this.currentRoom) { this.stopPolling(); return; }
+        const fresh = await this.client.getRoom(this.currentRoom.id);
+        if (!fresh) {
+            // Room is gone (host left). Revert to temp session.
+            this.resetToTemp();
+            this.events.onLeftRoom?.();
+            return;
+        }
+        const trackChanged = fresh.currentTrackId !== this.currentRoom.currentTrackId;
+        this.currentRoom = fresh;
+        this.events.onUpdated?.(fresh);
+        if (trackChanged && !this.isHostFlag && fresh.currentTrackId) {
+            this.events.onTrackChanged?.(fresh.currentTrackId);
+        }
+    }
+
+    private resetToTemp(): void {
+        this.stopPolling();
+        this.currentRoom = null;
+        this.isHostFlag = false;
+        this.events.onUpdated?.(null);
+    }
+}

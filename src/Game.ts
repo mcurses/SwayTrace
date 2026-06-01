@@ -9,6 +9,7 @@ import Camera from "./components/Camera/Camera";
 import Player, { TrailStamp } from "./components/Player/Player";
 import { NetworkController, REMOTE_INTERPOLATION_DELAY_MS } from "./net/NetworkController";
 import { SessionClient, SessionSnapshot } from "./net/SessionClient";
+import { RoomController } from "./net/RoomController";
 import { VisualEffectsController } from "./render/VisualEffectsController";
 import { PlayerManager } from "./players/PlayerManager";
 import Score from "./components/Score/Score";
@@ -163,6 +164,9 @@ class Game {
     // stories use sessionSnapshot to seed best-laps, ghost, last pose.
     private sessionClient: SessionClient = new SessionClient();
     private sessionSnapshot: SessionSnapshot | null = null;
+    // E31.4 — multiplayer room controller. Created in setup() once the
+    // sessionClient is wired so we can pass the local sessionId in.
+    public roomController: RoomController | null = null;
     // P089 — server-authoritative time-of-day. Anchor + cycle fetched
     // once at bootstrap; per-frame timeOfDay is derived from
     // `(Date.now() - worldStart) / cycleMs % 1`. Null = fallback to the
@@ -266,6 +270,26 @@ class Game {
         // BEFORE the first loadTrack so the lap counter, ghost, and
         // best-lap HUD start with the saved values instead of fresh-zero.
         this.playerManager.attachSessionClient(this.sessionClient, this.sessionSnapshot);
+
+        // E31.4 — multiplayer room controller. Default is the temp
+        // session (roomId = sessionId). Host/join via SessionPanel UI.
+        this.roomController = new RoomController(
+            this.sessionClient,
+            this.sessionClient.getSessionId(),
+            {
+                onTrackChanged: (trackId) => {
+                    if (trackId && trackId !== this.session?.trackName) {
+                        this.loadTrack(trackId);
+                    }
+                },
+                onLeftRoom: () => {
+                    this.eventBus.emit('mp:roomLeft' as any, {} as any);
+                },
+                onUpdated: (summary) => {
+                    this.eventBus.emit('mp:roomChanged' as any, { summary } as any);
+                },
+            },
+        );
 
         this.scheduler.add('save', SCHEDULER_INTERVALS.saveSessionMs, () => {
             this.state.persist();
@@ -449,11 +473,14 @@ class Game {
         this.scheduler.add('netSend', SCHEDULER_INTERVALS.networkSendMs, () => {
             const localPlayer = this.playerManager.getLocalPlayer();
             if (localPlayer) {
-                // E29.1 / E29.2 — refresh per-tick context so the
-                // outbound PlayerState carries trackId + carType.
+                // E29.1 / E29.2 / E31.2 — refresh per-tick context so
+                // the outbound PlayerState carries trackId + carType +
+                // roomId. roomId defaults to the local sessionId so two
+                // unjoined clients never see each other.
                 this.net.setContext(
                     this.session?.trackName ?? '',
                     this.session?.carType ?? '',
+                    this.roomController?.currentRoomId ?? '',
                 );
                 this.net.sendInput(localPlayer);
             }
