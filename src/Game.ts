@@ -1667,6 +1667,14 @@ class Game {
             // Swap the live session over to the shared id without a
             // full track reload — same bundle, just a new id.
             this.state.updateTrack(sharedLocalId);
+            // P095 — also update localPlayer.trackName so the host's
+            // own filter doesn't drop joiners (whose outbound trackId
+            // is the shared_* id). Without this the host's filter
+            // compares incoming shared_X vs cached custom_X and drops
+            // every car. The dust/effects path is unfiltered which is
+            // why the user saw smoke but no car.
+            const lp = this.playerManager.getLocalPlayer();
+            if (lp) (lp as any).trackName = sharedLocalId;
             return sharedLocalId;
         } catch (err) {
             console.warn('[publishCurrentTrackIfLocal] failed', err);

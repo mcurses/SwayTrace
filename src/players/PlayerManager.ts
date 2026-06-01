@@ -44,10 +44,25 @@ export class PlayerManager {
     // our room, or are on a different track), their entry would
     // otherwise live forever. Drop after STALE_REMOTE_MS of silence.
     private lastSeenMs: Map<string, number> = new Map();
+    // P095 — diagnostic counters so we can tell from the browser
+    // console how many snapshots are arriving vs being dropped by
+    // the trackId filter. Reset on track-change (since the relevant
+    // trackId pair changes).
+    private statsAccepted = 0;
+    private statsDroppedTrackMismatch = 0;
+    private lastDroppedSample: { remoteTrack: string; myTrack: string; remoteId: string; ts: number } | null = null;
     getLastRemoteMeta(): Record<string, any> {
         const out: Record<string, any> = {};
         for (const [k, v] of this.lastRemoteMeta) out[k] = v;
         return out;
+    }
+    /** P095 — multiplayer drop diagnostics. */
+    getNetStats(): { accepted: number; droppedTrackMismatch: number; lastDroppedSample: any } {
+        return {
+            accepted: this.statsAccepted,
+            droppedTrackMismatch: this.statsDroppedTrackMismatch,
+            lastDroppedSample: this.lastDroppedSample,
+        };
     }
 
     // E28.4 — server-backed best-lap cache. Keys are trackId/trackName
@@ -111,10 +126,18 @@ export class PlayerManager {
         if (meta?.trackId && this.localPlayer) {
             const myTrack = (this.localPlayer as any).trackName ?? '';
             if (myTrack && meta.trackId !== myTrack) {
+                this.statsDroppedTrackMismatch++;
+                this.lastDroppedSample = {
+                    remoteTrack: meta.trackId,
+                    myTrack,
+                    remoteId: id,
+                    ts: Date.now(),
+                };
                 this.removePlayer(id);
                 return;
             }
         }
+        this.statsAccepted++;
 
         // E29.2 — pick the car type from the wire. Fallback to default
         // when the remote didn't include carType (older client / blank).

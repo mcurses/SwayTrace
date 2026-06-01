@@ -638,6 +638,32 @@ export class AgentFacade {
         return lp?.trackName ?? '';
     }
 
+    /**
+     * P095 — single-call multiplayer diagnostic. Run on each browser:
+     *   window.__SWAYTRACE_AGENT__.diagnoseMP()
+     * Returns local + outbound + remote view so we can tell exactly
+     * why the trackId filter is or isn't matching.
+     */
+    diagnoseMP(): Record<string, any> {
+        const pm: any = this.game['playerManager'];
+        const lp = pm?.getLocalPlayer?.();
+        const rc: any = this.game['roomController'];
+        const sc: any = this.game['sessionClient'];
+        return {
+            mySessionId: sc?.getSessionId?.() ?? null,
+            myLocalPlayerTrackName: lp?.trackName ?? null,
+            mySessionTrackName: this.game['session']?.trackName ?? null,
+            myOutboundTrackId: (this.game['net'] as any)?.contextTrackId ?? null,
+            myRoomId: rc?.currentRoomId ?? null,
+            isHost: !!rc?.isHost,
+            roomCurrentTrackId: rc?.room?.currentTrackId ?? null,
+            roomParticipantCount: rc?.room?.participantCount ?? null,
+            netStats: pm?.getNetStats?.() ?? null,
+            lastRemoteMeta: pm?.getLastRemoteMeta?.() ?? {},
+            remotePlayersRendering: Object.keys(pm?.getPlayers?.() ?? {}).filter((k: string) => k !== lp?.id),
+        };
+    }
+
     // ---------- room probe helpers (E31.6) ----------
 
     /** Current roomId (sessionId when in a temp session). */
