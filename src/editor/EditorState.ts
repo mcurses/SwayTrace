@@ -274,6 +274,23 @@ export class EditorState {
         this.trackId = 'custom_' + Math.random().toString(36).substr(2, 9);
     }
 
+    /**
+     * P096 — fork-on-edit semantics. When the user opens a `shared_*`
+     * track in the editor and modifies it, the next persist should
+     * write a NEW `custom_<uuid>` bundle so the original shared track
+     * stays unchanged. Their session also drifts away from the room's
+     * trackId, which makes the PlayerManager trackId filter naturally
+     * drop them from peers still on the shared one — matching the
+     * user's mental model of "if I modify it, it's a different track".
+     */
+    public forkAsCustom(): void {
+        this.trackId = 'custom_' + Math.random().toString(36).substr(2, 9);
+        if (!/\(edited\)/.test(this.trackName)) {
+            this.trackName = `${this.trackName} (edited)`;
+        }
+        this.updatedAt = Date.now();
+    }
+
     public toBundle(): TrackBundle {
         return {
             version: 1,

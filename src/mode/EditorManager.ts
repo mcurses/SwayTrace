@@ -947,8 +947,28 @@ export class EditorManager {
     /** Compare current updatedAt to the last-saved snapshot; toggles Save *. */
     private refreshDirtyIndicator(): void {
         if (!this.editorUI || !this.editorState) return;
-        const dirty = this.lastSavedAt === null || this.editorState.updatedAt > this.lastSavedAt;
-        this.editorUI.setSaveDirty(dirty);
+        this.editorUI.setSaveDirty(this.computeDirty());
+    }
+
+    private computeDirty(): boolean {
+        if (!this.editorState) return false;
+        return this.lastSavedAt === null || this.editorState.updatedAt > this.lastSavedAt;
+    }
+
+    /**
+     * P096 — fork-on-edit. If the loaded bundle was a `shared_*` track
+     * AND the user has modified it, mint a fresh `custom_<uuid>` id
+     * (and tag the name) before persisting. Original shared bundle in
+     * localStorage stays untouched. No-op for built-in / already-
+     * custom tracks, or for unmodified shared tracks (so opening a
+     * shared track and immediately closing it doesn't fork).
+     */
+    private maybeForkBeforePersist(): boolean {
+        if (!this.editorState) return false;
+        if (!this.editorState.trackId.startsWith('shared_')) return false;
+        if (!this.computeDirty()) return false;
+        this.editorState.forkAsCustom();
+        return true;
     }
 
     private restoreFromHistory(snapshot: TrackBundle | null): void {
@@ -2345,13 +2365,20 @@ export class EditorManager {
         if (!this.editorState || !this.boundsGenerator) {
             throw new Error('Editor not properly initialized');
         }
-        
+
         // Normalize content to map coordinates first
         this.editorState.normalizeToMap(200);
-        
+
         // Ensure derived data is up to date
         this.ensureDerivedUpToDate();
-        
+
+        // P096 — if exiting to play with unsaved edits on a shared_*
+        // track, fork before the runtime persists. Without this the
+        // ModeCoordinator -> handleEditorExport path calls
+        // Serializer.saveToLocalStorage(bundle) which would overwrite
+        // the shared_* bundle in localStorage with modified content.
+        this.maybeForkBeforePersist();
+
         // Create bundle
         const bundle = this.editorState.toBundle();
         
@@ -2402,11 +2429,12 @@ export class EditorManager {
         try {
             this.editorState.normalizeToMap(200);
             this.ensureDerivedUpToDate();
+            const forked = this.maybeForkBeforePersist();
             const bundle = this.editorState.toBundle();
             this.config.deps.Serializer.saveToLocalStorage(bundle);
             this.lastSavedAt = this.editorState.updatedAt;
             this.refreshDirtyIndicator();
-            showToast(`Saved: ${bundle.name}`, 'success');
+            showToast(forked ? `Forked to: ${bundle.name}` : `Saved: ${bundle.name}`, 'success');
         } catch (error) {
             console.error('Save failed:', error);
             showToast(`Save failed: ${error instanceof Error ? error.message : 'unknown error'}`, 'error', 4000);
