@@ -14,14 +14,19 @@ import { PanelSlot } from './PanelSlot';
 
 interface AppUIProps extends MountDeps {
   visible?: boolean;
+  highscoreOpen?: boolean;
+  leaderboardOpen?: boolean;
 }
 
 export default function AppUI(props: AppUIProps) {
-  // P077 — `visible` (from U-hotkey) gates the toggleable chrome
-  // (scoreboard, name/car/track inputs, editor button). BestLapDisplay
-  // renders unconditionally; the minimap is drawn by WorldRenderer onto
-  // the game canvas and is always visible regardless of this flag.
+  // E33.4 — each panel has its own visibility flag now:
+  //   visible (H key)         → SessionPanel + player-controls icon
+  //   highscoreOpen (U key)   → HighscorePanel
+  //   leaderboardOpen (L key) → LeaderboardPanel
+  // BestLapDisplay + MultiplayerToasts remain always-on.
   const chromeVisible = props.visible !== false;
+  const highscoreOpen = props.highscoreOpen === true;
+  const leaderboardOpen = props.leaderboardOpen === true;
 
   const handleNameChange = (e: React.FormEvent<HTMLInputElement>) => {
     const target = e.target as HTMLInputElement;
@@ -54,8 +59,8 @@ export default function AppUI(props: AppUIProps) {
         <MultiplayerToasts events={props.events as any} />
       </PanelSlot>
       <PanelSlot anchor="TR">
-        {chromeVisible && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
-        <LeaderboardPanel trackName={props.session.trackName} visible={chromeVisible} />
+        {highscoreOpen && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
+        <LeaderboardPanel trackName={props.session.trackName} visible={leaderboardOpen} />
       </PanelSlot>
       <PanelSlot anchor="BC">
         <BestLapDisplay

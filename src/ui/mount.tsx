@@ -35,6 +35,8 @@ export type MountDeps = {
 
 function UIRoot(props: MountDeps & {
   visible: boolean;
+  highscoreOpen: boolean;
+  leaderboardOpen: boolean;
   currentScores: Array<{ name: string; best: number; current: number; multiplier: number }>;
   currentHUD: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null; ghostDelta?: number | null } };
 }) {
@@ -78,12 +80,16 @@ function UIRoot(props: MountDeps & {
   );
 }
 
-export function mountUI(deps: MountDeps): {
+export interface MountedUI {
   setVisible(v: boolean): void;
+  setHighscoreOpen(v: boolean): void;
+  setLeaderboardOpen(v: boolean): void;
   updateScores(scores: Array<{ name: string; best: number; current: number; multiplier: number }>): void;
   updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null; ghostDelta?: number | null } }): void;
   openTrackManager(): void;
-} {
+}
+
+export function mountUI(deps: MountDeps): MountedUI {
   const container = document.getElementById('ui-root');
   if (!container) {
     throw new Error('UI root container not found');
@@ -91,10 +97,14 @@ export function mountUI(deps: MountDeps): {
 
   const root = createRoot(container);
 
-  // P077 — default OFF; the always-on layer (BestLapDisplay + the
-  // canvas-side minimap) is enough at game start. User presses U to
-  // reveal scoreboard / inputs / editor button.
-  let visible = false;
+  // E33.4 — three independent visibility flags replace the single
+  // chromeVisible toggle. `visible` is the master chrome flag for
+  // SessionPanel + the player-controls icon (default true now that
+  // those are small). `highscoreOpen` / `leaderboardOpen` are opt-in
+  // panels (default false) toggled by U / L hotkeys.
+  let visible = true;
+  let highscoreOpen = false;
+  let leaderboardOpen = false;
   let currentScores = deps.scores || [];
   let currentHUD = deps.hud || {
     boost: { charge: 0, max: 1, active: false },
@@ -106,20 +116,27 @@ export function mountUI(deps: MountDeps): {
       <UIRoot
         {...deps}
         visible={visible}
+        highscoreOpen={highscoreOpen}
+        leaderboardOpen={leaderboardOpen}
         currentScores={currentScores}
         currentHUD={currentHUD}
       />
     );
   };
 
-  // P077 — container stays display:block; AppUI itself gates its
-  // togglable parts on the `visible` prop while always-on elements
-  // (BestLapDisplay) render unconditionally.
   renderApp();
 
   return {
     setVisible(v: boolean) {
       visible = v;
+      renderApp();
+    },
+    setHighscoreOpen(v: boolean) {
+      highscoreOpen = v;
+      renderApp();
+    },
+    setLeaderboardOpen(v: boolean) {
+      leaderboardOpen = v;
       renderApp();
     },
     updateScores(scores: Array<{ name: string; best: number; current: number; multiplier: number }>) {

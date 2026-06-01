@@ -118,8 +118,10 @@ class Game {
     private session: Session;
     private scheduler: Scheduler;
     private loop: GameLoop | null = null;
-    private ui: { 
+    private ui: {
         setVisible(v: boolean): void;
+        setHighscoreOpen(v: boolean): void;
+        setLeaderboardOpen(v: boolean): void;
         updateScores(scores: Array<{ name: string; best: number; current: number; multiplier: number }>): void;
         updateHUD(hud: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null; ghostDelta?: number | null } }): void;
     };
@@ -532,15 +534,26 @@ class Game {
         // and BestLapDisplay (P076, rendered unconditionally in AppUI)
         // are visible regardless; everything else (scoreboard, inputs)
         // only appears once the user presses U.
-        let uiVisible = false;
-        // P073 — UI toggle moved Escape → KeyU. Escape is reserved by
-        // the browser for exiting fullscreen and we can't override it;
-        // double-binding meant pressing Escape in fullscreen exited
-        // fullscreen AND toggled the UI, never letting the user
-        // hide-only the UI while staying immersive.
+        // E33.4 — per-panel hotkeys replace the single P073 master U
+        // toggle. Each flag has its own key now:
+        //   KeyH → master chrome (SessionPanel + player-controls icon)
+        //   KeyU → HighscorePanel
+        //   KeyL → LeaderboardPanel
+        // Defaults: chrome on, Highscore + Leaderboard off.
+        let chromeVisible = true;
+        let highscoreOpen = false;
+        let leaderboardOpen = false;
+        this.inputController.handleKey('KeyH', () => {
+            chromeVisible = !chromeVisible;
+            this.ui.setVisible(chromeVisible);
+        });
         this.inputController.handleKey('KeyU', () => {
-            uiVisible = !uiVisible;
-            this.ui.setVisible(uiVisible);
+            highscoreOpen = !highscoreOpen;
+            this.ui.setHighscoreOpen(highscoreOpen);
+        });
+        this.inputController.handleKey('KeyL', () => {
+            leaderboardOpen = !leaderboardOpen;
+            this.ui.setLeaderboardOpen(leaderboardOpen);
         });
         this.inputController.handleKey('KeyC', () => {
             this.showCheckpoints = !this.showCheckpoints;
