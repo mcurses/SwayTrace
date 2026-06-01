@@ -5,13 +5,30 @@
 # bundle + server source + assets, run npm install on the remote, then
 # pm2 reload the app. Idempotent.
 #
-# Bootstrap (one-time, before the first deploy):
-#   ssh quilton 'mkdir -p ~/code/swaytrace/logs'
-#   ssh quilton 'npm install -g pm2 || sudo npm install -g pm2'
-#   # First deploy will run `pm2 startOrReload ecosystem.config.js` for you.
-#   # To make pm2 survive reboots, after the first successful start:
-#   ssh quilton 'pm2 save && pm2 startup'
-#   # Run the sudo command pm2 prints.
+# Bootstrap on quilton (one-time per host — already done on the live
+# host; documented here for the next box):
+#
+#   1. Install pm2 globally:
+#        ssh quilton 'sudo npm install -g pm2'
+#
+#   2. Create the app dir:
+#        ssh quilton 'mkdir -p ~/code/swaytrace/logs'
+#
+#   3. First deploy (this script does `pm2 startOrReload` for you):
+#        npm run deploy
+#
+#   4. Persist across reboot:
+#        ssh quilton 'pm2 save'
+#        ssh quilton 'sudo env PATH=$PATH:/usr/bin pm2 startup systemd -u max --hp /home/max'
+#
+#   5. nginx — point cars.puhoy.net at :3001. Live config saved at
+#      scripts/deploy/nginx-cars.puhoy.net.conf; copy to
+#      /etc/nginx/sites-available/cars.puhoy.net then:
+#        ssh quilton 'sudo nginx -t && sudo systemctl reload nginx'
+#
+#   6. TLS — get a real cert (don't share matrix.puhoy.net's):
+#        ssh quilton 'sudo certbot --nginx -d cars.puhoy.net \
+#          --non-interactive --agree-tos -m max@puhoy.net'
 #
 # After bootstrap, `npm run deploy` is enough.
 
