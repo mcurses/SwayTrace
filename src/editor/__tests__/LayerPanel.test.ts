@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { effectiveLayerState, DEFAULT_LAYER_STATE, LayerVisualState } from '../LayerPanel';
+import { effectiveLayerState, DEFAULT_LAYER_STATE, LayerVisualState } from '../react/LayerPanelReact';
 
 function make(overrides: Partial<LayerVisualState>): LayerVisualState {
     return { ...DEFAULT_LAYER_STATE, ...overrides };

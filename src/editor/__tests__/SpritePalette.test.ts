@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { SPRITE_MANIFEST } from '../SpritePalette';
+import { SPRITE_MANIFEST } from '../react/SpritePaletteReact';
 
 describe('SpritePalette manifest', () => {
     it('lists at least one sprite with a non-empty src + label', () => {

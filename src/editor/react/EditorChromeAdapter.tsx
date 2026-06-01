@@ -74,6 +74,9 @@ export interface EditorChromeState {
     dayCycle: { t: number; auto: boolean };
     backgroundLayers: BackgroundLayer[];
     helpOpen: boolean;
+    // E32.5 — layer panel data
+    layers: number[];
+    bundleId: string | null;
 }
 
 const INITIAL_STATE: EditorChromeState = {
@@ -96,6 +99,8 @@ const INITIAL_STATE: EditorChromeState = {
     dayCycle: { t: 0.5, auto: true },
     backgroundLayers: [],
     helpOpen: false,
+    layers: [],
+    bundleId: null,
 };
 
 export class EditorChromeAdapter implements IEditorChrome {
@@ -204,6 +209,10 @@ export class EditorChromeAdapter implements IEditorChrome {
 
     public setBackgroundLayers(layers: BackgroundLayer[]): void {
         this.patch({ backgroundLayers: layers.map(l => ({ ...l })) });
+    }
+
+    public setLayers(layers: number[], bundleId: string): void {
+        this.patch({ layers, bundleId });
     }
 
     public show(): void {

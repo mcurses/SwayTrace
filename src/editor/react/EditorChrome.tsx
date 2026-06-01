@@ -27,6 +27,8 @@ import { EditorChromeState } from './EditorChromeAdapter';
 import { Inspector } from './Inspector';
 import { HotkeyHelpModal } from './HotkeyHelpModal';
 import { PanelSlot } from '../../ui/PanelSlot';
+import { LayerPanelReact } from './LayerPanelReact';
+import { SpritePaletteReact } from './SpritePaletteReact';
 
 interface EditorChromeProps {
     state: EditorChromeState;
@@ -70,6 +72,18 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
             </PanelSlot>
             <PanelSlot anchor="TR">
                 <Inspector state={props.state} callbacks={props.callbacks} />
+                {props.state.layers && props.state.bundleId && (
+                    <LayerPanelReact
+                        layers={props.state.layers}
+                        bundleId={props.state.bundleId}
+                        onLayerStateChange={() => {
+                            // Trigger any necessary updates when layer state changes
+                        }}
+                    />
+                )}
+            </PanelSlot>
+            <PanelSlot anchor="BR">
+                <SpritePaletteReact onPick={props.callbacks.onSpritePick} />
             </PanelSlot>
             <HotkeyHelpModal opened={props.state.helpOpen} onClose={props.onCloseHelp} />
         </>

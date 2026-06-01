@@ -84,6 +84,8 @@ export interface IEditorChrome {
     // E20.3 — push the current track's background layer stack so the
     // editor panel can render it.
     setBackgroundLayers(layers: import('./EditorState').BackgroundLayer[]): void;
+    // E32.5 — push the current track's layer list so the layer panel can render.
+    setLayers(layers: number[], bundleId: string): void;
     show(): void;
     hide(): void;
     destroy(): void;
@@ -153,4 +155,6 @@ export interface EditorUICallbacks {
      * placing decorations / editing bridge geometry".
      */
     onRebakeLighting: () => void;
+    // E32.5 — sprite palette pick
+    onSpritePick: (entry: { src: string; label: string; defaultScale: number } | null) => void;
 }

@@ -6,11 +6,11 @@ import { chunkByLayer } from '../editor/LayerChunker';
 import { nodesInRect, toggleSelection } from '../editor/selection';
 import { EditorHistory } from '../editor/EditorHistory';
 import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
-import { LayerPanel } from '../editor/LayerPanel';
+import { LayerPanelAdapter, DEFAULT_LAYER_STATE } from '../editor/react/LayerPanelReact';
 import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/depthLookup';
 import { TrackRegion } from '../editor/EditorState';
 import { applyBridgeWizard, BridgeWizardOptions } from '../editor/bridgeWizard';
-import { SpritePalette, SpriteEntry } from '../editor/SpritePalette';
+import { SpritePaletteAdapter, SpriteEntry } from '../editor/react/SpritePaletteReact';
 import { computeBrushStamps, stampsToDecorations, BrushSettings } from '../editor/brushTool';
 import { EditorTool, MountainSettings, IEditorChrome, IEditorChromeCtor } from '../editor/editorChromeTypes';
 import { showToast } from '../editor/toast';
@@ -87,10 +87,10 @@ export class EditorManager {
     // EditorState.updatedAt at the moment of the last successful save.
     // Drives the Save button's dirty asterisk (E14 follow-up UX cleanup).
     private lastSavedAt: number | null = null;
-    // 9.1 — layer panel (vis / lock / opacity / solo per layer).
-    private layerPanel: LayerPanel | null = null;
-    // 10.2 — sprite palette + selected decoration + sprite-image cache.
-    private spritePalette: SpritePalette | null = null;
+    // 9.1 — layer panel adapter (vis / lock / opacity / solo per layer).
+    private layerPanel: LayerPanelAdapter | null = null;
+    // 10.2 — sprite palette adapter + selected decoration + sprite-image cache.
+    private spritePalette: SpritePaletteAdapter | null = null;
     private pickedSprite: SpriteEntry | null = null;
     private selectedDecorationId: string | null = null;
     // 15.5 — multi-mountain selection. `selectedTerrainFeatureId` is the
@@ -198,13 +198,13 @@ export class EditorManager {
         this.editorViewport = new this.config.deps.EditorViewport(this.editorCanvas!);
         this.editorPath = new this.config.deps.EditorPath();
         this.boundsGenerator = new this.config.deps.BoundsGenerator();
-        // 9.1 — layer panel parented to <body> so it floats over the editor canvas.
-        this.layerPanel = new LayerPanel(document.body, () => {
+        // 9.1 — layer panel adapter (React-based).
+        this.layerPanel = new LayerPanelAdapter(() => {
             // The render loop re-reads panel state every frame; the onChange
             // hook exists only for future force-redraw scenarios.
         });
-        // 10.2 — sprite palette sidebar.
-        this.spritePalette = new SpritePalette(document.body, (entry) => {
+        // 10.2 — sprite palette adapter (React-based).
+        this.spritePalette = new SpritePaletteAdapter((entry) => {
             this.pickedSprite = entry;
             if (entry) this.activateTool('decor');
         });
@@ -359,6 +359,13 @@ export class EditorManager {
                 this.commitHistory('bg-load-preset');
                 this.refreshBackgroundLayersUI();
                 showToast(`Loaded ${name} preset (${layers.length} layers)`, 'success', 1500);
+            },
+            onSpritePick: (entry) => {
+                this.pickedSprite = entry;
+                if (this.spritePalette) {
+                    this.spritePalette.setPicked(entry);
+                }
+                if (entry) this.activateTool('decor');
             },
         });
     }
@@ -777,6 +784,10 @@ export class EditorManager {
     private syncLayerPanel(): void {
         if (!this.layerPanel || !this.editorState) return;
         this.layerPanel.setLayers(this.usedLayers(), this.editorState.trackId);
+        // Also update the React component
+        if (this.editorUI) {
+            this.editorUI.setLayers(this.usedLayers(), this.editorState.trackId);
+        }
     }
 
     private openBridgeWizard(): void {
