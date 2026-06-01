@@ -105,13 +105,14 @@ export function Inspector({ state, callbacks }: InspectorProps): React.ReactElem
             p={10}
             withBorder
             style={{
-                position: 'fixed',
-                right: 12,
-                top: 70, // clear the action bar
+                // Width pinned so contents reflow predictably; the TR
+                // slot anchors us to the right edge with 16px gutter.
+                // marginTop clears the ActionBar (TC slot) which can
+                // extend rightward into our column on narrow viewports.
+                marginTop: 54,
                 width: 280,
                 maxHeight: 'calc(100vh - 90px)',
                 overflowY: 'auto',
-                pointerEvents: 'auto',
                 backgroundColor: 'rgba(20, 22, 28, 0.92)',
                 color: '#e0e0e0',
             }}

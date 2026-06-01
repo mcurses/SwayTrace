@@ -26,6 +26,7 @@ import { EditorTool, EditorUICallbacks, TOOL_HOTKEYS } from '../editorChromeType
 import { EditorChromeState } from './EditorChromeAdapter';
 import { Inspector } from './Inspector';
 import { HotkeyHelpModal } from './HotkeyHelpModal';
+import { PanelSlot } from '../../ui/PanelSlot';
 
 interface EditorChromeProps {
     state: EditorChromeState;
@@ -61,9 +62,15 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
     if (!props.state.visible) return null;
     return (
         <>
-            <ToolPalette {...props} />
-            <ActionBar {...props} />
-            <Inspector state={props.state} callbacks={props.callbacks} />
+            <PanelSlot anchor="ML">
+                <ToolPalette {...props} />
+            </PanelSlot>
+            <PanelSlot anchor="TC">
+                <ActionBar {...props} />
+            </PanelSlot>
+            <PanelSlot anchor="TR">
+                <Inspector state={props.state} callbacks={props.callbacks} />
+            </PanelSlot>
             <HotkeyHelpModal opened={props.state.helpOpen} onClose={props.onCloseHelp} />
         </>
     );
@@ -77,11 +84,6 @@ function ToolPalette({ state, callbacks }: EditorChromeProps): React.ReactElemen
             p={6}
             withBorder
             style={{
-                position: 'fixed',
-                left: 12,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                pointerEvents: 'auto',
                 backgroundColor: 'rgba(20, 22, 28, 0.92)',
             }}
         >
@@ -117,11 +119,6 @@ function ActionBar({ state, callbacks, onOpenHelp }: EditorChromeProps): React.R
             p={8}
             withBorder
             style={{
-                position: 'fixed',
-                top: 12,
-                left: '50%',
-                transform: 'translateX(-50%)',
-                pointerEvents: 'auto',
                 backgroundColor: 'rgba(20, 22, 28, 0.92)',
             }}
         >
