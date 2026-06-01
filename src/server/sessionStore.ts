@@ -208,6 +208,17 @@ export class SessionStore {
     }
 
     /**
+     * E30.1 — look up the display name for a session id. Returns ''
+     * when the session is unknown or the name field is empty.
+     */
+    getNameForSession(sessionId: string): string {
+        const row = this.db.prepare(
+            'SELECT name FROM sessions WHERE id = ?',
+        ).get(sessionId) as { name: string | null } | undefined;
+        return row?.name ?? '';
+    }
+
+    /**
      * E29.5 — top-N best laps across all sessions for a given track.
      * Joins onto sessions.name so the leaderboard shows player names
      * instead of opaque sessionIds.

@@ -254,11 +254,20 @@ app.post('/tracks', (req: any, res: any) => {
         return res.status(400).json({ error: 'invalid track bundle', reason: check.reason });
     }
 
+    // E30.1 — optional author attribution. When the publisher's
+    // sessionId matches the SESSION_ID_PATTERN, store it on the bundle
+    // so list/detail responses can surface a "by Alice" badge.
+    let authorSessionId = '';
+    if (typeof bundle.authorSessionId === 'string' && SESSION_ID_PATTERN.test(bundle.authorSessionId)) {
+        authorSessionId = bundle.authorSessionId;
+    }
+
     const id = generateTrackId();
     const now = Date.now();
     const stored = {
         ...bundle,
         id,
+        authorSessionId,
         createdAt: now,
         updatedAt: now,
     };
@@ -294,13 +303,29 @@ app.get('/tracks', (_req: any, res: any) => {
         const entries = fs.readdirSync(TRACKS_DIR)
             .filter((f: string) => f.endsWith('.json'));
 
+        // E30.1 — join author sessionId → name via the sessions table.
+        // Cache lookups inside this request to avoid repeated DB hits
+        // when multiple tracks share a single author.
+        const nameCache = new Map<string, string>();
+        const lookupName = (sid: string): string => {
+            if (!sid) return '';
+            const cached = nameCache.get(sid);
+            if (cached !== undefined) return cached;
+            const name = sessionStore.getNameForSession(sid);
+            nameCache.set(sid, name);
+            return name;
+        };
+
         const items = entries.map((file: string) => {
             try {
                 const parsed = JSON.parse(fs.readFileSync(path.join(TRACKS_DIR, file), 'utf8'));
+                const authorSessionId = typeof parsed.authorSessionId === 'string' ? parsed.authorSessionId : '';
                 return {
                     id: parsed.id,
                     name: parsed.name,
                     createdAt: parsed.createdAt,
+                    authorSessionId,
+                    authorName: lookupName(authorSessionId),
                 };
             } catch {
                 return null;

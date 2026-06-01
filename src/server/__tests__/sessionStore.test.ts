@@ -103,6 +103,22 @@ describe('SessionStore', () => {
         expect(store.getSnapshot('b')!.bestLaps).toEqual([]);
     });
 
+    describe('getNameForSession', () => {
+        it('returns empty for unknown session', () => {
+            expect(store.getNameForSession('nope')).toBe('');
+        });
+
+        it('returns stored name', () => {
+            store.upsertSession('alice', { name: 'Alice' }, 1000);
+            expect(store.getNameForSession('alice')).toBe('Alice');
+        });
+
+        it('returns empty when no name set on session', () => {
+            store.upsertSession('anon', { trackId: 't1' }, 1000);
+            expect(store.getNameForSession('anon')).toBe('');
+        });
+    });
+
     describe('topLapsForTrack', () => {
         beforeEach(() => {
             store.upsertSession('alice', { trackId: 't1', name: 'Alice' }, 1000);
