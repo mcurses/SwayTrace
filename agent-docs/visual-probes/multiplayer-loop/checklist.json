@@ -18,13 +18,13 @@
         "p2LocalTrack": "custom_rampsteep",
         "p2OutboundTrack": "custom_rampsteep",
         "p1LastRemoteMeta": {
-          "k6e7yogovfompubgdjp": {
+          "venkfqpo2empuvb18s": {
             "trackId": "custom_rampeval",
             "carType": "default",
             "boosting": false,
             "boostMsRemaining": 0
           },
-          "zcqzcgz46impubgeny": {
+          "2w7b30qfn1gmpuvb2m9": {
             "trackId": "custom_rampsteep",
             "carType": "hoonivan",
             "boosting": false,
@@ -56,64 +56,16 @@
     "detail": {
       "board": [
         {
-          "sessionId": "2fuijwajm6oqy5l3",
+          "sessionId": "lsmkqcoyrj091xgm",
           "playerName": "",
           "bestMs": 28000,
-          "updatedAt": 1780263794699
+          "updatedAt": 1780297738681
         },
         {
-          "sessionId": "528pvhzujnncclfz",
-          "playerName": "",
-          "bestMs": 28000,
-          "updatedAt": 1780263892943
-        },
-        {
-          "sessionId": "dldcoq587kqozgct",
-          "playerName": "",
-          "bestMs": 28000,
-          "updatedAt": 1780263980002
-        },
-        {
-          "sessionId": "joduzam4w3g5z2m0",
-          "playerName": "",
-          "bestMs": 28000,
-          "updatedAt": 1780264076993
-        },
-        {
-          "sessionId": "7hjm8xwxfxk0qjbq",
-          "playerName": "",
-          "bestMs": 28000,
-          "updatedAt": 1780264129516
-        },
-        {
-          "sessionId": "qziicm75zyocqpfm",
-          "playerName": "",
-          "bestMs": 28000,
-          "updatedAt": 1780264197738
-        },
-        {
-          "sessionId": "mu24s9sc0kuoeqgp",
-          "playerName": "",
-          "bestMs": 28000,
-          "updatedAt": 1780264395338
-        },
-        {
-          "sessionId": "27pc4ba9jnmixiek",
-          "playerName": "",
-          "bestMs": 30000,
-          "updatedAt": 1780258410511
-        },
-        {
-          "sessionId": "f5zaubhynyex5sby",
-          "playerName": "",
-          "bestMs": 30000,
-          "updatedAt": 1780259759494
-        },
-        {
-          "sessionId": "k7atackqc9nja65n",
+          "sessionId": "19kgoyex336de4ig",
           "playerName": "",
           "bestMs": 32000,
-          "updatedAt": 1780263793181
+          "updatedAt": 1780297737440
         }
       ]
     }

@@ -13,11 +13,35 @@ const app = express();
 const server = http.createServer(app);
 
 app.use(cors());
-// P057 — bumped from 1mb. A single `jitterMark` event is ~55KB (240
-// frames × ~13 fields). When users tap J multiple times in quick
-// succession, multiple marks get batched into one POST body and
-// blow past the old 1mb cap → silent 413, no entries land in the log.
-app.use(express.json({ limit: '10mb' }));
+// P090 — split body cap. `/debug-log` legitimately batches large
+// telemetry blobs (a single jitterMark is ~55 KB; bursts can stack
+// multiple per request), so it keeps the legacy 10 MB ceiling. Every
+// other endpoint drops to 1 MB so a malicious client can't smuggle a
+// 10 GB track or a 10 h ghost through the global parser.
+app.use('/debug-log', express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '1mb' }));
+
+// P090 — bounded inputs. Caps picked from realistic gameplay (longest
+// real centerPath in the fixtures: ~600 nodes; longest authored ramp
+// path < 2000 points; ghost replays at 60 Hz over a 1 h lap = 216 000
+// frames, way past any sane PB — clamp to 10 000 to keep DB rows
+// small). Reject loudly with 400 and a short reason so clients can
+// surface a useful error.
+const BUNDLE_LIMITS = {
+    centerPath: 2000,
+    widthProfile: 4000,
+    terrainFeatures: 500,
+    regions: 50,
+    seamOverrides: 200,
+};
+const BEST_LAP_LIMITS = {
+    minMs: 1000,           // 1 s — below this is a timing glitch, not a lap
+    maxMs: 3_600_000,      // 1 h — above this nobody is racing
+    pathDownsampled: 2000,
+    ghostFrames: 10_000,
+};
+const POSE_BOUND = 1_000_000; // map sizes top out ~5 k; 1 M gives generous slack
+const DEBUG_LOG_MAX_EVENTS = 5000;
 
 const wss = new WS.Server({ server, path: '/ws' });
 
@@ -182,20 +206,38 @@ function generateTrackId(): string {
     return Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
 }
 
-function validateBundle(bundle: any): boolean {
-    return !!bundle
-        && typeof bundle === 'object'
-        && typeof bundle.version === 'number'
-        && typeof bundle.name === 'string'
-        && bundle.name.length > 0 && bundle.name.length <= 80
-        && typeof bundle.mapSize === 'object'
-        && typeof bundle.mapSize.width === 'number'
-        && typeof bundle.mapSize.height === 'number'
-        && Array.isArray(bundle.centerPath)
-        && typeof bundle.defaultWidth === 'number'
-        && Array.isArray(bundle.widthProfile)
-        && typeof bundle.resampleN === 'number'
-        && typeof bundle.derived === 'object';
+function validateBundle(bundle: any): { ok: true } | { ok: false; reason: string } {
+    if (!bundle || typeof bundle !== 'object') return { ok: false, reason: 'bundle missing' };
+    if (typeof bundle.version !== 'number') return { ok: false, reason: 'bundle.version must be a number' };
+    if (typeof bundle.name !== 'string' || bundle.name.length === 0 || bundle.name.length > 80) {
+        return { ok: false, reason: 'bundle.name length must be 1..80' };
+    }
+    if (typeof bundle.mapSize !== 'object' || bundle.mapSize === null
+        || typeof bundle.mapSize.width !== 'number' || typeof bundle.mapSize.height !== 'number'
+        || !Number.isFinite(bundle.mapSize.width) || !Number.isFinite(bundle.mapSize.height)) {
+        return { ok: false, reason: 'bundle.mapSize must have finite width/height' };
+    }
+    if (!Array.isArray(bundle.centerPath)) return { ok: false, reason: 'bundle.centerPath must be array' };
+    if (bundle.centerPath.length > BUNDLE_LIMITS.centerPath) {
+        return { ok: false, reason: `bundle.centerPath length > ${BUNDLE_LIMITS.centerPath}` };
+    }
+    if (typeof bundle.defaultWidth !== 'number') return { ok: false, reason: 'bundle.defaultWidth must be number' };
+    if (!Array.isArray(bundle.widthProfile)) return { ok: false, reason: 'bundle.widthProfile must be array' };
+    if (bundle.widthProfile.length > BUNDLE_LIMITS.widthProfile) {
+        return { ok: false, reason: `bundle.widthProfile length > ${BUNDLE_LIMITS.widthProfile}` };
+    }
+    if (typeof bundle.resampleN !== 'number') return { ok: false, reason: 'bundle.resampleN must be number' };
+    if (typeof bundle.derived !== 'object') return { ok: false, reason: 'bundle.derived must be object' };
+    if (Array.isArray(bundle.terrainFeatures) && bundle.terrainFeatures.length > BUNDLE_LIMITS.terrainFeatures) {
+        return { ok: false, reason: `bundle.terrainFeatures length > ${BUNDLE_LIMITS.terrainFeatures}` };
+    }
+    if (Array.isArray(bundle.regions) && bundle.regions.length > BUNDLE_LIMITS.regions) {
+        return { ok: false, reason: `bundle.regions length > ${BUNDLE_LIMITS.regions}` };
+    }
+    if (Array.isArray(bundle.seamOverrides) && bundle.seamOverrides.length > BUNDLE_LIMITS.seamOverrides) {
+        return { ok: false, reason: `bundle.seamOverrides length > ${BUNDLE_LIMITS.seamOverrides}` };
+    }
+    return { ok: true };
 }
 
 function trackPath(id: string): string | null {
@@ -207,8 +249,9 @@ function trackPath(id: string): string | null {
 
 app.post('/tracks', (req: any, res: any) => {
     const bundle = req.body;
-    if (!validateBundle(bundle)) {
-        return res.status(400).json({ error: 'invalid track bundle' });
+    const check = validateBundle(bundle);
+    if (check.ok !== true) {
+        return res.status(400).json({ error: 'invalid track bundle', reason: check.reason });
     }
 
     const id = generateTrackId();
@@ -299,16 +342,30 @@ app.post('/session/:id', (req: any, res: any) => {
     }
     const body = req.body ?? {};
     const patch: any = {};
-    if (typeof body.trackId === 'string') patch.trackId = body.trackId;
-    if (typeof body.carType === 'string') patch.carType = body.carType;
-    if (typeof body.name === 'string') patch.name = body.name;
-    if (body.lastPose && typeof body.lastPose === 'object'
-        && typeof body.lastPose.x === 'number' && typeof body.lastPose.y === 'number'
-        && typeof body.lastPose.angle === 'number' && typeof body.lastPose.layer === 'number') {
-        patch.lastPose = {
-            x: body.lastPose.x, y: body.lastPose.y,
-            angle: body.lastPose.angle, layer: body.lastPose.layer,
-        };
+    if (typeof body.trackId === 'string' && body.trackId.length <= 80) patch.trackId = body.trackId;
+    if (typeof body.carType === 'string' && body.carType.length <= 40) patch.carType = body.carType;
+    if (typeof body.name === 'string' && body.name.length <= 80) patch.name = body.name;
+    if (body.lastPose !== undefined && body.lastPose !== null) {
+        // P090 — when a lastPose is present we reject loudly on invalid
+        // inputs (NaN/Infinity, wrong types, out-of-map values) so the
+        // client knows its save was dropped. Older "silently ignore"
+        // behaviour hid client bugs and let bad values bypass the
+        // sanity bounds.
+        const lp = body.lastPose;
+        const ok = typeof lp === 'object'
+            && typeof lp.x === 'number' && Number.isFinite(lp.x)
+            && typeof lp.y === 'number' && Number.isFinite(lp.y)
+            && typeof lp.angle === 'number' && Number.isFinite(lp.angle)
+            && typeof lp.layer === 'number' && Number.isFinite(lp.layer);
+        if (!ok) {
+            return res.status(400).json({ error: 'lastPose must have finite x/y/angle/layer numbers' });
+        }
+        if (Math.abs(lp.x) > POSE_BOUND
+            || Math.abs(lp.y) > POSE_BOUND
+            || Math.abs(lp.layer) > 1000) {
+            return res.status(400).json({ error: 'lastPose out of bounds' });
+        }
+        patch.lastPose = { x: lp.x, y: lp.y, angle: lp.angle, layer: lp.layer };
     }
     sessionStore.upsertSession(id, patch, Date.now());
     res.json({ ok: true });
@@ -331,9 +388,20 @@ app.post('/session/:id/best-lap', (req: any, res: any) => {
         return res.status(400).json({ error: 'invalid session id' });
     }
     const body = req.body ?? {};
-    if (typeof body.trackId !== 'string' || typeof body.bestMs !== 'number'
+    if (typeof body.trackId !== 'string' || body.trackId.length === 0 || body.trackId.length > 80
+        || typeof body.bestMs !== 'number'
         || !Array.isArray(body.pathDownsampled) || !Array.isArray(body.ghostFrames)) {
         return res.status(400).json({ error: 'invalid best-lap payload' });
+    }
+    // P090 — sanity caps on the heavy fields.
+    if (!Number.isFinite(body.bestMs) || body.bestMs < BEST_LAP_LIMITS.minMs || body.bestMs > BEST_LAP_LIMITS.maxMs) {
+        return res.status(400).json({ error: `bestMs must be in [${BEST_LAP_LIMITS.minMs}, ${BEST_LAP_LIMITS.maxMs}]` });
+    }
+    if (body.pathDownsampled.length > BEST_LAP_LIMITS.pathDownsampled) {
+        return res.status(413).json({ error: `pathDownsampled length > ${BEST_LAP_LIMITS.pathDownsampled}` });
+    }
+    if (body.ghostFrames.length > BEST_LAP_LIMITS.ghostFrames) {
+        return res.status(413).json({ error: `ghostFrames length > ${BEST_LAP_LIMITS.ghostFrames}` });
     }
     const accepted = sessionStore.upsertBestLap(id, {
         trackId: body.trackId,
@@ -375,6 +443,12 @@ app.post('/debug-log', (req: any, res: any) => {
     const events = Array.isArray(req.body?.events) ? req.body.events : null;
     if (!events) {
         return res.status(400).json({ error: 'expected { events: [...] }' });
+    }
+    // P090 — cap the per-request event count so a misbehaving client
+    // can't fill the disk in one POST. The 10 MB body cap is the outer
+    // gate; this is the inner sanity check.
+    if (events.length > DEBUG_LOG_MAX_EVENTS) {
+        return res.status(413).json({ error: `events length > ${DEBUG_LOG_MAX_EVENTS}` });
     }
     const tServer = Date.now();
     const lines = events.map((e: any) => JSON.stringify({ ...e, tServer })).join('\n') + '\n';

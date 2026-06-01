@@ -1,0 +1,81 @@
+[
+  {
+    "id": "T1-centerpath-overflow-rejected",
+    "pass": true,
+    "detail": {
+      "status": 400,
+      "reason": "bundle.centerPath length > 2000"
+    }
+  },
+  {
+    "id": "T1b-small-bundle-accepted",
+    "pass": true,
+    "detail": {
+      "status": 200
+    }
+  },
+  {
+    "id": "T2-infinity-pose-rejected",
+    "pass": true,
+    "detail": {
+      "status": 400
+    }
+  },
+  {
+    "id": "T2b-pose-out-of-bounds-rejected",
+    "pass": true,
+    "detail": {
+      "status": 400
+    }
+  },
+  {
+    "id": "T2c-valid-pose-accepted",
+    "pass": true,
+    "detail": {
+      "status": 200
+    }
+  },
+  {
+    "id": "T3a-bestMs-too-small-rejected",
+    "pass": true,
+    "detail": {
+      "status": 400
+    }
+  },
+  {
+    "id": "T3b-bestMs-too-large-rejected",
+    "pass": true,
+    "detail": {
+      "status": 400
+    }
+  },
+  {
+    "id": "T3c-ghostFrames-overflow-rejected",
+    "pass": true,
+    "detail": {
+      "status": 413
+    }
+  },
+  {
+    "id": "T3d-valid-best-lap-accepted",
+    "pass": true,
+    "detail": {
+      "status": 200,
+      "accepted": true
+    }
+  },
+  {
+    "id": "T4-debug-events-overflow-rejected",
+    "pass": true,
+    "detail": {
+      "status": 413
+    }
+  },
+  {
+    "id": "T4b-small-debug-batch-accepted",
+    "pass": true,
+    "detail": {
+      "status": 200
+    }
+  }
+]
