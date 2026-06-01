@@ -46,11 +46,6 @@ export default function BestLapDisplay(props: BestLapDisplayProps) {
             : 'rgba(230, 130, 130, 0.6)';
     return (
         <div style={{
-            position: 'absolute',
-            bottom: '32px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            pointerEvents: 'none',
             // P077 — was bright white with heavy drop-shadow (read as a
             // toxic primary HUD element). Dim grey + low alpha + no
             // shadow → ambient info, doesn't compete with driving.

@@ -44,17 +44,12 @@ export default function LeaderboardPanel({ trackName, client, visible = true }: 
         <div
             data-testid="leaderboard-panel"
             style={{
-                position: 'absolute',
-                top: 16,
-                right: 16,
                 background: 'rgba(0,0,0,0.6)',
                 color: '#e0e0e0',
                 padding: '8px 12px',
                 borderRadius: 6,
                 font: '12px monospace',
                 minWidth: 180,
-                pointerEvents: 'auto',
-                zIndex: 50,
             }}
         >
             <div style={{ borderBottom: '1px solid rgba(255,255,255,0.2)', paddingBottom: 4, marginBottom: 6 }}>

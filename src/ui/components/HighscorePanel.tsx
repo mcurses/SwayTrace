@@ -40,10 +40,6 @@ export default function HighscorePanel(props: HighscorePanelProps) {
   const lap = props.lap;
   return (
     <div style={{
-      position: 'absolute',
-      top: '16px',
-      right: '16px',
-      pointerEvents: 'auto',
       background: 'rgba(0, 0, 0, 0.3)',
       color: '#e0e0e0',
       padding: '8px 12px',

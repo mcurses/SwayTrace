@@ -105,16 +105,7 @@ export default function SessionPanel({ controller, client, visible = true, curre
         : 'only you';
 
     return (
-        <div
-            data-testid="session-panel"
-            style={{
-                position: 'absolute',
-                top: 16,
-                left: 16,
-                zIndex: 60,
-                pointerEvents: 'auto',
-            }}
-        >
+        <div data-testid="session-panel">
             <Popover opened={opened} onChange={setOpened} position="bottom-start" withinPortal>
                 <Popover.Target>
                     <Button

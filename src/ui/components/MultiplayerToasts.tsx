@@ -48,15 +48,9 @@ export default function MultiplayerToasts({ events }: { events: GameEventBus | u
         <div
             data-testid="mp-toasts"
             style={{
-                position: 'absolute',
-                top: 16,
-                left: '50%',
-                transform: 'translateX(-50%)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 6,
-                pointerEvents: 'none',
-                zIndex: 1000,
             }}
         >
             {toasts.map((t) => (

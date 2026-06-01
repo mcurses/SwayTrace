@@ -5,6 +5,7 @@ import BestLapDisplay from './components/BestLapDisplay';
 import MultiplayerToasts from './components/MultiplayerToasts';
 import LeaderboardPanel from './components/LeaderboardPanel';
 import SessionPanel from './components/SessionPanel';
+import { PanelSlot } from './PanelSlot';
 // P072 — BoostBar removed from the UI (component file kept in case it
 // comes back). LapHUD merged into HighscorePanel.
 // P076 — BestLapDisplay added as a large always-on best-time readout
@@ -40,27 +41,31 @@ export default function AppUI(props: AppUIProps) {
 
   return (
     <>
-      <BestLapDisplay
-        bestLapMs={props.hud.lap?.best ?? null}
-        ghostDeltaMs={props.hud.lap?.ghostDelta ?? null}
-      />
-      <MultiplayerToasts events={props.events as any} />
-      <LeaderboardPanel trackName={props.session.trackName} visible={chromeVisible} />
-      <SessionPanel
-        controller={(props as any).roomController ?? null}
-        client={(props as any).sessionClient ?? null}
-        visible={chromeVisible}
-        currentTrackName={props.session?.trackName}
-        publishCurrentTrackIfLocal={(props as any).publishCurrentTrackIfLocal}
-      />
-      {chromeVisible && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
-      {chromeVisible && (
-
+      <PanelSlot anchor="TL">
+        <SessionPanel
+          controller={(props as any).roomController ?? null}
+          client={(props as any).sessionClient ?? null}
+          visible={chromeVisible}
+          currentTrackName={props.session?.trackName}
+          publishCurrentTrackIfLocal={(props as any).publishCurrentTrackIfLocal}
+        />
+      </PanelSlot>
+      <PanelSlot anchor="TC">
+        <MultiplayerToasts events={props.events as any} />
+      </PanelSlot>
+      <PanelSlot anchor="TR">
+        {chromeVisible && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
+        <LeaderboardPanel trackName={props.session.trackName} visible={chromeVisible} />
+      </PanelSlot>
+      <PanelSlot anchor="BC">
+        <BestLapDisplay
+          bestLapMs={props.hud.lap?.best ?? null}
+          ghostDeltaMs={props.hud.lap?.ghostDelta ?? null}
+        />
+      </PanelSlot>
+      <PanelSlot anchor="BR">
+        {chromeVisible && (
       <div style={{
-        position: 'absolute',
-        right: '16px',
-        bottom: '16px',
-        pointerEvents: 'auto',
         background: 'rgba(0, 0, 0, 0.3)',
         color: '#e0e0e0',
         padding: '8px 12px',
@@ -142,7 +147,8 @@ export default function AppUI(props: AppUIProps) {
         Editor
       </button>
       </div>
-      )}
+        )}
+      </PanelSlot>
     </>
   );
 }
