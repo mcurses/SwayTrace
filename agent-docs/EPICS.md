@@ -36,5 +36,5 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 27 | [lamp-feel](epics/27_lamp-feel/STORIES.md) | Small | ✅ Complete (2026-05-31) | 26 |
 | 28 | [session-persistence](epics/28_session-persistence/STORIES.md) | High | ✅ Complete (2026-05-31) | — |
 | 29 | [multiplayer-gameplay-loop](epics/29_multiplayer-gameplay-loop/STORIES.md) | High | ✅ Complete (2026-05-31) | 28 |
-| 30 | [track-manager-ux](epics/30_track-manager-ux/STORIES.md) | High | 🔵 In Progress (2026-06-01) | — |
+| 30 | [track-manager-ux](epics/30_track-manager-ux/STORIES.md) | High | ✅ Complete (2026-06-01) | — |
 | 31 | [multiplayer-sessions](epics/31_multiplayer-sessions/STORIES.md) | High | Not Started | 28, 29 |

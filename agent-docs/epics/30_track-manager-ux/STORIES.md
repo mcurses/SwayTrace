@@ -37,10 +37,10 @@ read). When absent, the track is anonymous.
 `authorName` so the UI can show "by Alice" badges.
 
 ### Acceptance
-- [ ] Server validates + stores `authorSessionId` on `POST /tracks`.
-- [ ] `GET /tracks` list returns `{id, name, createdAt, authorSessionId, authorName}`.
-- [ ] `GET /tracks/:id` returns the stored bundle including `authorSessionId`.
-- [ ] Jest tests for the server-side validation in `src/server/__tests__/`.
+- [x] Server validates + stores `authorSessionId` on `POST /tracks`.
+- [x] `GET /tracks` list returns `{id, name, createdAt, authorSessionId, authorName}`.
+- [x] `GET /tracks/:id` returns the stored bundle including `authorSessionId`.
+- [x] Jest tests for the server-side validation in `src/server/__tests__/`.
 
 ---
 
@@ -51,9 +51,9 @@ on publish. The list endpoint already returns the new fields; add the
 shape to `SharedTrackListItem`.
 
 ### Acceptance
-- [ ] `publishSharedTrack` includes `authorSessionId` (read from `SessionId.ts`).
-- [ ] `SharedTrackListItem` exposes `authorName` and `authorSessionId`.
-- [ ] No regressions in existing TrackManagerOverlay flows.
+- [x] `publishSharedTrack` includes `authorSessionId` (read from `SessionId.ts`).
+- [x] `SharedTrackListItem` exposes `authorName` and `authorSessionId`.
+- [x] No regressions in existing TrackManagerOverlay flows.
 
 ---
 
@@ -68,11 +68,11 @@ Refresh on tab open + a "Refresh" button. Empty state: "No tracks
 shared yet. Be the first."
 
 ### Acceptance
-- [ ] New tab visible in `TrackManagerOverlay`.
-- [ ] List renders the server's tracks; empty state when list is empty.
-- [ ] Click row downloads the bundle into localStorage and triggers
+- [x] New tab visible in `TrackManagerOverlay`.
+- [x] List renders the server's tracks; empty state when list is empty.
+- [x] Click row downloads the bundle into localStorage and triggers
       `loadTrack(local_id)` exactly as the "My tracks" rows do.
-- [ ] "Refresh" button re-fetches without closing the overlay.
+- [x] "Refresh" button re-fetches without closing the overlay.
 
 ---
 
@@ -84,11 +84,11 @@ upload via `publishSharedTrack`. On success: toast with the share URL
 validation.
 
 ### Acceptance
-- [ ] "Publish" button visible on local tracks (not on built-ins; not
+- [x] "Publish" button visible on local tracks (not on built-ins; not
       on already-published-elsewhere tracks unless they're owned).
-- [ ] Success path shows a toast with the URL and copies it to the
+- [x] Success path shows a toast with the URL and copies it to the
       clipboard.
-- [ ] Failure path shows the server's `reason` string.
+- [x] Failure path shows the server's `reason` string.
 
 ---
 
@@ -101,8 +101,8 @@ End-to-end Playwright probe:
 4. Loads it, confirms `getCurrentTrackId` matches.
 
 ### Acceptance
-- [ ] `scripts/probes/18-track-manager.mjs` added.
-- [ ] 4/4 assertions pass against a real server.
+- [x] `scripts/probes/18-track-manager.mjs` added.
+- [x] 4/4 assertions pass against a real server.
 
 ---
 

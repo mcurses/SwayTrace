@@ -1,0 +1,38 @@
+[
+  {
+    "id": "T1-publish-valid",
+    "pass": true,
+    "detail": {
+      "status": 200,
+      "id": "1gomzmnzsk"
+    }
+  },
+  {
+    "id": "T2-list-has-entry-with-author",
+    "pass": true,
+    "detail": {
+      "found": {
+        "id": "1gomzmnzsk",
+        "name": "probe-1780320176371-6brqkwm4",
+        "createdAt": 1780320176372,
+        "authorSessionId": "auth8kesm7n2xxxx",
+        "authorName": "ProbeAlice"
+      }
+    }
+  },
+  {
+    "id": "T3-detail-roundtrip",
+    "pass": true,
+    "detail": {
+      "name": "probe-1780320176371-6brqkwm4"
+    }
+  },
+  {
+    "id": "T4-overcap-rejected-with-reason",
+    "pass": true,
+    "detail": {
+      "status": 400,
+      "reason": "bundle.centerPath length > 2000"
+    }
+  }
+]
