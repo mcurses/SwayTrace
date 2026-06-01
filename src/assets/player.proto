@@ -114,6 +114,10 @@ message PlayerState {
   // exhaust / extra particles.
   bool boosting = 20;
   uint32 boostMsRemaining = 21;
+  // E31.2 — current multiplayer room id. Defaults to the client's
+  // own sessionId (truly private temp session); becomes the joined
+  // room's id after createRoom / joinRoom.
+  string roomId = 22;
 }
 
 // E29.3 — broadcast when a player crosses the lap-finish line. Server

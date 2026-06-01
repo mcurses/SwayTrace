@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 const { performance: perfHooks } = require('perf_hooks');
 import { SessionStore } from './src/server/sessionStore';
+import { RoomStore } from './src/server/roomStore';
 
 const app = express();
 const server = http.createServer(app);
@@ -83,6 +84,14 @@ protobuf.load(path.join(__dirname, 'src', 'assets', 'player.proto'), (err, root)
     PlayerState = root.lookupType("PlayerState");
 });
 
+// E31.2 — per-WS connection room tracker. Server reads the last-known
+// roomId from each incoming PlayerState and short-circuits the
+// broadcast loop to only forward to peers in the same room. Default
+// roomId = the client's own sessionId, so two clients in their own
+// temp sessions never see each other (truly private, satisfies the
+// "(i)" scope answer in the E31 design).
+const roomIdByWs = new WeakMap<any, string>();
+
 wss.on('connection', (ws) => {
     const iv = setInterval(() => { if (ws.readyState === WS.OPEN) ws.ping(); }, 30000);
     seqMap.set(ws, 0);
@@ -90,6 +99,7 @@ wss.on('connection', (ws) => {
     ws.on('close', () => {
         clearInterval(iv);
         seqMap.delete(ws);
+        roomIdByWs.delete(ws);
     });
 
     ws.on('message', (data) => {
@@ -113,6 +123,15 @@ wss.on('connection', (ws) => {
 
             playerState.tServerMs = tServerMs;
             playerState.seq = seq;
+
+            // E31.2 — remember the sender's current roomId on this WS
+            // so the broadcast loop below can filter by equality. Falls
+            // back to the sender's id (≈ sessionId) so a client that
+            // didn't set a roomId is still in its own private room.
+            const senderRoomId = (typeof playerState.roomId === 'string' && playerState.roomId.length > 0)
+                ? playerState.roomId
+                : (typeof playerState.id === 'string' ? playerState.id : '');
+            if (senderRoomId) roomIdByWs.set(ws, senderRoomId);
 
             // E21.5 — process the client's pickup request (if any) BEFORE
             // attaching the broadcast snapshot, so the new collectibles
@@ -179,10 +198,16 @@ wss.on('connection', (ws) => {
             const stampedMessage = PlayerState.create(playerState);
             const stampedBuffer = PlayerState.encode(stampedMessage).finish();
 
+            // E31.2 — broadcast filtered by roomId. Only forward to
+            // peers whose last-known roomId matches the sender's. Temp
+            // sessions (roomId === sessionId, no other client shares
+            // it) get zero forwards, which is the "truly private" we
+            // promised in the design.
             wss.clients.forEach((client) => {
-                if (client.readyState === WS.OPEN) {
-                    client.send(stampedBuffer);
-                }
+                if (client.readyState !== WS.OPEN) return;
+                const peerRoomId = roomIdByWs.get(client) ?? '';
+                if (senderRoomId && peerRoomId && peerRoomId !== senderRoomId) return;
+                client.send(stampedBuffer);
             });
         } catch (error) {
             console.error('Error processing message:', error);
@@ -349,6 +374,9 @@ const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 const SESSION_DB_DIR = path.join(os.homedir(), '.swaytrace');
 fs.mkdirSync(SESSION_DB_DIR, { recursive: true });
 const sessionStore = new SessionStore(path.join(SESSION_DB_DIR, 'sessions.db'));
+// E31.1 — multiplayer room registry. Lazy host-name lookup via the
+// sessions table so leaderboards / room lists show display names.
+const roomStore = new RoomStore((sid) => sessionStore.getNameForSession(sid));
 
 app.get('/session/:id', (req: any, res: any) => {
     const id = req.params.id;
@@ -435,6 +463,67 @@ app.post('/session/:id/best-lap', (req: any, res: any) => {
         ghostFrames: body.ghostFrames,
     }, Date.now());
     res.json({ ok: true, accepted });
+});
+
+// --- Rooms (E31) ---
+// Multiplayer rooms for host/join/browse. In-memory; lost on restart
+// (acknowledged). All endpoints share the global 1 MB body cap (P090).
+
+app.post('/rooms', (req: any, res: any) => {
+    const body = req.body ?? {};
+    const result = roomStore.create({
+        name: body.name,
+        hostSessionId: body.hostSessionId,
+        currentTrackId: body.currentTrackId,
+        isPublic: body.isPublic,
+    });
+    if (result.ok !== true) {
+        const status = result.code === 'capacity' ? 503 : 400;
+        return res.status(status).json({ error: result.code, reason: result.reason });
+    }
+    res.json({ id: result.room.id });
+});
+
+app.get('/rooms', (_req: any, res: any) => {
+    res.json({ rooms: roomStore.listPublic() });
+});
+
+app.get('/rooms/:id', (req: any, res: any) => {
+    const room = roomStore.get(req.params.id);
+    if (!room) return res.status(404).json({ error: 'not-found' });
+    res.json(roomStore.toSummary(room));
+});
+
+app.post('/rooms/:id/join', (req: any, res: any) => {
+    const body = req.body ?? {};
+    const result = roomStore.join(req.params.id, body.sessionId);
+    if (result.ok !== true) {
+        const status = result.code === 'not-found' ? 404
+            : result.code === 'capacity' ? 503 : 400;
+        return res.status(status).json({ error: result.code, reason: result.reason });
+    }
+    res.json({ ok: true });
+});
+
+app.post('/rooms/:id/leave', (req: any, res: any) => {
+    const body = req.body ?? {};
+    const result = roomStore.leave(req.params.id, body.sessionId);
+    if (result.ok !== true) {
+        const status = result.code === 'not-found' ? 404 : 400;
+        return res.status(status).json({ error: result.code, reason: result.reason });
+    }
+    res.json({ ok: true, deleted: result.deleted });
+});
+
+app.post('/rooms/:id/track', (req: any, res: any) => {
+    const body = req.body ?? {};
+    const result = roomStore.setTrack(req.params.id, body.sessionId, body.trackId);
+    if (result.ok !== true) {
+        const status = result.code === 'not-found' ? 404
+            : result.code === 'forbidden' ? 403 : 400;
+        return res.status(status).json({ error: result.code, reason: result.reason });
+    }
+    res.json({ ok: true });
 });
 
 // --- World clock (P089) ---

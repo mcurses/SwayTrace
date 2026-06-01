@@ -79,6 +79,7 @@ export class NetworkController {
     // right car sprite, and surface lap-finish toasts.
     private contextTrackId: string = '';
     private contextCarType: string = '';
+    private contextRoomId: string = '';
     private pendingLapFinishes: Array<{
         playerId: string; playerName: string; trackId: string;
         lapMs: number; lapNumber: number; finishServerMs: number;
@@ -125,9 +126,10 @@ export class NetworkController {
      * E29.1 / E29.2 — local context for the next outbound PlayerState.
      * Trivially cheap to set every frame; the proto is just two strings.
      */
-    setContext(trackId: string, carType: string): void {
+    setContext(trackId: string, carType: string, roomId: string = ''): void {
         this.contextTrackId = trackId;
         this.contextCarType = carType;
+        this.contextRoomId = roomId;
     }
 
     /**
@@ -325,6 +327,7 @@ export class NetworkController {
             // E29 — multiplayer context fields.
             trackId: this.contextTrackId,
             carType: this.contextCarType,
+            roomId: this.contextRoomId || player.id,
             lapFinishes: lapFinishes.map((lf) => this.LapFinish.create(lf)),
             boosting,
             boostMsRemaining,
