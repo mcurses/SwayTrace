@@ -28,7 +28,7 @@ Only contains the latest action items — not a history file.
 - [ ] Verify no new typecheck errors: `npm run typecheck` (currently clean)
 - [ ] Verify no new test regressions: `npm test` (currently 293/296 green, 3 pre-existing in Score.test.ts)
 - [ ] Run probe 19 locally: `node scripts/probes/19-rooms.mjs` (expect exit 0, 4/4 assertions green)
-- [ ] Run probe 18 locally: `node scripts/probes/18-track-manager.mjs` (expect exit 0, 4/4 assertions green)
+- [x] Run probes 17 + 18 — superseded by `src/server/__tests__/api.test.ts` (jest+supertest, 14/14 green); old probes deleted in P097
 - [ ] Manual smoke: two-browser E31 room flow (as above)
 - [ ] Manual smoke: two-browser E30 track publish + browse flow (as above)
 
