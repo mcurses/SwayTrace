@@ -24,6 +24,7 @@ import {
 } from '../editorChromeTypes';
 import { BackgroundLayer } from '../EditorState';
 import { EditorChrome } from './EditorChrome';
+import { computeSidebarTabAfterToolChange } from './sidebarTabPolicy';
 
 export interface NodePanelSummary {
     selectedNodeId: string | null;
@@ -77,6 +78,11 @@ export interface EditorChromeState {
     // E32.5 — layer panel data
     layers: number[];
     bundleId: string | null;
+    // E33.3 — right-sidebar tab state. `sidebarTabId` is the active
+    // tab; `previousNonSpriteTab` is what we restore when the Decor
+    // tool is no longer active (auto-tab-switch).
+    sidebarTabId: 'inspector' | 'layers' | 'track' | 'sprites';
+    previousNonSpriteTab: 'inspector' | 'layers' | 'track';
 }
 
 const INITIAL_STATE: EditorChromeState = {
@@ -101,6 +107,8 @@ const INITIAL_STATE: EditorChromeState = {
     helpOpen: false,
     layers: [],
     bundleId: null,
+    sidebarTabId: 'inspector',
+    previousNonSpriteTab: 'inspector',
 };
 
 export class EditorChromeAdapter implements IEditorChrome {
@@ -133,9 +141,22 @@ export class EditorChromeAdapter implements IEditorChrome {
                     callbacks={this.callbacks}
                     onOpenHelp={() => this.patch({ helpOpen: true })}
                     onCloseHelp={() => this.patch({ helpOpen: false })}
+                    onSidebarTabChange={(id) => this.setSidebarTab(id)}
                 />
             </MantineProvider>
         );
+    }
+
+    /**
+     * E33.3 — single entry point for tab changes. User clicks fire
+     * here; the auto-tab-switch on tool change calls this too.
+     * Remembers the last non-Sprites tab so we can restore it when
+     * the Decor tool turns off.
+     */
+    public setSidebarTab(id: 'inspector' | 'layers' | 'track' | 'sprites'): void {
+        const next: Partial<EditorChromeState> = { sidebarTabId: id };
+        if (id !== 'sprites') next.previousNonSpriteTab = id;
+        this.patch(next);
     }
 
     private patch(partial: Partial<EditorChromeState>): void {
@@ -146,7 +167,13 @@ export class EditorChromeAdapter implements IEditorChrome {
     // ---- Public API (mirror of EditorUI) ----
 
     public setActiveTool(tool: EditorTool): void {
-        this.patch({ currentTool: tool });
+        const tabPatch = computeSidebarTabAfterToolChange(
+            this.state.currentTool,
+            tool,
+            this.state.sidebarTabId,
+            this.state.previousNonSpriteTab,
+        );
+        this.patch({ currentTool: tool, ...tabPatch });
     }
 
     public updateValues(state: { defaultWidth: number; resampleN: number; applyAutoShrink: boolean; trackName: string }): void {

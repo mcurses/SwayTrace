@@ -27,15 +27,22 @@ import { EditorChromeState } from './EditorChromeAdapter';
 import { Inspector } from './Inspector';
 import { HotkeyHelpModal } from './HotkeyHelpModal';
 import { PanelSlot } from '../../ui/PanelSlot';
+import { Sidebar, SidebarTab } from '../../ui/Sidebar';
 import { LayerPanelReact } from './LayerPanelReact';
 import { SpritePaletteReact } from './SpritePaletteReact';
+import { TrackSettingsPanel } from './TrackSettingsPanel';
 
 interface EditorChromeProps {
     state: EditorChromeState;
     callbacks: EditorUICallbacks;
     onOpenHelp: () => void;
     onCloseHelp: () => void;
+    onSidebarTabChange: (id: 'inspector' | 'layers' | 'track' | 'sprites') => void;
 }
+
+// Clear height for the ActionBar in TC — Sidebar's `topOffset` should
+// keep its content below that horizontal strip.
+const SIDEBAR_TOP_OFFSET = 60;
 
 // Icon glyph per tool. Falling back to a generic IconCircleDot would be
 // silent — instead, list every tool here so the compiler complains if a
@@ -62,6 +69,40 @@ const TOOL_ORDER: EditorTool[] = ['select', 'pen', 'finish', 'decor', 'brush', '
 
 export function EditorChrome(props: EditorChromeProps): React.ReactElement | null {
     if (!props.state.visible) return null;
+
+    // E33.3 — right sidebar tab set. Sprites only shows when Decor is
+    // the active tool (auto-tab logic in EditorChromeAdapter swaps
+    // sidebarTabId on tool change). Layer panel + Sprites need bundle
+    // context; skip Layers tab entirely until a track is loaded.
+    const tabs: SidebarTab[] = [
+        { id: 'inspector', label: 'Inspector', node: <Inspector state={props.state} callbacks={props.callbacks} /> },
+    ];
+    if (props.state.layers && props.state.bundleId) {
+        tabs.push({
+            id: 'layers',
+            label: 'Layers',
+            node: (
+                <LayerPanelReact
+                    layers={props.state.layers}
+                    bundleId={props.state.bundleId}
+                    onLayerStateChange={() => { /* React re-renders via state push */ }}
+                />
+            ),
+        });
+    }
+    tabs.push({
+        id: 'track',
+        label: 'Track',
+        node: <TrackSettingsPanel state={props.state} callbacks={props.callbacks} />,
+    });
+    if (props.state.currentTool === 'decor') {
+        tabs.push({
+            id: 'sprites',
+            label: 'Sprites',
+            node: <SpritePaletteReact onPick={props.callbacks.onSpritePick} />,
+        });
+    }
+
     return (
         <>
             <PanelSlot anchor="ML">
@@ -70,21 +111,13 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
             <PanelSlot anchor="TC">
                 <ActionBar {...props} />
             </PanelSlot>
-            <PanelSlot anchor="TR">
-                <Inspector state={props.state} callbacks={props.callbacks} />
-                {props.state.layers && props.state.bundleId && (
-                    <LayerPanelReact
-                        layers={props.state.layers}
-                        bundleId={props.state.bundleId}
-                        onLayerStateChange={() => {
-                            // Trigger any necessary updates when layer state changes
-                        }}
-                    />
-                )}
-            </PanelSlot>
-            <PanelSlot anchor="BR">
-                <SpritePaletteReact onPick={props.callbacks.onSpritePick} />
-            </PanelSlot>
+            <Sidebar
+                side="right"
+                tabs={tabs}
+                activeTabId={props.state.sidebarTabId}
+                onTabChange={(id) => props.onSidebarTabChange(id as 'inspector' | 'layers' | 'track' | 'sprites')}
+                topOffset={SIDEBAR_TOP_OFFSET}
+            />
             <PanelSlot anchor="BC">
                 {/* E32.6 — host for the imperative editor toast stack.
                     toast.ts appends into this div when the slot host is
