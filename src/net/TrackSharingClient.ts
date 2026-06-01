@@ -1,4 +1,5 @@
 import { TrackBundle } from "../editor/EditorState";
+import { getSessionId } from "./SessionId";
 
 /**
  * Client for the server's /tracks REST endpoints (added in E05).
@@ -55,15 +56,25 @@ export async function fetchSharedTrack(serverId: string): Promise<TrackBundle | 
     }
 }
 
-export async function publishSharedTrack(bundle: TrackBundle): Promise<{ id: string; url: string } | null> {
+export async function publishSharedTrack(bundle: TrackBundle): Promise<{ id: string; url: string; reason?: string } | null> {
     try {
+        // E30.2 — stamp the publisher's per-tab sessionId so the
+        // server can store + surface author attribution.
+        const payload = { ...bundle, authorSessionId: getSessionId() };
         const res = await fetch(`${resolveBaseUrl()}/tracks`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(bundle),
+            body: JSON.stringify(payload),
         });
         if (!res.ok) {
-            return null;
+            // Surface the server's reason (P090) so the UI can show a
+            // useful toast instead of a generic failure.
+            try {
+                const body = await res.json() as { reason?: string };
+                return { id: '', url: '', reason: body?.reason ?? `HTTP ${res.status}` };
+            } catch {
+                return null;
+            }
         }
         return await res.json();
     } catch (err) {
@@ -76,6 +87,10 @@ export interface SharedTrackListItem {
     id: string;
     name: string;
     createdAt: number;
+    /** E30.1 — opaque sessionId of the publisher (or '' if anonymous). */
+    authorSessionId?: string;
+    /** E30.1 — display name joined from the sessions table at list time. */
+    authorName?: string;
 }
 
 export async function listSharedTracks(): Promise<SharedTrackListItem[]> {
