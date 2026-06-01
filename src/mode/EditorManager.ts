@@ -210,7 +210,13 @@ export class EditorManager {
         });
         
         this.editorUI = new this.config.deps.EditorUI({
-            onToolChange: (tool) => this.currentTool = tool,
+            onToolChange: (tool) => {
+                this.currentTool = tool;
+                // E33.3 — push the change back to the React adapter so
+                // the sidebar's currentTool reflects user clicks; the
+                // Sprites tab auto-promote depends on it.
+                this.editorUI?.setActiveTool(tool);
+            },
             onWidthChange: (width) => {
                 if (this.editorState) {
                     this.editorState.defaultWidth = width;
