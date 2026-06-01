@@ -7,28 +7,23 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-    ActionIcon,
     Button,
     Checkbox,
-    Collapse,
     Divider,
     Group,
     NumberInput,
     Paper,
     Popover,
-    Slider,
     Stack,
     Text,
     TextInput,
     Title,
-    Tooltip,
     UnstyledButton,
 } from '@mantine/core';
-import { IconChevronDown, IconChevronUp } from '@tabler/icons-react';
 import Sketch from '@uiw/react-color-sketch';
 import { EditorUICallbacks } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
-import { BackgroundLayersPanel } from './BackgroundLayersPanel';
+import { LabeledSlider, toNum } from './inspectorWidgets';
 
 /**
  * P036 — Sketch-style color picker (react-color SketchPicker look) shown
@@ -92,11 +87,19 @@ export function Inspector({ state, callbacks }: InspectorProps): React.ReactElem
     const showMountainStats = (state.mountainSelection?.count ?? 0) > 0;
     const showNodePanel = !!state.nodeSelection.selectedNodeId;
 
-    // Lifted here so brush settings and Deep BG config survive tool /
-    // selection changes (the legacy imperative UI never re-mounted its
-    // panels — state lived in the DOM nodes).
+    // Lifted here so brush settings survive tool / selection changes
+    // (the legacy imperative UI never re-mounted its panels — state
+    // lived in the DOM nodes). DeepBg state moved into
+    // TrackSettingsPanel in E33.1.
     const [mountainBrushSettings, setMountainBrushSettings] = useState<MountainBrushSettingsLocal>(MOUNTAIN_BRUSH_DEFAULTS);
-    const [deepBg, setDeepBg] = useState<DeepBgLocal>(DEEP_BG_DEFAULTS);
+
+    // E33.1 — Inspector is now selection-context only. Track Settings
+    // moved to its own component (TrackSettingsPanel) and is hosted
+    // separately by the editor Sidebar (E33.3). If nothing is
+    // selected and no contextual tool is active, render an empty
+    // placeholder so the sidebar tab still occupies a visible slot
+    // rather than disappearing.
+    const hasAnything = showMountainBrush || showMountainStats || showNodePanel;
 
     return (
         <Paper
@@ -105,14 +108,6 @@ export function Inspector({ state, callbacks }: InspectorProps): React.ReactElem
             p={10}
             withBorder
             style={{
-                // Width pinned so contents reflow predictably; the TR
-                // slot anchors us to the right edge with 16px gutter.
-                // marginTop clears the ActionBar (TC slot) which can
-                // extend rightward into our column on narrow viewports.
-                marginTop: 54,
-                width: 280,
-                maxHeight: 'calc(100vh - 90px)',
-                overflowY: 'auto',
                 backgroundColor: 'rgba(20, 22, 28, 0.92)',
                 color: '#e0e0e0',
             }}
@@ -131,12 +126,12 @@ export function Inspector({ state, callbacks }: InspectorProps): React.ReactElem
                 {showNodePanel && (
                     <NodePanel state={state} callbacks={callbacks} />
                 )}
-                <TrackSettingsPanel
-                    state={state}
-                    callbacks={callbacks}
-                    deepBg={deepBg}
-                    setDeepBg={setDeepBg}
-                />
+                {!hasAnything && (
+                    <Text size="xs" c="dimmed">
+                        Select a node, mountain, or pick the Mountain tool to
+                        edit its properties here.
+                    </Text>
+                )}
             </Stack>
         </Paper>
     );
@@ -329,225 +324,3 @@ function SeamOverrideRow({ state, callbacks }: InspectorProps): React.ReactEleme
     );
 }
 
-// ---- Track settings (collapsible) ----
-
-interface DeepBgLocal {
-    enabled: boolean;
-    layer: number;
-    sprite: string;
-    depth: number;
-}
-const DEEP_BG_DEFAULTS: DeepBgLocal = {
-    enabled: false,
-    layer: 1,
-    sprite: 'assets/decor/parallax/chasm.svg',
-    depth: 0.3,
-};
-
-interface TrackSettingsPanelProps {
-    state: EditorChromeState;
-    callbacks: EditorUICallbacks;
-    deepBg: DeepBgLocal;
-    setDeepBg: React.Dispatch<React.SetStateAction<DeepBgLocal>>;
-}
-
-// E19.1 — Lighting controls inside Track settings. Sliders show the
-// resolved value (per-track override OR global default). Slider drag
-// writes to the per-track override (turning off "using global").
-// "Reset to global" clears the override. "Save as global" overwrites
-// the global default in localStorage and clears the per-track override
-// so the track snaps to the new global.
-function LightingControls({ state, callbacks }: InspectorProps): React.ReactElement {
-    const { angle, elevation, usingGlobal } = state.light;
-    const { t: cycleT, auto: cycleAuto } = state.dayCycle;
-    // Format the slider as HH:MM so it reads like a clock instead of
-    // a 0..100 number. t=0 → 00:00 (midnight), 0.5 → 12:00 (noon).
-    const clock = (t: number): string => {
-        const total = Math.round(t * 1440); // minutes in a day
-        const h = Math.floor(total / 60) % 24;
-        const m = total % 60;
-        return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
-    };
-    return (
-        <Stack gap={4} pt={4} style={{ borderTop: '1px solid #444' }}>
-            <Group justify="space-between" wrap="nowrap">
-                <Text size="xs" c="yellow.4" fw={600}>Lighting</Text>
-                <Text size="xs" c={usingGlobal ? 'dimmed' : 'orange.4'}>
-                    {usingGlobal ? 'global default' : 'per-track override'}
-                </Text>
-            </Group>
-            <LabeledSlider
-                label="Angle"
-                value={angle}
-                min={0}
-                max={359}
-                step={1}
-                onChange={(v) => callbacks.onLightChange({ angle: v, elevation })}
-            />
-            <LabeledSlider
-                label="Elevation"
-                value={elevation}
-                min={0.1}
-                max={1}
-                step={0.05}
-                format={(v) => v.toFixed(2)}
-                onChange={(v) => callbacks.onLightChange({ angle, elevation: v })}
-            />
-            <Group gap={4} wrap="nowrap">
-                <Button size="compact-xs" variant="default" onClick={() => callbacks.onLightChange(undefined)} disabled={usingGlobal}>
-                    Reset to global
-                </Button>
-                <Button size="compact-xs" variant="default" onClick={() => callbacks.onSaveLightAsGlobalDefault({ angle, elevation })}>
-                    Save as global
-                </Button>
-            </Group>
-            <Group justify="space-between" wrap="nowrap" pt={6}>
-                <Text size="xs" c="yellow.4" fw={600}>Day cycle</Text>
-                <Text size="xs" c={cycleAuto ? 'dimmed' : 'orange.4'}>
-                    {cycleAuto ? 'auto (2-min day)' : 'paused — slider'}
-                </Text>
-            </Group>
-            <LabeledSlider
-                label="Time"
-                value={cycleT}
-                min={0}
-                max={1}
-                step={0.005}
-                format={clock}
-                onChange={(v) => callbacks.onTimeOfDayChange(v)}
-            />
-            <Button
-                size="compact-xs"
-                variant="default"
-                onClick={() => callbacks.onTimeOfDayChange(null)}
-                disabled={cycleAuto}
-            >
-                Resume auto
-            </Button>
-        </Stack>
-    );
-}
-
-function TrackSettingsPanel({ state, callbacks, deepBg, setDeepBg }: TrackSettingsPanelProps): React.ReactElement {
-    const [open, setOpen] = useState(false);
-    const fireDeep = (next: DeepBgLocal) => {
-        setDeepBg(next);
-        callbacks.onDeepBackgroundChange(
-            next.enabled ? { layer: next.layer, sprite: next.sprite, depth: next.depth } : undefined,
-        );
-    };
-    return (
-        <Stack gap={6}>
-            <Group justify="space-between" wrap="nowrap" style={{ cursor: 'pointer' }} onClick={() => setOpen((o) => !o)}>
-                <Title order={6}>Track settings</Title>
-                <Tooltip label={open ? 'Collapse' : 'Expand'}>
-                    <ActionIcon size="sm" variant="subtle">
-                        {open ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
-                    </ActionIcon>
-                </Tooltip>
-            </Group>
-            <Collapse in={open}>
-                <Stack gap={6}>
-                    <TextInput
-                        label="Track Name"
-                        size="xs"
-                        value={state.track.trackName}
-                        onChange={(e) => callbacks.onTrackNameChange(e.currentTarget.value)}
-                    />
-                    <LabeledSlider
-                        label="Width"
-                        value={state.track.defaultWidth}
-                        min={50}
-                        max={600}
-                        step={1}
-                        onChange={callbacks.onWidthChange}
-                    />
-                    <NumberInput
-                        label="Resample N"
-                        value={state.track.resampleN}
-                        min={64}
-                        max={2048}
-                        step={1}
-                        size="xs"
-                        onChange={(v) => callbacks.onResampleChange(toNum(v, state.track.resampleN))}
-                    />
-                    <Checkbox
-                        label="Auto-Shrink"
-                        checked={state.track.applyAutoShrink}
-                        onChange={(e) => callbacks.onAutoShrinkToggle(e.currentTarget.checked)}
-                        size="xs"
-                    />
-                    <Divider />
-                    <Text size="xs" c="dimmed" fw={600}>Deep BG (rare)</Text>
-                    <Checkbox
-                        label="Enabled"
-                        checked={deepBg.enabled}
-                        onChange={(e) => fireDeep({ ...deepBg, enabled: e.currentTarget.checked })}
-                        size="xs"
-                    />
-                    <NumberInput
-                        label="Layer"
-                        value={deepBg.layer}
-                        min={0}
-                        max={5}
-                        step={1}
-                        size="xs"
-                        disabled={!deepBg.enabled}
-                        onChange={(v) => fireDeep({ ...deepBg, layer: toNum(v, deepBg.layer) })}
-                    />
-                    <TextInput
-                        label="Sprite"
-                        value={deepBg.sprite}
-                        size="xs"
-                        disabled={!deepBg.enabled}
-                        onChange={(e) => fireDeep({ ...deepBg, sprite: e.currentTarget.value })}
-                    />
-                    <NumberInput
-                        label="Depth (0=locked, 1=normal)"
-                        value={deepBg.depth}
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        size="xs"
-                        disabled={!deepBg.enabled}
-                        onChange={(v) => fireDeep({ ...deepBg, depth: toNum(v, deepBg.depth) })}
-                    />
-                    <LightingControls state={state} callbacks={callbacks} />
-                    <BackgroundLayersPanel layers={state.backgroundLayers} callbacks={callbacks} />
-                </Stack>
-            </Collapse>
-        </Stack>
-    );
-}
-
-// ---- Shared bits ----
-
-function LabeledSlider(props: {
-    label: string;
-    value: number;
-    min: number;
-    max: number;
-    step?: number;
-    disabled?: boolean;
-    onChange: (value: number) => void;
-    format?: (value: number) => string;
-}): React.ReactElement {
-    const { label, value, min, max, step, disabled, onChange, format } = props;
-    return (
-        <Stack gap={2}>
-            <Group justify="space-between" wrap="nowrap">
-                <Text size="xs" c="dimmed">{label}</Text>
-                <Text size="xs">{format ? format(value) : value.toString()}</Text>
-            </Group>
-            <Slider value={value} min={min} max={max} step={step} disabled={disabled}
-                onChange={onChange} size="xs" />
-        </Stack>
-    );
-}
-
-// Mantine number inputs return string | number; coerce safely.
-function toNum(v: string | number, fallback: number): number {
-    if (typeof v === 'number') return v;
-    const parsed = parseFloat(v);
-    return Number.isFinite(parsed) ? parsed : fallback;
-}
