@@ -1,6 +1,6 @@
 # E33 — Two-mode UI: lean HUD + docked editor
 
-Status: 🔵 In Progress (2026-06-01)
+Status: ✅ Complete (2026-06-01)
 
 ## Why
 
