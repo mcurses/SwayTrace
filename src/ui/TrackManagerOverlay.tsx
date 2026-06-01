@@ -14,7 +14,9 @@ import {
     ActionIcon,
     Menu,
     Skeleton,
-    Notification
+    Notification,
+    Tabs,
+    Loader
 } from '@mantine/core';
 import {DataTable, DataTableSortStatus} from 'mantine-datatable';
 import {
@@ -95,6 +97,10 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
     const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
     const [community, setCommunity] = useState<SharedTrackListItem[]>([]);
     const [communityLoading, setCommunityLoading] = useState(false);
+    // E30.3 — current tab. 'local' shows the existing local + builtin
+    // tracks; 'server' shows the Browse-server panel which auto-fetches
+    // on first visit and exposes a Refresh button.
+    const [activeTab, setActiveTab] = useState<string>('local');
 
 
     // Load tracks data
@@ -205,15 +211,19 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
 
     // Filter and sort tracks
     const filteredTracks = useMemo(() => {
-        let filtered = tracks.filter(track => {
-            const searchLower = search.toLowerCase();
-            return (
-                track.displayName.toLowerCase().includes(searchLower) ||
-                track.name.toLowerCase().includes(searchLower) ||
-                track.background.toLowerCase().includes(searchLower) ||
-                track.type.toLowerCase().includes(searchLower)
-            );
-        });
+        let filtered = tracks
+            // E30.3 — community tracks live in the Browse-server tab
+            // now; keep them out of the "My tracks" data table.
+            .filter(track => track.type !== 'community')
+            .filter(track => {
+                const searchLower = search.toLowerCase();
+                return (
+                    track.displayName.toLowerCase().includes(searchLower) ||
+                    track.name.toLowerCase().includes(searchLower) ||
+                    track.background.toLowerCase().includes(searchLower) ||
+                    track.type.toLowerCase().includes(searchLower)
+                );
+            });
 
         // Sort
         filtered.sort((a, b) => {
@@ -584,6 +594,79 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
                 header: {padding: '1rem'}
             }}
         >
+            <Tabs value={activeTab} onChange={(v) => {
+                if (!v) return;
+                setActiveTab(v);
+                // E30.3 — auto-fetch when the Browse tab is opened for the
+                // first time (or when the cache is empty). Otherwise the
+                // user has to click Refresh to see anything.
+                if (v === 'server' && community.length === 0 && !communityLoading) {
+                    void handleBrowseCommunity();
+                }
+            }}>
+                <Tabs.List style={{padding: '0 1rem'}}>
+                    <Tabs.Tab value="local">My tracks</Tabs.Tab>
+                    <Tabs.Tab value="server">Browse server</Tabs.Tab>
+                </Tabs.List>
+
+                <Tabs.Panel value="server" style={{padding: '1rem'}}>
+                    <Stack gap="md">
+                        <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                                {communityLoading ? 'Fetching…' : `${community.length} shared track${community.length === 1 ? '' : 's'}`}
+                            </Text>
+                            <Button
+                                leftSection={<IconDownload size={16}/>}
+                                onClick={handleBrowseCommunity}
+                                loading={communityLoading}
+                                variant="default"
+                            >
+                                Refresh
+                            </Button>
+                        </Group>
+                        {community.length === 0 && !communityLoading && (
+                            <Text c="dimmed" ta="center" py="xl">
+                                No tracks shared yet. Be the first.
+                            </Text>
+                        )}
+                        {community.map((item) => (
+                            <Card
+                                key={item.id}
+                                withBorder
+                                padding="sm"
+                                style={{cursor: 'pointer'}}
+                                onClick={async () => {
+                                    const bundle = await fetchSharedTrack(item.id);
+                                    if (!bundle) {
+                                        showNotification('error', 'Failed to fetch shared track');
+                                        return;
+                                    }
+                                    const localName = localIdForShared(item.id);
+                                    const localBundle = {...bundle, id: localName, updatedAt: Date.now()};
+                                    Serializer.saveToLocalStorage(localBundle);
+                                    TrackData.refreshCustomTracks();
+                                    actions.loadTrack(localName);
+                                    onClose();
+                                    showNotification('success', `Downloaded "${item.name}"`);
+                                }}
+                            >
+                                <Group justify="space-between">
+                                    <Stack gap={2}>
+                                        <Text fw={500}>{item.name}</Text>
+                                        <Text size="xs" c="dimmed">
+                                            {item.authorName ? `by ${item.authorName} · ` : ''}
+                                            {item.createdAt ? new Date(item.createdAt).toLocaleString() : ''}
+                                        </Text>
+                                    </Stack>
+                                    <Badge size="sm" color="grape">community</Badge>
+                                </Group>
+                            </Card>
+                        ))}
+                    </Stack>
+                </Tabs.Panel>
+
+                <Tabs.Panel value="local">
+
             <Stack gap="md" style={{padding: '0 1rem 1rem'}}>
                 {/* Toolbar */}
                 <Group gap="sm">
@@ -804,6 +887,8 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
                     fetching={loading}
                 />
             </Stack>
+                </Tabs.Panel>
+            </Tabs>
 
             {/* Notifications */}
             {notification && (
