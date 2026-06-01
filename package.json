@@ -11,7 +11,8 @@
     "build": "webpack",
     "build:prod": "webpack --mode production",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint 'src/**/*.{ts,tsx}'"
+    "lint": "eslint 'src/**/*.{ts,tsx}'",
+    "deploy": "bash scripts/deploy/deploy.sh"
   },
   "keywords": [],
   "author": "",

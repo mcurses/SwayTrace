@@ -543,6 +543,23 @@ app.get('/world-clock', (_req: any, res: any) => {
 
 app.get('/healthz', (_req: any, res: any) => res.send('ok'));
 
+// P093 — in production serve the prebuilt static bundle off the same
+// process. nginx upstream can stay a single port; the dev server keeps
+// its webpack-dev-server flow untouched (NODE_ENV !== 'production').
+if (process.env.NODE_ENV === 'production') {
+    const distDir = path.join(__dirname, 'dist');
+    if (fs.existsSync(distDir)) {
+        app.use(express.static(distDir, { maxAge: '1h' }));
+        app.get('*', (_req: any, res: any) => {
+            const indexPath = path.join(distDir, 'index.html');
+            if (fs.existsSync(indexPath)) res.sendFile(indexPath);
+            else res.status(404).send('not found');
+        });
+    } else {
+        console.warn('[prod] NODE_ENV=production but ./dist/ is missing — static serving disabled');
+    }
+}
+
 // --- Live debug log (E14 follow-up) ---
 // Client emits batched events when ?debug=1 is set. We append JSONL to a
 // per-server-restart file so I can tail it while the user plays.
