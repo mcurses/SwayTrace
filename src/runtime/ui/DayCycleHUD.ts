@@ -47,11 +47,14 @@ export class DayCycleHUD {
     constructor(private hooks: DayCycleHooks) {
         this.container = document.createElement('div');
         this.container.id = 'daycycle-hud';
+        // E32.6 — position-fixed offsets removed. The HUD now lives
+        // inside the play-mode BR PanelSlot (host div with id
+        // `debug-hud-host`); the slot owns positioning + stacking
+        // with the player controls row above it. If the slot host
+        // isn't mounted yet (debug=1 flag toggled before AppUI
+        // hydrates), we fall back to document.body so the HUD still
+        // appears — just unanchored.
         Object.assign(this.container.style, {
-            position: 'fixed',
-            right: '12px',
-            bottom: '60px',
-            zIndex: '900',
             padding: '8px 10px',
             background: 'rgba(20, 20, 24, 0.78)',
             border: '1px solid rgba(255, 255, 255, 0.12)',
@@ -59,7 +62,6 @@ export class DayCycleHUD {
             color: '#ddd',
             font: '11px / 1.2 monospace',
             minWidth: '220px',
-            pointerEvents: 'auto',
             backdropFilter: 'blur(4px)',
         });
 
@@ -196,7 +198,8 @@ export class DayCycleHUD {
             this.container.appendChild(this.shadowLabel);
         }
 
-        document.body.appendChild(this.container);
+        const host = document.getElementById('debug-hud-host') ?? document.body;
+        host.appendChild(this.container);
         this.tick();
     }
 

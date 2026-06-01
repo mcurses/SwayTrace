@@ -16,25 +16,25 @@ const KIND_BG: Record<ToastKind, string> = {
 };
 
 const STACK_ID = 'editor-toast-stack';
+// E32.6 — host div lives inside a <PanelSlot anchor="BC"> in
+// EditorChrome.tsx; toast no longer owns its own position:fixed.
+// If a toast fires before EditorChrome mounts (early init / play mode
+// path), we fall back to document.body so nothing silently swallows
+// the message; the next ensureStack() picks up the slot host.
+const HOST_ID = 'editor-toast-host';
 
 function ensureStack(): HTMLDivElement {
     let stack = document.getElementById(STACK_ID) as HTMLDivElement | null;
-    if (stack) return stack;
+    if (stack && stack.isConnected) return stack;
     stack = document.createElement('div');
     stack.id = STACK_ID;
     stack.style.cssText = [
-        'position: fixed',
-        'left: 50%',
-        'bottom: 32px',
-        'transform: translateX(-50%)',
         'display: flex',
         'flex-direction: column-reverse',
         'gap: 6px',
-        'z-index: 3000',
-        'pointer-events: none',
-        'align-items: center',
     ].join(';');
-    document.body.appendChild(stack);
+    const host = document.getElementById(HOST_ID) ?? document.body;
+    host.appendChild(stack);
     return stack;
 }
 

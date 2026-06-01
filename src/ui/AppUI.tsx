@@ -64,6 +64,10 @@ export default function AppUI(props: AppUIProps) {
         />
       </PanelSlot>
       <PanelSlot anchor="BR">
+        {/* E32.6 — host for the imperative DayCycleHUD (mounted by
+            mountDayCycleHUDIfDebug when ?debug=1). Sits ABOVE the
+            player controls row via flex-column order. */}
+        <div id="debug-hud-host" />
         {chromeVisible && (
       <div style={{
         background: 'rgba(0, 0, 0, 0.3)',

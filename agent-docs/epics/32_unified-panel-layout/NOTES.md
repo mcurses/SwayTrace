@@ -41,3 +41,22 @@ should own).
   canvas keep its full mouse-pickup area even as the slot extends out
   toward edges; per-child `pointer-events: auto` re-enables clicks
   inside the actual panel.
+
+## S32.6 — Bridge wizard deferred
+
+The `editor-bridge-wizard` overlay in `EditorManager.ts:797-836` is a
+full-screen modal built with imperative DOM (`document.createElement`,
+`overlay.innerHTML = ...`, manually-wired button event listeners). It
+is NOT a corner-anchored panel — it's a centered modal that should
+become a Mantine Modal eventually. Porting it requires rewriting the
+form, the event handlers, and the per-input state management — well
+beyond a slot-migration.
+
+S32.6 ACs explicitly allow option (b): defer with rationale. Filed as
+a follow-up patch candidate (likely P099 or its own small epic). The
+wizard is unaffected by the slot system since it has its own backdrop
++ z-index 2000 and doesn't overlap any corner panel.
+
+Toast stack (editor `toast.ts`) and `DayCycleHUD` got migrated to
+slot-managed host divs (option (a) of S32.6) — they're both
+corner-anchored so the slot model fits naturally.

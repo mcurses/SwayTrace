@@ -85,6 +85,12 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
             <PanelSlot anchor="BR">
                 <SpritePaletteReact onPick={props.callbacks.onSpritePick} />
             </PanelSlot>
+            <PanelSlot anchor="BC">
+                {/* E32.6 — host for the imperative editor toast stack.
+                    toast.ts appends into this div when the slot host is
+                    mounted; falls back to document.body otherwise. */}
+                <div id="editor-toast-host" />
+            </PanelSlot>
             <HotkeyHelpModal opened={props.state.helpOpen} onClose={props.onCloseHelp} />
         </>
     );
