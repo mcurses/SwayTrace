@@ -4,6 +4,7 @@ import HighscorePanel from './components/HighscorePanel';
 import BestLapDisplay from './components/BestLapDisplay';
 import MultiplayerToasts from './components/MultiplayerToasts';
 import LeaderboardPanel from './components/LeaderboardPanel';
+import SessionPanel from './components/SessionPanel';
 // P072 — BoostBar removed from the UI (component file kept in case it
 // comes back). LapHUD merged into HighscorePanel.
 // P076 — BestLapDisplay added as a large always-on best-time readout
@@ -45,6 +46,11 @@ export default function AppUI(props: AppUIProps) {
       />
       <MultiplayerToasts events={props.events as any} />
       <LeaderboardPanel trackName={props.session.trackName} visible={chromeVisible} />
+      <SessionPanel
+        controller={(props as any).roomController ?? null}
+        client={(props as any).sessionClient ?? null}
+        visible={chromeVisible}
+      />
       {chromeVisible && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
       {chromeVisible && (
 

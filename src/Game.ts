@@ -514,7 +514,9 @@ class Game {
                 boost: { charge: 0, max: 1, active: false },
                 lap: { best: null, last: null, current: null }
             },
-            events: this.eventBus
+            events: this.eventBus,
+            roomController: this.roomController,
+            sessionClient: this.sessionClient,
         });
 
         // P077 — default OFF. The always-on minimap (on the game canvas)

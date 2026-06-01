@@ -25,6 +25,10 @@ export type MountDeps = {
     lap: { best: number | null; last: number | null; current: number | null; ghostDelta?: number | null };
   };
   events: GameEventBus;
+  /** E31.5 — wired through so SessionPanel can call host/join/leave. */
+  roomController?: import('../net/RoomController').RoomController | null;
+  /** E31.5 — wired through so SessionPanel can refresh the public-room list. */
+  sessionClient?: import('../net/SessionClient').SessionClient | null;
 };
 
 function UIRoot(props: MountDeps & {
