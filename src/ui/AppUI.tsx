@@ -50,6 +50,8 @@ export default function AppUI(props: AppUIProps) {
         controller={(props as any).roomController ?? null}
         client={(props as any).sessionClient ?? null}
         visible={chromeVisible}
+        currentTrackName={props.session?.trackName}
+        publishCurrentTrackIfLocal={(props as any).publishCurrentTrackIfLocal}
       />
       {chromeVisible && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
       {chromeVisible && (

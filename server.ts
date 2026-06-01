@@ -221,7 +221,10 @@ wss.on('connection', (ws) => {
 
 // --- Track sharing (E05) ---
 
-const TRACKS_DIR = path.join(os.homedir(), '.swaytrace', 'tracks');
+// P094 — env-overridable so jest+supertest tests can boot the server
+// pointed at a tmp dir without polluting the user's ~/.swaytrace.
+const SWAYTRACE_DATA_DIR = process.env.SWAYTRACE_DATA_DIR || path.join(os.homedir(), '.swaytrace');
+const TRACKS_DIR = path.join(SWAYTRACE_DATA_DIR, 'tracks');
 fs.mkdirSync(TRACKS_DIR, { recursive: true });
 
 const SHARED_ID_PATTERN = /^[a-z0-9]{8,32}$/;
@@ -371,9 +374,9 @@ app.get('/tracks', (_req: any, res: any) => {
 // so a tab reload re-enters the same state.
 
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
-const SESSION_DB_DIR = path.join(os.homedir(), '.swaytrace');
-fs.mkdirSync(SESSION_DB_DIR, { recursive: true });
-const sessionStore = new SessionStore(path.join(SESSION_DB_DIR, 'sessions.db'));
+// P094 — same SWAYTRACE_DATA_DIR knob so tests can use a tmp sqlite.
+fs.mkdirSync(SWAYTRACE_DATA_DIR, { recursive: true });
+const sessionStore = new SessionStore(path.join(SWAYTRACE_DATA_DIR, 'sessions.db'));
 // E31.1 — multiplayer room registry. Lazy host-name lookup via the
 // sessions table so leaderboards / room lists show display names.
 const roomStore = new RoomStore((sid) => sessionStore.getNameForSession(sid));

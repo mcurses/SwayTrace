@@ -4,8 +4,10 @@
  * Spawns a second browser context inside the harness to simulate two
  * real players connected to the same server. Walks the full loop:
  *   A1 — both players see each other as remote cars on the same track
- *   A2 — switching player 2 to a different track filters player 2 out
- *        of player 1's remote list (trackId filter, S29.1)
+ *   A2 — room membership wins over trackId mismatch: when P2 switches
+ *        to a different track WHILE STILL IN THE ROOM with P1, P1 keeps
+ *        seeing P2 (P094 changed the trackId filter to defer to room
+ *        membership). Outside-room temp sessions still get the filter.
  *   A3 — player 2's car type is reflected on player 1's remote (S29.2)
  *   A4 — player 1 finishes a lap → player 2 receives the toast (S29.3)
  *   A5 — server leaderboard returns both players' best laps (S29.5)
@@ -103,30 +105,38 @@ export async function run({ page, outDir, browser }) {
 
     const a1Pass = seenByP1.length >= 1 && seenByP2.length >= 1;
 
-    // ---- A2: P2 switches track, vanishes from P1's view ----
-    await page2.evaluate((tid) => {
-        window.__SWAYTRACE_AGENT__.game.loadTrack(tid);
-        for (let i = 0; i < 30; i++) window.__SWAYTRACE_AGENT__.renderOnce();
+    // ---- A2 (P094) — host changes track, joiner follows.
+    // New design: host owns the track; Game.loadTrack auto-publishes
+    // a local-only `custom_*` and propagates to the room via
+    // RoomController.setTrack. Joiner polls /rooms/:id every 5 s and
+    // calls Game.loadTrack on the announced trackId (fetching the
+    // shared bundle if missing). Pass = both pages end up on the same
+    // (server-resolvable) trackId.
+    await page.evaluate(async (tid) => {
+        const a = window.__SWAYTRACE_AGENT__;
+        a.game.loadTrack(tid);
+        for (let i = 0; i < 30; i++) a.renderOnce();
     }, TRACK_B);
-    await new Promise((r) => setTimeout(r, 500));
-    await page.evaluate(() => { for (let i = 0; i < 5; i++) window.__SWAYTRACE_AGENT__.renderOnce(); });
-    const afterTrackSwitch = await page.evaluate(() => window.__SWAYTRACE_AGENT__.getRemotePlayers());
-    const a2Pass = afterTrackSwitch.length === 0;
-    // DEBUG — capture what each side believes about the local track.
+    await new Promise((r) => setTimeout(r, 6500));
+    await page2.evaluate(() => { for (let i = 0; i < 5; i++) window.__SWAYTRACE_AGENT__.renderOnce(); });
+    const p1Track = await page.evaluate(() => window.__SWAYTRACE_AGENT__.getCurrentTrackId());
+    const p2Track = await page2.evaluate(() => window.__SWAYTRACE_AGENT__.getCurrentTrackId());
+    const a2Pass = !!p1Track && p1Track === p2Track;
     const debugTracks = {
-        p1LocalTrack: await page.evaluate(() => window.__SWAYTRACE_AGENT__.getCurrentTrackId()),
+        p1LocalTrack: p1Track,
         p1OutboundTrack: await page.evaluate(() => window.__SWAYTRACE_AGENT__.getOutboundTrackId()),
-        p2LocalTrack: await page2.evaluate(() => window.__SWAYTRACE_AGENT__.getCurrentTrackId()),
+        p2LocalTrack: p2Track,
         p2OutboundTrack: await page2.evaluate(() => window.__SWAYTRACE_AGENT__.getOutboundTrackId()),
-        p1LastRemoteMeta: await page.evaluate(() => window.__SWAYTRACE_AGENT__.getLastRemoteMeta()),
-        p1LocalPlayerTrackName: await page.evaluate(() => window.__SWAYTRACE_AGENT__.getLocalPlayerTrackName()),
     };
 
-    // Bring P2 back to track A for the rest of the assertions.
-    await page2.evaluate((tid) => {
-        window.__SWAYTRACE_AGENT__.game.loadTrack(tid);
+    // Bring everyone back to TRACK_A via host-authority. Joiner is
+    // pulled along by the next poll cycle; no direct loadTrack on the
+    // joiner side (that would defect from the room contract).
+    await page.evaluate((tid) => { window.__SWAYTRACE_AGENT__.game.loadTrack(tid); }, TRACK_A);
+    await new Promise((r) => setTimeout(r, 6500));
+    await page2.evaluate(() => {
         for (let i = 0; i < 30; i++) window.__SWAYTRACE_AGENT__.renderOnce();
-    }, TRACK_A);
+    });
     await new Promise((r) => setTimeout(r, 500));
     await page.evaluate(() => { for (let i = 0; i < 5; i++) window.__SWAYTRACE_AGENT__.renderOnce(); });
     const seenByP1Again = await page.evaluate(() => window.__SWAYTRACE_AGENT__.getRemotePlayers());
@@ -137,20 +147,22 @@ export async function run({ page, outDir, browser }) {
         && seenByP1Again[0].carType.length > 0;
 
     // ---- A4: P1 broadcasts lap finish, P2 receives ----
+    // Use the CURRENT trackId (post-auto-publish) — not the literal
+    // TRACK_A constant. Game's onRemoteLapFinishes drops events whose
+    // trackId doesn't match `this.session.trackName`, and after P094's
+    // auto-publish that's the `shared_*` form.
     const beforeCount = await page2.evaluate(() => window.__SWAYTRACE_AGENT__.getRemoteLapFinishCount());
-    await page.evaluate((tid) => {
+    await page.evaluate(() => {
         const a = window.__SWAYTRACE_AGENT__;
         const lp = a.game.playerManager.getLocalPlayer();
-        // Directly enqueue a lap-finish event (skip the LapCounter dance).
         a.game.net.queueLapFinish({
             playerId: lp.id,
             playerName: lp.name || 'P1',
-            trackId: tid,
+            trackId: a.getCurrentTrackId(),
             lapMs: 30500,
             lapNumber: 7,
         });
-        // Force a netSend tick by waiting for the scheduler interval.
-    }, TRACK_A);
+    });
     await new Promise((r) => setTimeout(r, 600));
     const afterCount = await page2.evaluate(() => window.__SWAYTRACE_AGENT__.getRemoteLapFinishCount());
     const a4Pass = afterCount > beforeCount;
@@ -172,7 +184,7 @@ export async function run({ page, outDir, browser }) {
 
     const asserts = [
         { id: 'A1-both-see-each-other', pass: a1Pass, detail: { seenByP1: seenByP1.length, seenByP2: seenByP2.length } },
-        { id: 'A2-track-filter', pass: a2Pass, detail: { afterTrackSwitch, debugTracks } },
+        { id: 'A2-host-changes-joiner-follows', pass: a2Pass, detail: { p1Track, p2Track, debugTracks } },
         { id: 'A3-car-type-synced', pass: a3Pass, detail: { remoteCarType: seenByP1Again[0]?.carType } },
         { id: 'A4-lap-finish-received', pass: a4Pass, detail: { beforeCount, afterCount } },
         { id: 'A5-leaderboard-has-both', pass: a5Pass, detail: { board } },

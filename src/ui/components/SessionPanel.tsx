@@ -8,9 +8,18 @@ interface Props {
     controller: RoomController | null;
     client: SessionClient | null;
     visible?: boolean;
+    /** Current track name to seed `host()` with; defaults to whatever the host has loaded. */
+    currentTrackName?: string;
+    /**
+     * P094 — host flow calls this BEFORE createRoom. Local-only
+     * `custom_*` tracks get published and the host's session is
+     * swapped to the resulting `shared_*` id so joiners can fetch.
+     * Returns the trackId to use for the room.
+     */
+    publishCurrentTrackIfLocal?: () => Promise<string>;
 }
 
-export default function SessionPanel({ controller, client, visible = true }: Props) {
+export default function SessionPanel({ controller, client, visible = true, currentTrackName, publishCurrentTrackIfLocal }: Props) {
     const [room, setRoom] = useState<RoomSummary | null>(controller?.room ?? null);
     const [opened, setOpened] = useState(false);
     const [rooms, setRooms] = useState<RoomSummary[]>([]);
@@ -44,7 +53,15 @@ export default function SessionPanel({ controller, client, visible = true }: Pro
         if (!controller || !hostName.trim()) return;
         setBusy(true);
         try {
-            await controller.host(hostName.trim());
+            // P094 — publish a local-only `custom_*` first so joiners
+            // can auto-download via fetchSharedTrack. Returns the
+            // trackId the room should use (swapped to `shared_*` for
+            // custom tracks, untouched for built-ins / already-shared).
+            let trackToUse = currentTrackName ?? '';
+            if (publishCurrentTrackIfLocal) {
+                try { trackToUse = await publishCurrentTrackIfLocal(); } catch { /* fall back to currentTrackName */ }
+            }
+            await controller.host(hostName.trim(), trackToUse || undefined);
             setRoom(controller.room);
             setOpened(false);
             setHostName('');

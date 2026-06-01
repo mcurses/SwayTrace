@@ -29,6 +29,8 @@ export type MountDeps = {
   roomController?: import('../net/RoomController').RoomController | null;
   /** E31.5 — wired through so SessionPanel can refresh the public-room list. */
   sessionClient?: import('../net/SessionClient').SessionClient | null;
+  /** P094 — host flow publishes local-only tracks before createRoom. */
+  publishCurrentTrackIfLocal?: () => Promise<string>;
 };
 
 function UIRoot(props: MountDeps & {

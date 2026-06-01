@@ -21,6 +21,8 @@ export interface RemoteMeta {
     carType: string;
     boosting: boolean;
     boostMsRemaining: number;
+    /** P094 — sender's current room id; '' or own sessionId when in temp. */
+    roomId: string;
 }
 
 export interface NetworkControllerCallbacks {
@@ -219,6 +221,7 @@ export class NetworkController {
 
         const translated = translatePlayerState(playerState);
         const { snapshot, trailStamps, bursts, trackId, carType, lapFinishes, boosting, boostMsRemaining } = translated;
+        const remoteRoomId = typeof (playerState as any).roomId === 'string' ? (playerState as any).roomId : '';
 
         this.effects.applyRemoteBursts(bursts, { score: snapshot.score }, playerState.id);
 
@@ -248,7 +251,7 @@ export class NetworkController {
         }
 
         this.callbacks.onRemoteUpdate(playerState.id, snapshot, trailStamps, {
-            trackId, carType, boosting, boostMsRemaining,
+            trackId, carType, boosting, boostMsRemaining, roomId: remoteRoomId,
         });
     }
 

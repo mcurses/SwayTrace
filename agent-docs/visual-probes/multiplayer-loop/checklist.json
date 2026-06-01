@@ -8,24 +8,16 @@
     }
   },
   {
-    "id": "A2-track-filter",
+    "id": "A2-host-changes-joiner-follows",
     "pass": true,
     "detail": {
-      "afterTrackSwitch": [],
+      "p1Track": "shared_39f87wa9uz",
+      "p2Track": "shared_39f87wa9uz",
       "debugTracks": {
-        "p1LocalTrack": "custom_rampeval",
-        "p1OutboundTrack": "custom_rampeval",
-        "p2LocalTrack": "custom_rampsteep",
-        "p2OutboundTrack": "custom_rampsteep",
-        "p1LastRemoteMeta": {
-          "gg172yir0nnmpv9ktcq": {
-            "trackId": "custom_rampeval",
-            "carType": "default",
-            "boosting": false,
-            "boostMsRemaining": 0
-          }
-        },
-        "p1LocalPlayerTrackName": "custom_rampeval"
+        "p1LocalTrack": "shared_39f87wa9uz",
+        "p1OutboundTrack": "shared_39f87wa9uz",
+        "p2LocalTrack": "shared_39f87wa9uz",
+        "p2OutboundTrack": "shared_39f87wa9uz"
       }
     }
   },
@@ -50,16 +42,16 @@
     "detail": {
       "board": [
         {
-          "sessionId": "9utpy08vsv6z4fog",
+          "sessionId": "vabemb2w675cy0hu",
           "playerName": "",
           "bestMs": 28000,
-          "updatedAt": 1780321711880
+          "updatedAt": 1780334652209
         },
         {
-          "sessionId": "y5oq76epgqihnvdn",
+          "sessionId": "vv4gk0vaxsgrswtu",
           "playerName": "",
           "bestMs": 32000,
-          "updatedAt": 1780321707875
+          "updatedAt": 1780334650873
         }
       ]
     }

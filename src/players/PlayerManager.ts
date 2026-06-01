@@ -90,7 +90,7 @@ export class PlayerManager {
         id: string,
         snapshot: Snapshot | null,
         stamps: TrailStamp[],
-        meta?: { trackId: string; carType: string; boosting: boolean; boostMsRemaining: number },
+        meta?: { trackId: string; carType: string; boosting: boolean; boostMsRemaining: number; roomId?: string },
     ): void {
         if (!snapshot) {
             this.removePlayer(id);
@@ -103,7 +103,11 @@ export class PlayerManager {
         // E29.1 — drop snapshots from players on a different track. The
         // local player's trackName is the source of truth; empty trackId
         // from the remote (older clients pre-E29) is treated as "match
-        // any" so mixed-version clients still see each other.
+        // any" so mixed-version clients still see each other. Under the
+        // P094 host-authority design the trackId filter is correct as
+        // stated: room membership forces all clients onto the host's
+        // track, so a track mismatch genuinely means "we're not in the
+        // same game" and the car shouldn't render.
         if (meta?.trackId && this.localPlayer) {
             const myTrack = (this.localPlayer as any).trackName ?? '';
             if (myTrack && meta.trackId !== myTrack) {

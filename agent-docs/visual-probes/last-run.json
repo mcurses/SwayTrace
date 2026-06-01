@@ -1,17 +1,11 @@
 {
-  "at": "2026-06-01T13:48:54.423Z",
+  "at": "2026-06-01T17:24:27.109Z",
   "results": [
     {
       "name": "16-multiplayer-loop",
       "pass": true,
       "message": "5/5 assertions passed",
-      "durationMs": 6476
-    },
-    {
-      "name": "19-rooms",
-      "pass": true,
-      "message": "4/4 assertions passed",
-      "durationMs": 20152
+      "durationMs": 16399
     }
   ]
 }

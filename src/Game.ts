@@ -277,10 +277,18 @@ class Game {
             this.sessionClient,
             this.sessionClient.getSessionId(),
             {
-                onTrackChanged: (trackId) => {
-                    if (trackId && trackId !== this.session?.trackName) {
-                        this.loadTrack(trackId);
+                onTrackChanged: async (trackId) => {
+                    if (!trackId || trackId === this.session?.trackName) return;
+                    // P094 — auto-download shared tracks the joiner
+                    // doesn't have yet; otherwise loadTrack falls back
+                    // to a default and the trackId filter drops the
+                    // host's snapshots.
+                    const ready = await this.ensureTrackAvailableLocally(trackId);
+                    if (!ready) {
+                        console.warn('[room] track', trackId, 'unreachable — staying on', this.session?.trackName);
+                        return;
                     }
+                    this.loadTrack(trackId);
                 },
                 onLeftRoom: () => {
                     this.eventBus.emit('mp:roomLeft' as any, {} as any);
@@ -517,6 +525,7 @@ class Game {
             events: this.eventBus,
             roomController: this.roomController,
             sessionClient: this.sessionClient,
+            publishCurrentTrackIfLocal: () => this.publishCurrentTrackIfLocal(),
         });
 
         // P077 — default OFF. The always-on minimap (on the game canvas)
@@ -1210,6 +1219,30 @@ class Game {
             if (!options.skipStateUpdate) {
                 this.state.updateTrack(name);
             }
+            // P094 — host authority: when I'm hosting a room, any local
+            // track switch (UI dropdown, "Load" from the manager, etc.)
+            // also pushes the new trackId to the room so joiners follow.
+            // Local-only `custom_*` tracks get published first so the
+            // shared id is what we propagate. Best-effort; failures
+            // don't block the local load.
+            if (this.roomController?.isHost && this.roomController.currentRoomId !== this.sessionClient.getSessionId()) {
+                const roomId = this.roomController.currentRoomId;
+                void (async () => {
+                    try {
+                        const publishable = await this.publishCurrentTrackIfLocal();
+                        if (publishable && publishable !== name) {
+                            // The publish swapped the local id to shared_*;
+                            // re-load that so we end up on the same id we
+                            // announce to the room.
+                            this.loadTrack(publishable);
+                            return;
+                        }
+                        await this.roomController?.setTrack(publishable || name);
+                    } catch (err) {
+                        console.warn('[host] failed to propagate track to room', err);
+                    }
+                })();
+            }
 
             const trackData = TrackData.getByName(name);
             this.applyMapSize(trackData.mapSize || this.mapSize);
@@ -1600,6 +1633,73 @@ class Game {
     private setPlayerName(name: string) {
         this.state.updatePlayerName(name);
         // PlayerManager updates via the session:updated subscription in setup().
+    }
+
+    /**
+     * P094 — ensure the current track is fetchable by other players.
+     * Built-ins are server-known by name. `shared_*` is already on the
+     * server. `custom_*` is local-only — publish it, save the response
+     * locally as `shared_<id>`, swap the session to the shared id, and
+     * return that id. Used by the host flow before creating a room so
+     * joiners can auto-download what they don't have.
+     */
+    async publishCurrentTrackIfLocal(): Promise<string> {
+        const current = this.session?.trackName ?? '';
+        if (!current) return current;
+        // Built-in / already-shared → nothing to do.
+        if (!Integrations.isCustomTrack(current)) return current;
+        if (current.startsWith('shared_')) return current;
+
+        const bundle = Integrations.getCustomTrackBundle(current);
+        if (!bundle) return current;
+        try {
+            const { publishSharedTrack, localIdForShared } = await import('./net/TrackSharingClient');
+            const result = await publishSharedTrack(bundle);
+            if (!result || !result.id) return current;
+            const sharedLocalId = localIdForShared(result.id);
+            // Save under the shared_* id so the host's localStorage
+            // resolves the same name everyone else uses.
+            const sharedBundle = { ...bundle, id: sharedLocalId, updatedAt: Date.now() };
+            const { Serializer } = await import('./editor/Serializer');
+            Serializer.saveToLocalStorage(sharedBundle);
+            const TrackData = (await import('./components/Playfield/TrackData')).default;
+            TrackData.refreshCustomTracks();
+            // Swap the live session over to the shared id without a
+            // full track reload — same bundle, just a new id.
+            this.state.updateTrack(sharedLocalId);
+            return sharedLocalId;
+        } catch (err) {
+            console.warn('[publishCurrentTrackIfLocal] failed', err);
+            return current;
+        }
+    }
+
+    /**
+     * P094 — ensure a foreign trackId is loadable locally. If the
+     * joiner doesn't already have the bundle in localStorage AND it
+     * looks like a `shared_*` id, fetch from /tracks/:id and save
+     * locally before loadTrack. Returns true when the track is ready.
+     */
+    async ensureTrackAvailableLocally(trackId: string): Promise<boolean> {
+        if (!trackId) return false;
+        // Built-in: TrackData knows it.
+        const TrackData = (await import('./components/Playfield/TrackData')).default;
+        if (TrackData.tracks.some((t: any) => t.name === trackId)) return true;
+        // Already in localStorage.
+        const { Serializer } = await import('./editor/Serializer');
+        if (Serializer.loadFromLocalStorage(trackId)) return true;
+        // Try fetching as a shared_<serverId> bundle.
+        if (trackId.startsWith('shared_')) {
+            const serverId = trackId.slice('shared_'.length);
+            const { fetchSharedTrack } = await import('./net/TrackSharingClient');
+            const bundle = await fetchSharedTrack(serverId);
+            if (!bundle) return false;
+            const localBundle = { ...bundle, id: trackId, updatedAt: Date.now() };
+            Serializer.saveToLocalStorage(localBundle);
+            TrackData.refreshCustomTracks();
+            return true;
+        }
+        return false;
     }
 
     /**
