@@ -7,13 +7,13 @@ import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
 import { TerrainFeature } from "../../editor/EditorState";
 import { MountainRing } from "../../editor/mountainTerrain";
 import { MountainBlob } from "../../editor/mountainMetaball";
-import { pointInPolygon, pointToSegmentDistance } from "../../utils/GeometryUtils";
 import { placeLampsAlongCenterline, StreetLamp } from "../../decor/streetLamps";
 import { PointLightGL, OccluderPolygon, PointLight } from "../../render/PointLightGL";
 import { HEIGHT_PER_LAYER as HEIGHT_PER_LAYER_FOR_LIGHTING } from "../../render/geometry";
 import { closestPointOnLine, computeSignedArea } from "./trackGeometryQueries";
 import { TrackTerrainFeatures } from "./TrackTerrainFeatures";
 import { TrackLightingBake } from "./TrackLightingBake";
+import { TrackLayerGeometry, LayerCollision } from "./TrackLayerGeometry";
 const LIGHTING_BAKE_AUTO_THRESHOLD_MS = 200;
 const LIGHTING_BAKE_TIME_KEY_PREFIX = 'lighting_bake_ms__';
 const LIGHTING_BAKE_RES_FACTOR = 0.5; // bake at half-res of map size
@@ -100,26 +100,7 @@ interface WallHit {
     wallEnd: Vector;
 }
 
-interface LayerCollision {
-    boundaries: number[][][];
-    ringAreas: number[];
-    outerIndex: number;
-    inwardSign: number[];
-    /**
-     * Topology hint. 'outerWithHoles' = legacy primary bounds where the
-     * largest ring is the outer track and smaller rings are inner islands
-     * (collision normals get flipped on the holes). 'ribbons' = each ring
-     * is an independent closed ribbon (e.g. fig-8 lobe arcs); never flip.
-     */
-    kind: 'outerWithHoles' | 'ribbons';
-    /**
-     * Open polylines used for COLLISION (parallel to boundaries). When
-     * present, getWallHit walks these instead of the closed boundary —
-     * skips the cap edges that would block the car at chunk seams. Same
-     * shape as the render-side `strokes` (outer + inner per ribbon).
-     */
-    walls?: number[][][];
-}
+// E34.2 — LayerCollision moved to TrackLayerGeometry.ts; imported above.
 
 class Track {
     name: string;
@@ -139,22 +120,12 @@ class Track {
     private inwardSign: number[] = [];
 
     // E07.2: additional layers' collision data, keyed by layer index.
-    // Layer 0 is the primary track (above). Other layers (bridges, tunnels)
-    // are added via setExtraRegions().
-    private extraLayers: Map<number, LayerCollision> = new Map();
-    private extraBoundariesForRender: number[][][][] = [];
-    // Optional open polylines (per region, parallel to extraBoundariesForRender).
-    // When present they're stroked instead of the closed boundary, so cap
-    // edges don't render as visible black lines.
-    private extraStrokesForRender: (number[][][] | undefined)[] = [];
-    // P016 — layer of each render entry (parallel to the two arrays above).
-    // Used by `draw()` to paint a drop shadow under higher-layer ribbons so
-    // bridges visibly sit above the lobes at crossings.
-    private extraLayerForRender: number[] = [];
-    // E14.3 — per-chunk bridgeOver flag, parallel to the arrays above.
-    // True iff the chunk's polygon contains at least one centerline sample
-    // of a DIFFERENT layer. Used by isUnderRealBridgeCrossing.
-    private extraBridgeOverForRender: boolean[] = [];
+    // E34.2 — chunked-track layer geometry extracted to a dedicated
+    // module. Track exposes facade methods so callers don't need to
+    // learn the new module. See TrackLayerGeometry for the owned
+    // fields (extraLayers, render arrays, suppressPrimary flag) and
+    // spatial queries (geoLayerAt, isUnderRealBridgeCrossing, etc.).
+    private layerGeo = new TrackLayerGeometry();
     // E15 — procedural terrain (mountains). Painted PER FRAME by
     // WorldRenderer.compositeTrack inside the per-layer parallax
     // transform — NOT baked into per-layer canvases (which would
@@ -318,48 +289,7 @@ class Track {
      * rings; render draws all rings.
      */
     setExtraRegions(regions: { layer: number; boundaries: number[][][]; strokes?: number[][][]; bridgeOver?: boolean }[]): void {
-        this.extraLayers.clear();
-        this.extraBoundariesForRender = [];
-        this.extraStrokesForRender = [];
-        this.extraLayerForRender = [];
-        this.extraBridgeOverForRender = [];
-        // Render bottom-up so higher layers (bridges) paint over lower
-        // ones (lobe surfaces) — covers the chunk caps that would
-        // otherwise show as black strokes inside the track.
-        const sortedRegions = [...regions].sort((a, b) => a.layer - b.layer);
-        for (const region of sortedRegions) {
-            const ringAreas = region.boundaries.map(ring => this.computeSignedArea(ring));
-            const outerIndex = ringAreas.reduce((maxIdx, area, idx, areas) =>
-                Math.abs(area) > Math.abs(areas[maxIdx]) ? idx : maxIdx, 0);
-            const inwardSign = ringAreas.map(area => area >= 0 ? 1 : -1);
-
-            const existing = this.extraLayers.get(region.layer);
-            if (existing) {
-                // Merge: append all rings to the existing layer's data.
-                existing.boundaries.push(...region.boundaries);
-                existing.ringAreas.push(...ringAreas);
-                existing.inwardSign.push(...inwardSign);
-                if (region.strokes) {
-                    existing.walls = [...(existing.walls ?? []), ...region.strokes];
-                }
-                // outerIndex stays — pick the largest absolute area across all rings.
-                const absAreas = existing.ringAreas.map(a => Math.abs(a));
-                existing.outerIndex = absAreas.indexOf(Math.max(...absAreas));
-            } else {
-                this.extraLayers.set(region.layer, {
-                    boundaries: [...region.boundaries],
-                    ringAreas: [...ringAreas],
-                    outerIndex,
-                    inwardSign: [...inwardSign],
-                    kind: 'ribbons',
-                    walls: region.strokes ? [...region.strokes] : undefined,
-                });
-            }
-            this.extraBoundariesForRender.push(region.boundaries);
-            this.extraStrokesForRender.push(region.strokes);
-            this.extraLayerForRender.push(region.layer);
-            this.extraBridgeOverForRender.push(region.bridgeOver ?? false);
-        }
+        this.layerGeo.setRegions(regions);
     }
 
     /**
@@ -368,23 +298,22 @@ class Track {
      * single-loop bounds generator can't handle self-crossing centerlines.
      */
     setSuppressPrimary(suppress: boolean): void {
-        this.suppressPrimary = suppress;
+        this.layerGeo.setSuppressPrimary(suppress);
     }
-    private suppressPrimary: boolean = false;
 
     /** True iff chunked extra regions carry the entire surface (legacy primary bounds skipped). */
     public isPrimarySuppressed(): boolean {
-        return this.suppressPrimary;
+        return this.layerGeo.isPrimarySuppressed();
     }
 
     /** Per-region closed ring boundaries (for fill / minimap). Empty when not chunked. */
     public getExtraBoundariesForRender(): number[][][][] {
-        return this.extraBoundariesForRender;
+        return this.layerGeo.getBoundariesForRender();
     }
 
     /** Per-region open stroke polylines (parallel to boundaries). May contain undefined for legacy regions. */
     public getExtraStrokesForRender(): (number[][][] | undefined)[] {
-        return this.extraStrokesForRender;
+        return this.layerGeo.getStrokesForRender();
     }
 
     /**
@@ -399,17 +328,7 @@ class Track {
      * the layer swap when the car entered another chunk via the overlap.
      */
     public geoLayerAt(x: number, y: number): number | null {
-        if (this.extraLayers.size === 0) return null;
-        let bestLayer: number | null = null;
-        for (const [layer, data] of this.extraLayers) {
-            for (const ring of data.boundaries) {
-                if (pointInPolygon(x, y, ring)) {
-                    if (bestLayer === null || layer > bestLayer) bestLayer = layer;
-                    break;
-                }
-            }
-        }
-        return bestLayer;
+        return this.layerGeo.geoLayerAt(x, y);
     }
 
     /**
@@ -532,10 +451,10 @@ class Track {
             roadLayers: this.getRoadLayers(),
             centerlineSamples: this.centerlineSamples,
             boundaries: this.boundaries,
-            suppressPrimary: this.suppressPrimary,
-            extraBoundariesForRender: this.extraBoundariesForRender,
-            extraLayerForRender: this.extraLayerForRender,
-            extraBridgeOverForRender: this.extraBridgeOverForRender,
+            suppressPrimary: this.layerGeo.isPrimarySuppressed(),
+            extraBoundariesForRender: this.layerGeo.getBoundariesForRender(),
+            extraLayerForRender: this.layerGeo.getLayerForRender(),
+            extraBridgeOverForRender: this.layerGeo.getBridgeOverForRender(),
             rampPolygons: this.rampPolygons,
             trackName: this.lightingTrackName,
             force,
@@ -609,15 +528,7 @@ class Track {
      * polygon involving `higherLayer`) to avoid fading at the ramp.
      */
     public isUnderRealBridgeCrossing(x: number, y: number, _lowerLayer: number, higherLayer: number): boolean {
-        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
-            if (this.extraLayerForRender[i] !== higherLayer) continue;
-            if (!this.extraBridgeOverForRender[i]) continue;
-            const rings = this.extraBoundariesForRender[i];
-            for (const ring of rings) {
-                if (pointInPolygon(x, y, ring)) return true;
-            }
-        }
-        return false;
+        return this.layerGeo.isUnderRealBridgeCrossing(x, y, higherLayer);
     }
 
     /**
@@ -633,22 +544,7 @@ class Track {
      * for the polygon crossing to trigger the fade.
      */
     public signedDistanceToBridgeAt(x: number, y: number, higherLayer: number): number {
-        let bestDist = Infinity;
-        let inside = false;
-        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
-            if (this.extraLayerForRender[i] !== higherLayer) continue;
-            if (!this.extraBridgeOverForRender[i]) continue;
-            for (const ring of this.extraBoundariesForRender[i]) {
-                if (ring.length < 3) continue;
-                if (pointInPolygon(x, y, ring)) inside = true;
-                for (let i2 = 0, j = ring.length - 1; i2 < ring.length; j = i2++) {
-                    const d = pointToSegmentDistance(x, y, ring[j][0], ring[j][1], ring[i2][0], ring[i2][1]);
-                    if (d < bestDist) bestDist = d;
-                }
-            }
-        }
-        if (!Number.isFinite(bestDist)) return Infinity;
-        return inside ? -bestDist : bestDist;
+        return this.layerGeo.signedDistanceToBridgeAt(x, y, higherLayer);
     }
 
     /**
@@ -665,15 +561,15 @@ class Track {
      */
     public getRoadLayers(): number[] {
         const set = new Set<number>();
-        if (!this.suppressPrimary) set.add(0);
-        for (const l of this.extraLayerForRender) set.add(l);
+        if (!this.layerGeo.isPrimarySuppressed()) set.add(0);
+        for (const l of this.layerGeo.getExtraRenderLayers()) set.add(l);
         return [...set].sort((a, b) => a - b);
     }
 
     public getUsedRenderLayers(): number[] {
         const set = new Set<number>();
-        if (!this.suppressPrimary) set.add(0);
-        for (const l of this.extraLayerForRender) set.add(l);
+        if (!this.layerGeo.isPrimarySuppressed()) set.add(0);
+        for (const l of this.layerGeo.getExtraRenderLayers()) set.add(l);
         // E15 — terrain features can introduce layers that aren't backed
         // by any road chunk (e.g. a mountain at layer 3 on a flat track).
         // These are iterated by the composite pass so their rings get
@@ -731,9 +627,14 @@ class Track {
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
 
+        const bounds = this.layerGeo.getBoundariesForRender();
+        const layers = this.layerGeo.getLayerForRender();
+        const strokesArr = this.layerGeo.getStrokesForRender();
+        const primarySuppressed = this.layerGeo.isPrimarySuppressed();
+
         // Pass 1 — fills (no clipping; fill extends under higher bridges
         // so the lower road is visible when the bridge fades on approach).
-        if (targetLayer === 0 && !this.suppressPrimary) {
+        if (targetLayer === 0 && !primarySuppressed) {
             if (this.useSmoothRendering && this.smoothPath) {
                 ctx.fill(this.smoothPath, 'evenodd');
             } else {
@@ -746,9 +647,9 @@ class Track {
         // HIGH-road corners of the warp. The proper E19 shadow pass
         // already projects per-layer height to a real ground shadow on
         // the LOW road, so this legacy cue is redundant cruft now.
-        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
-            if ((this.extraLayerForRender[i] ?? 0) !== targetLayer) continue;
-            const path = drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension);
+        for (let i = 0; i < bounds.length; i++) {
+            if ((layers[i] ?? 0) !== targetLayer) continue;
+            const path = drawCRSplinePath(bounds[i], 1, this.smoothTension);
             ctx.fill(path, 'evenodd');
         }
 
@@ -763,9 +664,9 @@ class Track {
         // X intersection (and would peek through when the bridge fades
         // for approach). Fills are intentionally NOT clipped — see Pass 1.
         const higherPaths: Path2D[] = [];
-        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
-            if ((this.extraLayerForRender[i] ?? 0) <= targetLayer) continue;
-            higherPaths.push(drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension));
+        for (let i = 0; i < bounds.length; i++) {
+            if ((layers[i] ?? 0) <= targetLayer) continue;
+            higherPaths.push(drawCRSplinePath(bounds[i], 1, this.smoothTension));
         }
         if (higherPaths.length > 0) {
             ctx.save();
@@ -775,20 +676,20 @@ class Track {
             ctx.clip(clipPath, 'evenodd');
         }
 
-        if (targetLayer === 0 && !this.suppressPrimary) {
+        if (targetLayer === 0 && !primarySuppressed) {
             if (this.useSmoothRendering && this.smoothPath) {
                 ctx.stroke(this.smoothPath);
             }
         }
-        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
-            if ((this.extraLayerForRender[i] ?? 0) !== targetLayer) continue;
-            const strokes = this.extraStrokesForRender[i];
+        for (let i = 0; i < bounds.length; i++) {
+            if ((layers[i] ?? 0) !== targetLayer) continue;
+            const strokes = strokesArr[i];
             if (strokes) {
                 for (const line of strokes) {
                     ctx.stroke(drawCRSplineOpen(line, 1, this.smoothTension));
                 }
             } else {
-                const path = drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension);
+                const path = drawCRSplinePath(bounds[i], 1, this.smoothTension);
                 ctx.stroke(path);
             }
         }
@@ -845,15 +746,17 @@ class Track {
         // background as faint stray lines.
         const clipPath = new Path2D();
         let hasClip = false;
-        if (targetLayer === 0 && !this.suppressPrimary) {
+        if (targetLayer === 0 && !this.layerGeo.isPrimarySuppressed()) {
             if (this.useSmoothRendering && this.smoothPath) {
                 clipPath.addPath(this.smoothPath);
                 hasClip = true;
             }
         }
-        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
-            if ((this.extraLayerForRender[i] ?? 0) !== targetLayer) continue;
-            clipPath.addPath(drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension));
+        const bounds = this.layerGeo.getBoundariesForRender();
+        const layers = this.layerGeo.getLayerForRender();
+        for (let i = 0; i < bounds.length; i++) {
+            if ((layers[i] ?? 0) !== targetLayer) continue;
+            clipPath.addPath(drawCRSplinePath(bounds[i], 1, this.smoothTension));
             hasClip = true;
         }
         if (!hasClip) return;
@@ -914,25 +817,14 @@ class Track {
      * approaches a bridge polygon from below.
      */
     public distanceToLayerChunks(x: number, y: number, layer: number): number {
-        const data = this.extraLayers.get(layer);
-        if (!data) return Infinity;
-        let bestDist = Infinity;
-        let inside = false;
-        for (const ring of data.boundaries) {
-            if (pointInPolygon(x, y, ring)) inside = true;
-            for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-                const d = pointToSegmentDistance(x, y, ring[j][0], ring[j][1], ring[i][0], ring[i][1]);
-                if (d < bestDist) bestDist = d;
-            }
-        }
-        return inside ? -bestDist : bestDist;
+        return this.layerGeo.distanceToLayerChunks(x, y, layer);
     }
 
     getWallHit(car): WallHit {
         const carLayer = (car?.layer ?? 0) | 0;
-        const extra = this.extraLayers.get(carLayer);
+        const extra = this.layerGeo.getCollisionForLayer(carLayer);
         const collision: LayerCollision = extra ?? (
-            (carLayer === 0 && !this.suppressPrimary)
+            (carLayer === 0 && !this.layerGeo.isPrimarySuppressed())
                 ? { boundaries: this.boundaries, ringAreas: this.ringAreas, outerIndex: this.outerIndex, inwardSign: this.inwardSign, kind: 'outerWithHoles' }
                 : { boundaries: [], ringAreas: [], outerIndex: 0, inwardSign: [], kind: 'ribbons' }
         );
@@ -1017,7 +909,7 @@ class Track {
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
 
-        if (!this.suppressPrimary) {
+        if (!this.layerGeo.isPrimarySuppressed()) {
             if (this.useSmoothRendering && this.smoothPath) {
                 // Even-odd rule keeps inner rings as holes
                 ctx.fill(this.smoothPath, 'evenodd');
@@ -1033,11 +925,14 @@ class Track {
         // layers overpaint lower ones). For layers > 0 (bridges), paint a
         // soft drop shadow first — offset down-right in world units — so
         // the bridge visibly sits ABOVE the lobe at crossings (P016).
+        const bounds = this.layerGeo.getBoundariesForRender();
+        const layersArr = this.layerGeo.getLayerForRender();
+        const strokesArr = this.layerGeo.getStrokesForRender();
         const baseFill = 'rgb(60,60,60)';
         const shadowOffset = 14; // world units; reads as a clear drop at any zoom
-        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
-            const layer = this.extraLayerForRender[i] ?? 0;
-            const path = drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension);
+        for (let i = 0; i < bounds.length; i++) {
+            const layer = layersArr[i] ?? 0;
+            const path = drawCRSplinePath(bounds[i], 1, this.smoothTension);
             if (layer > 0) {
                 ctx.save();
                 ctx.translate(shadowOffset, shadowOffset);
@@ -1052,14 +947,14 @@ class Track {
         // polylines (chunked ribbons), stroke ONLY those so cap edges
         // stay invisible. Otherwise fall back to stroking the closed
         // boundary. Done after all fills so strokes always sit on top.
-        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
-            const strokes = this.extraStrokesForRender[i];
+        for (let i = 0; i < bounds.length; i++) {
+            const strokes = strokesArr[i];
             if (strokes) {
                 for (const line of strokes) {
                     ctx.stroke(drawCRSplineOpen(line, 1, this.smoothTension));
                 }
             } else {
-                const path = drawCRSplinePath(this.extraBoundariesForRender[i], 1, this.smoothTension);
+                const path = drawCRSplinePath(bounds[i], 1, this.smoothTension);
                 ctx.stroke(path);
             }
         }
