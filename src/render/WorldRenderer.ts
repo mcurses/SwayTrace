@@ -22,6 +22,7 @@ import { LayerTransitionController } from "../race/LayerTransitionController";
 import type { MountainBlob } from "../editor/mountainMetaball";
 import { convexHull } from "./convexHull";
 import { ShadowRenderer } from "./ShadowRenderer";
+import { StreetLampRenderer } from "./StreetLampRenderer";
 
 // Render remote trails slightly behind the interpolated car position so we never draw future stamps.
 const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
@@ -248,6 +249,8 @@ export class WorldRenderer {
     private rampLightGL: RampTrailGL | null = null;
     // E35.1 — shadow pass.
     private shadowRenderer = new ShadowRenderer(this);
+    // E35.2 — street-lamp pass.
+    private streetLampRenderer = new StreetLampRenderer(this);
     // E25.4 — per-frame scratch canvas for the night-lighting composite
     // with runtime car shadows. Reused across frames; only resized when
     // the lit canvas dimensions change.
@@ -504,54 +507,7 @@ export class WorldRenderer {
         carPivotX: number,
         carPivotY: number,
     ): void {
-        const CAMERA_HEIGHT_LAMPS = 20;
-        const MAX_FACTOR_LAMPS = 10;
-        for (const lamp of lamps) {
-            const distance = CAMERA_HEIGHT_LAMPS - lamp.layer;
-            const minDistance = CAMERA_HEIGHT_LAMPS / MAX_FACTOR_LAMPS;
-            const f = distance < minDistance ? MAX_FACTOR_LAMPS : CAMERA_HEIGHT_LAMPS / distance;
-            const k = worldScale * f;
-            ctx.save();
-            ctx.setTransform(
-                k, 0, 0, k,
-                Math.floor(canvasW / 2 - carPivotX * k),
-                Math.floor(canvasH / 2 - carPivotY * k),
-            );
-            // Post: thin dark rectangle from lamp.y to lamp.y - bulbHeight.
-            ctx.fillStyle = 'rgb(35, 35, 40)';
-            ctx.fillRect(lamp.x - 1, lamp.y - lamp.bulbHeight, 2, lamp.bulbHeight);
-            // Cap arm reaching out over the road (small horizontal stub).
-            const armSign = lamp.y > 0 ? -1 : 1; // points toward road centre
-            ctx.fillRect(lamp.x, lamp.y - lamp.bulbHeight, armSign * 6, 1.5);
-            // Bulb: blends from dark grey (day) → warm yellow (night).
-            const dayR = 90, dayG = 90, dayB = 95;
-            const nightR = 255, nightG = 220, nightB = 150;
-            const t = Math.max(0, Math.min(1, nightStrength));
-            const r = dayR + (nightR - dayR) * t;
-            const g = dayG + (nightG - dayG) * t;
-            const b = dayB + (nightB - dayB) * t;
-            ctx.fillStyle = `rgb(${r | 0}, ${g | 0}, ${b | 0})`;
-            ctx.beginPath();
-            ctx.arc(lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 2.6, 0, Math.PI * 2);
-            ctx.fill();
-            if (t > 0.1) {
-                // Soft additive bulb glow — small radius, doesn't try to
-                // be the real light spill (that's the PointLightGL bake).
-                ctx.save();
-                ctx.globalCompositeOperation = 'lighter';
-                ctx.globalAlpha = 0.55 * t;
-                const grad = ctx.createRadialGradient(
-                    lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 0,
-                    lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 14,
-                );
-                grad.addColorStop(0, `rgb(${nightR}, ${nightG}, ${nightB})`);
-                grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-                ctx.fillStyle = grad;
-                ctx.fillRect(lamp.x + armSign * 6 - 16, lamp.y - lamp.bulbHeight - 16, 32, 32);
-                ctx.restore();
-            }
-            ctx.restore();
-        }
+        this.streetLampRenderer.drawStreetLamps(ctx, lamps, nightStrength, worldScale, canvasW, canvasH, carPivotX, carPivotY);
     }
 
     /**
@@ -570,33 +526,7 @@ export class WorldRenderer {
         light: { angle: number; elevation: number },
         nightStrength: number,
     ): void {
-        const dayFactor = Math.max(0, 1 - nightStrength);
-        if (dayFactor < 0.05) return;
-        const lightAngle = light.angle * Math.PI / 180;
-        const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
-        const sx = Math.sin(lightAngle) / lightElevation;
-        const sy = -Math.cos(lightAngle) / lightElevation;
-        ctx.save();
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.globalAlpha = 0.35 * dayFactor;
-        ctx.lineCap = 'round';
-        for (const lamp of lamps) {
-            const armSign = lamp.y > 0 ? -1 : 1;
-            const baseX = lamp.x;
-            const baseY = lamp.y;
-            // Bulb world position relative to lamp foot: armSign*6 along x,
-            // -bulbHeight along y (lamp top). Add z-shear by light dir.
-            const bulbZ = lamp.bulbHeight + lamp.layer * HEIGHT_PER_LAYER;
-            const shadowX = baseX + armSign * 6 + sx * bulbZ;
-            const shadowY = baseY - lamp.bulbHeight + sy * bulbZ;
-            ctx.strokeStyle = 'rgb(20, 20, 20)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(baseX, baseY);
-            ctx.lineTo(shadowX, shadowY);
-            ctx.stroke();
-        }
-        ctx.restore();
+        this.streetLampRenderer.drawStreetLampShadows(ctx, lamps, light, nightStrength);
     }
 
     /**
@@ -614,59 +544,7 @@ export class WorldRenderer {
         layer: number,
         nightStrength: number,
     ): void {
-        const dayR = 90, dayG = 90, dayB = 95;
-        const nightR = 255, nightG = 220, nightB = 150;
-        const t = Math.max(0, Math.min(1, nightStrength));
-        const r = (dayR + (nightR - dayR) * t) | 0;
-        const g = (dayG + (nightG - dayG) * t) | 0;
-        const b = (dayB + (nightB - dayB) * t) | 0;
-        const bulbFill = `rgb(${r}, ${g}, ${b})`;
-        // E27 — clearly recognisable streetlight at game scale. The
-        // visual post height is decoupled from lamp.bulbHeight (which
-        // is used by the LIGHTING physics — keeping it small keeps
-        // shadows soft). Post 5w x 60h, arm 25 long, bulb r=12,
-        // glow out to 60u.
-        const VIS_POST_H = 60;
-        const VIS_POST_W = 5;
-        const VIS_ARM_LEN = 25;
-        const VIS_ARM_W = 5;
-        const VIS_BULB_R = 12;
-        const VIS_GLOW_R = 60;
-        for (const lamp of lamps) {
-            if (lamp.layer !== layer) continue;
-            // Post: thin dark rectangle from lamp.y upward.
-            ctx.fillStyle = 'rgb(35, 35, 40)';
-            ctx.fillRect(lamp.x - VIS_POST_W / 2, lamp.y - VIS_POST_H, VIS_POST_W, VIS_POST_H);
-            // Arm reaching toward road centre.
-            const armSign = lamp.y > 0 ? -1 : 1;
-            ctx.fillRect(lamp.x, lamp.y - VIS_POST_H, armSign * VIS_ARM_LEN, VIS_ARM_W);
-            // Bulb.
-            const bulbCx = lamp.x + armSign * VIS_ARM_LEN;
-            const bulbCy = lamp.y - VIS_POST_H;
-            ctx.fillStyle = bulbFill;
-            ctx.beginPath();
-            ctx.arc(bulbCx, bulbCy, VIS_BULB_R, 0, Math.PI * 2);
-            ctx.fill();
-            // Dark bulb housing edge for definition.
-            ctx.strokeStyle = 'rgb(20, 20, 25)';
-            ctx.lineWidth = 2;
-            ctx.stroke();
-            if (t > 0.1) {
-                ctx.save();
-                ctx.globalCompositeOperation = 'lighter';
-                ctx.globalAlpha = 0.6 * t;
-                const grad = ctx.createRadialGradient(
-                    bulbCx, bulbCy, 0,
-                    bulbCx, bulbCy, VIS_GLOW_R,
-                );
-                grad.addColorStop(0, `rgb(${nightR}, ${nightG}, ${nightB})`);
-                grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-                ctx.fillStyle = grad;
-                const gs = VIS_GLOW_R + 4;
-                ctx.fillRect(bulbCx - gs, bulbCy - gs, gs * 2, gs * 2);
-                ctx.restore();
-            }
-        }
+        this.streetLampRenderer.drawStreetLampsAtLayer(ctx, lamps, layer, nightStrength);
     }
 
     /**
@@ -681,32 +559,7 @@ export class WorldRenderer {
         light: { angle: number; elevation: number },
         nightStrength: number,
     ): void {
-        const dayFactor = Math.max(0, 1 - nightStrength);
-        if (dayFactor < 0.05) return;
-        const lightAngle = light.angle * Math.PI / 180;
-        const lightElevation = Math.max(0.1, Math.min(1, light.elevation));
-        const sx = Math.sin(lightAngle) / lightElevation;
-        const sy = -Math.cos(lightAngle) / lightElevation;
-        ctx.save();
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.globalAlpha = 0.35 * dayFactor;
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = 'rgb(20, 20, 20)';
-        ctx.lineWidth = 2;
-        for (const lamp of lamps) {
-            if (lamp.layer !== layer) continue;
-            const armSign = lamp.y > 0 ? -1 : 1;
-            const baseX = lamp.x;
-            const baseY = lamp.y;
-            const bulbZ = lamp.bulbHeight + lamp.layer * HEIGHT_PER_LAYER;
-            const shadowX = baseX + armSign * 6 + sx * bulbZ;
-            const shadowY = baseY - lamp.bulbHeight + sy * bulbZ;
-            ctx.beginPath();
-            ctx.moveTo(baseX, baseY);
-            ctx.lineTo(shadowX, shadowY);
-            ctx.stroke();
-        }
-        ctx.restore();
+        this.streetLampRenderer.drawStreetLampShadowsAtLayer(ctx, lamps, layer, light, nightStrength);
     }
 
     /**
