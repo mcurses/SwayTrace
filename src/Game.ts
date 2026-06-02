@@ -1,4 +1,5 @@
 import { DayCycleManager } from "./runtime/DayCycleManager";
+import { HotkeyManager } from "./runtime/HotkeyManager";
 import { mountDayCycleHUDIfDebug } from "./runtime/ui/DayCycleHUD";
 import Car from "./components/Car/Car";
 import {Dimensions, gaussianRandom, loadImage, lerp, clamp} from "./utils/Utils";
@@ -28,7 +29,7 @@ import { applyBoostImpulse } from "./collectibles/boost";
 import { COLLECTIBLES_ENABLED } from "./collectibles/config";
 import { LapCounter } from "./race/LapCounter";
 import { GhostController } from "./race/GhostController";
-import { GHOST_DEFAULT_ON, persistGhostVisible } from "./race/ghostConfig";
+import { GHOST_DEFAULT_ON } from "./race/ghostConfig";
 import { ModeManager, Mode } from "./mode/ModeManager";
 import { EditorManager } from "./mode/EditorManager";
 import { PlayModeController } from "./mode/PlayModeController";
@@ -526,56 +527,18 @@ class Game {
             publishCurrentTrackIfLocal: () => this.publishCurrentTrackIfLocal(),
         });
 
-        // P077 — default OFF. The always-on minimap (on the game canvas)
-        // and BestLapDisplay (P076, rendered unconditionally in AppUI)
-        // are visible regardless; everything else (scoreboard, inputs)
-        // only appears once the user presses U.
-        // E33.4 — per-panel hotkeys replace the single P073 master U
-        // toggle. Each flag has its own key now:
-        //   KeyH → master chrome (SessionPanel + player-controls icon)
-        //   KeyU → HighscorePanel
-        //   KeyL → LeaderboardPanel
-        // Defaults: chrome on, Highscore + Leaderboard off.
-        let chromeVisible = true;
-        let highscoreOpen = false;
-        let leaderboardOpen = false;
-        this.inputController.handleKey('KeyH', () => {
-            chromeVisible = !chromeVisible;
-            this.ui.setVisible(chromeVisible);
-        });
-        this.inputController.handleKey('KeyU', () => {
-            highscoreOpen = !highscoreOpen;
-            this.ui.setHighscoreOpen(highscoreOpen);
-        });
-        this.inputController.handleKey('KeyL', () => {
-            leaderboardOpen = !leaderboardOpen;
-            this.ui.setLeaderboardOpen(leaderboardOpen);
-        });
-        this.inputController.handleKey('KeyC', () => {
-            this.showCheckpoints = !this.showCheckpoints;
-        });
-
-        this.inputController.handleKey('KeyT', () => {
-            this.eventBus.emit('ui:openTrackManager', { source: 'keyboard' });
-        });
-
-        this.inputController.handleKeyP(() => {
-            this.modeCoordinator?.toggle();
-        });
-        
-        this.inputController.handleKey('KeyN', () => {
-            this.createTrackFromBestLap();
-        });
-
-        // E23.2 — toggle the best-lap ghost. Persists to localStorage so
-        // the choice survives reloads; default is ON unless `?noghost=1`
-        // was set on the URL.
-        this.inputController.handleKey('KeyG', () => {
-            if (!this.ghostController) return;
-            const next = !this.ghostController.isEnabled();
-            this.ghostController.setEnabled(next);
-            persistGhostVisible(next);
-        });
+        // E36.4 — hotkey bindings live in HotkeyManager. Game just
+        // supplies callbacks; ghostController is looked up lazily
+        // because it's created later in initializeModeManagement().
+        new HotkeyManager({
+            input: this.inputController,
+            ui: this.ui,
+            events: this.eventBus,
+            onToggleCheckpoints: () => { this.showCheckpoints = !this.showCheckpoints; },
+            onTogglePlayMode: () => { this.modeCoordinator?.toggle(); },
+            onCreateTrackFromBestLap: () => this.createTrackFromBestLap(),
+            getGhostController: () => this.ghostController,
+        }).bind();
 
         this.eventBus.on('session:carChanged', ({ carType }) => {
             this.playerManager.setCarType(carType);
