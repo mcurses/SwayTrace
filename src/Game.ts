@@ -41,7 +41,7 @@ import { BoundsGenerator } from "./editor/BoundsGenerator";
 import { EditorChromeAdapter as EditorUI } from "./editor/react/EditorChromeAdapter";
 import { Serializer } from "./editor/Serializer";
 import { Integrations } from "./editor/Integrations";
-import { fetchSharedTrack, isSharedTrackId, localIdForShared } from "./net/TrackSharingClient";
+import { bootstrapSharedTrackFromUrl, ensureTrackAvailableLocally } from "./runtime/SharedTrackLoader";
 import type { TrackDecoration, LayerTransition, TrackRegion } from "./editor/EditorState";
 import { LayerTransitionController } from "./race/LayerTransitionController";
 import { chunkByLayer, generateCheckpointsFromCenterline } from "./editor/LayerChunker";
@@ -236,7 +236,7 @@ class Game {
 
         // If launched with ?track=<id>, fetch the shared bundle into localStorage
         // before the session boots so the loaded trackName actually resolves.
-        const sharedTrackName = await this.bootstrapSharedTrackFromUrl();
+        const sharedTrackName = await bootstrapSharedTrackFromUrl();
 
         // E28.3 — server session bootstrap. Awaited before loadTrack so
         // the very first frame paints with the restored trackId. URL
@@ -282,7 +282,7 @@ class Game {
                     // doesn't have yet; otherwise loadTrack falls back
                     // to a default and the trackId filter drops the
                     // host's snapshots.
-                    const ready = await this.ensureTrackAvailableLocally(trackId);
+                    const ready = await ensureTrackAvailableLocally(trackId);
                     if (!ready) {
                         console.warn('[room] track', trackId, 'unreachable — staying on', this.session?.trackName);
                         return;
@@ -1600,33 +1600,8 @@ class Game {
         }
     }
 
-    /**
-     * P094 — ensure a foreign trackId is loadable locally. If the
-     * joiner doesn't already have the bundle in localStorage AND it
-     * looks like a `shared_*` id, fetch from /tracks/:id and save
-     * locally before loadTrack. Returns true when the track is ready.
-     */
-    async ensureTrackAvailableLocally(trackId: string): Promise<boolean> {
-        if (!trackId) return false;
-        // Built-in: TrackData knows it.
-        const TrackData = (await import('./components/Playfield/TrackData')).default;
-        if (TrackData.tracks.some((t: any) => t.name === trackId)) return true;
-        // Already in localStorage.
-        const { Serializer } = await import('./editor/Serializer');
-        if (Serializer.loadFromLocalStorage(trackId)) return true;
-        // Try fetching as a shared_<serverId> bundle.
-        if (trackId.startsWith('shared_')) {
-            const serverId = trackId.slice('shared_'.length);
-            const { fetchSharedTrack } = await import('./net/TrackSharingClient');
-            const bundle = await fetchSharedTrack(serverId);
-            if (!bundle) return false;
-            const localBundle = { ...bundle, id: trackId, updatedAt: Date.now() };
-            Serializer.saveToLocalStorage(localBundle);
-            TrackData.refreshCustomTracks();
-            return true;
-        }
-        return false;
-    }
+    // E36.2 — bootstrapSharedTrackFromUrl + ensureTrackAvailableLocally
+    // moved to runtime/SharedTrackLoader.
 
     // P089 server-authoritative time-of-day was inlined here; now lives
     // in DayCycleManager.serverT (private). Game just calls
@@ -1712,43 +1687,6 @@ class Game {
             carType: snap.carType,
         };
         return result;
-    }
-
-    /**
-     * If the page URL has a ?track=<id> param, fetch that shared track from the
-     * server, persist it locally with a `shared_<id>` name, and return that
-     * name so setup() can point the session at it. Returns null if no param,
-     * the id is malformed, or the fetch fails.
-     */
-    private async bootstrapSharedTrackFromUrl(): Promise<string | null> {
-        try {
-            const params = new URLSearchParams(window.location.search);
-            const serverId = params.get('track');
-            if (!serverId || !isSharedTrackId(serverId)) {
-                return null;
-            }
-            const localName = localIdForShared(serverId);
-
-            // Skip refetch if we already have it locally.
-            if (Serializer.loadFromLocalStorage(localName)) {
-                TrackData.refreshCustomTracks();
-                return localName;
-            }
-
-            const bundle = await fetchSharedTrack(serverId);
-            if (!bundle) {
-                console.warn(`Shared track "${serverId}" could not be fetched; falling back to default.`);
-                return null;
-            }
-
-            const localBundle = { ...bundle, id: localName, updatedAt: Date.now() };
-            Serializer.saveToLocalStorage(localBundle);
-            TrackData.refreshCustomTracks();
-            return localName;
-        } catch (err) {
-            console.error('Shared-track bootstrap failed', err);
-            return null;
-        }
     }
 
     private checkIdlePlayers() {
