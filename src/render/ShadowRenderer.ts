@@ -359,9 +359,8 @@ export class ShadowRenderer {
         const carLayer = car.layer ?? 0;
         if (carLayer !== receiverLayer) return lit;
         // Collect nearby lamps that ILLUMINATE this receiver.
-        // E26: lamp.layer = roadLayer + 1 (lamps sit one layer above
-        // the road they border), so a lamp lights this receiver iff
-        // lamp.layer > receiverLayer.
+        // P100 — a lamp illuminates this receiver iff its road plane is
+        // at or above the receiver (matches the bake's filter).
         // P092 — extend the cull by the car's bounding-radius
         // (corner-to-center) so we keep drawing the shadow until the
         // entire body has exited the lit disc. Without this, the near
@@ -382,7 +381,7 @@ export class ShadowRenderer {
         const inRange: { lamp: typeof streetLamps[number]; weight: number }[] = [];
         let totalWeight = 0;
         for (const lamp of streetLamps) {
-            if (lamp.layer <= receiverLayer) continue;
+            if (lamp.roadLayer < receiverLayer) continue;
             const dx = lamp.x - car.position.x;
             const dy = lamp.y - car.position.y;
             const distSq = dx * dx + dy * dy;
@@ -429,7 +428,17 @@ export class ShadowRenderer {
             // to 0 at the lamp's radius edge (fall=0 there) so no
             // pop on exit.
             sctx.globalAlpha = weight / totalWeight;
-            const lampZ = lamp.layer * HEIGHT_PER_LAYER + lamp.bulbHeight;
+            // P100 — shadow-projection mast height is intentionally
+            // HIGHER than the lighting bulb Z. The physical bulb has to
+            // sit BELOW HEIGHT_PER_LAYER so a bridge above its own road
+            // doesn't occlude its light (bug this patch fixed), but the
+            // VISIBLE lamp sprite (post + arm + bulb) reads as ~1 layer
+            // tall. Projecting car shadows from the lower bulb gives 2×+
+            // longer shadows than the visible lamp suggests. Restore the
+            // pre-fix shadow length by projecting from
+            // `(roadLayer + 1) * H + bulbHeight` — the value the bake
+            // used to use, which the user's eye already calibrated to.
+            const lampZ = (lamp.roadLayer + 1) * HEIGHT_PER_LAYER + lamp.bulbHeight;
             // Project the four car corners. Skip if degenerate (lamp
             // at the same Z as the car silhouette would divide by 0).
             if (lampZ <= carZ) continue;

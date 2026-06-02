@@ -59,12 +59,11 @@ describe('placeLampsAlongCenterline', () => {
         const widthSeries = samples.map(() => 1);
         const c = { samples, widthSeries, halfWidth: 60, annotations };
         const lamps = placeLampsAlongCenterline(c, { spacing: 100 });
-        // Lamp at arc=100 → on a layer-0 sample → layer 1
-        // Lamp at arc=400 → annotation.layer === 2 → layer 3
-        // Lamp at arc=500 → annotation.layer === 2 → layer 3
-        expect(lamps[0].layer).toBe(1);
-        expect(lamps[3].layer).toBe(3);
-        expect(lamps[4].layer).toBe(3);
+        // P100 — roadLayer is the road plane the post stands on.
+        // Sprite-z (= roadLayer + 1) is derived at the draw site.
+        expect(lamps[0].roadLayer).toBe(0);
+        expect(lamps[3].roadLayer).toBe(2);
+        expect(lamps[4].roadLayer).toBe(2);
     });
 
     test('degenerate inputs — empty or single-sample → no lamps', () => {

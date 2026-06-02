@@ -1,0 +1,697 @@
+{
+  "bakeMs": 0.30000007152557373,
+  "wr": {
+    "x": 283.87851858273825,
+    "y": 265.72292293571843,
+    "w": 8086.532241793955,
+    "h": 6589.931954869682
+  },
+  "trackInfo": {
+    "trackId": "custom_agmsieqs7",
+    "mapSize": {
+      "width": 8176,
+      "height": 6742
+    },
+    "roadLayers": [
+      0,
+      1
+    ],
+    "usedRenderLayers": [
+      -10,
+      -8,
+      -7,
+      -6,
+      -4,
+      -2,
+      -1,
+      0,
+      1,
+      2,
+      5,
+      8,
+      10
+    ],
+    "suppressPrimary": true,
+    "centerlineSampleCount": 256,
+    "centerlineSampleLayers": [
+      0,
+      1
+    ],
+    "checkpointCount": 16
+  },
+  "lampCount": 18,
+  "lampReport": [
+    {
+      "idx": 0,
+      "x": "3851.6",
+      "y": "3339.6",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 903,
+        "py": 778,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      },
+      "pixelInward50_L0": {
+        "px": 892,
+        "py": 772,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 253
+      },
+      "pixelAtLamp_L1": {
+        "px": 903,
+        "py": 778,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 1,
+      "x": "4548.7",
+      "y": "1974.1",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 1080,
+        "py": 432,
+        "r": 255,
+        "g": 255,
+        "b": 184,
+        "a": 191
+      },
+      "pixelInward50_L0": {
+        "px": 1082,
+        "py": 445,
+        "r": 255,
+        "g": 252,
+        "b": 172,
+        "a": 255
+      },
+      "pixelAtLamp_L1": {
+        "px": 1080,
+        "py": 432,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 2,
+      "x": "6200.6",
+      "y": "2744.2",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 1498,
+        "py": 627,
+        "r": 255,
+        "g": 235,
+        "b": 160,
+        "a": 255
+      },
+      "pixelInward50_L0": {
+        "px": 1501,
+        "py": 615,
+        "r": 255,
+        "g": 228,
+        "b": 156,
+        "a": 255
+      },
+      "pixelAtLamp_L1": {
+        "px": 1498,
+        "py": 627,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 3,
+      "x": "6182.1",
+      "y": "1910.6",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 1493,
+        "py": 416,
+        "r": 255,
+        "g": 219,
+        "b": 149,
+        "a": 128
+      },
+      "pixelInward50_L0": {
+        "px": 1491,
+        "py": 429,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 253
+      },
+      "pixelAtLamp_L1": {
+        "px": 1493,
+        "py": 416,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 4,
+      "x": "6723.2",
+      "y": "3125.4",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 1630,
+        "py": 724,
+        "r": 255,
+        "g": 234,
+        "b": 159,
+        "a": 191
+      },
+      "pixelInward50_L0": {
+        "px": 1641,
+        "py": 718,
+        "r": 255,
+        "g": 226,
+        "b": 155,
+        "a": 255
+      },
+      "pixelAtLamp_L1": {
+        "px": 1630,
+        "py": 724,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 5,
+      "x": "7621.6",
+      "y": "4386.6",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 1857,
+        "py": 1043,
+        "r": 255,
+        "g": 219,
+        "b": 149,
+        "a": 128
+      },
+      "pixelInward50_L0": {
+        "px": 1845,
+        "py": 1040,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 253
+      },
+      "pixelAtLamp_L1": {
+        "px": 1857,
+        "py": 1043,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 6,
+      "x": "6214.5",
+      "y": "5279.7",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 1501,
+        "py": 1269,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 255
+      },
+      "pixelInward50_L0": {
+        "px": 1510,
+        "py": 1278,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 253
+      },
+      "pixelAtLamp_L1": {
+        "px": 1501,
+        "py": 1269,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 7,
+      "x": "5037.6",
+      "y": "6106.9",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 1203,
+        "py": 1478,
+        "r": 255,
+        "g": 219,
+        "b": 149,
+        "a": 128
+      },
+      "pixelInward50_L0": {
+        "px": 1208,
+        "py": 1467,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 253
+      },
+      "pixelAtLamp_L1": {
+        "px": 1203,
+        "py": 1478,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 8,
+      "x": "4750.9",
+      "y": "4688.6",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 1131,
+        "py": 1119,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      },
+      "pixelInward50_L0": {
+        "px": 1118,
+        "py": 1120,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 253
+      },
+      "pixelAtLamp_L1": {
+        "px": 1131,
+        "py": 1119,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 9,
+      "x": "5173.8",
+      "y": "3474.7",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 1238,
+        "py": 812,
+        "r": 255,
+        "g": 255,
+        "b": 184,
+        "a": 255
+      },
+      "pixelInward50_L0": {
+        "px": 1242,
+        "py": 824,
+        "r": 255,
+        "g": 251,
+        "b": 172,
+        "a": 255
+      },
+      "pixelAtLamp_L1": {
+        "px": 1238,
+        "py": 812,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 10,
+      "x": "5514.1",
+      "y": "4346.6",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 1324,
+        "py": 1033,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      },
+      "pixelInward50_L0": {
+        "px": 1319,
+        "py": 1021,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 253
+      },
+      "pixelAtLamp_L1": {
+        "px": 1324,
+        "py": 1033,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 11,
+      "x": "5286.5",
+      "y": "2945.3",
+      "roadLayer": 1,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 78,
+      "nearestCenterlineSampleLayer": 1,
+      "pixelAtLamp_L0": {
+        "px": 1266,
+        "py": 678,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      },
+      "pixelInward50_L0": {
+        "px": 1279,
+        "py": 676,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      },
+      "pixelAtLamp_L1": {
+        "px": 1266,
+        "py": 678,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 191
+      }
+    },
+    {
+      "idx": 12,
+      "x": "5519.6",
+      "y": "1200.2",
+      "roadLayer": 1,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 78,
+      "nearestCenterlineSampleLayer": 1,
+      "pixelAtLamp_L0": {
+        "px": 1325,
+        "py": 237,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      },
+      "pixelInward50_L0": {
+        "px": 1316,
+        "py": 245,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      },
+      "pixelAtLamp_L1": {
+        "px": 1325,
+        "py": 237,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 255
+      }
+    },
+    {
+      "idx": 13,
+      "x": "4140.5",
+      "y": "1622.3",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 976,
+        "py": 343,
+        "r": 255,
+        "g": 255,
+        "b": 183,
+        "a": 64
+      },
+      "pixelInward50_L0": {
+        "px": 976,
+        "py": 331,
+        "r": 255,
+        "g": 255,
+        "b": 176,
+        "a": 255
+      },
+      "pixelAtLamp_L1": {
+        "px": 976,
+        "py": 343,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 14,
+      "x": "2363.2",
+      "y": "1014.5",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 526,
+        "py": 190,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 255
+      },
+      "pixelInward50_L0": {
+        "px": 530,
+        "py": 202,
+        "r": 255,
+        "g": 221,
+        "b": 150,
+        "a": 252
+      },
+      "pixelAtLamp_L1": {
+        "px": 526,
+        "py": 190,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 15,
+      "x": "1691.3",
+      "y": "2441.5",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 356,
+        "py": 551,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      },
+      "pixelInward50_L0": {
+        "px": 346,
+        "py": 544,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 253
+      },
+      "pixelAtLamp_L1": {
+        "px": 356,
+        "py": 551,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 16,
+      "x": "1032.7",
+      "y": "3711.2",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 190,
+        "py": 872,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 255
+      },
+      "pixelInward50_L0": {
+        "px": 200,
+        "py": 865,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 253
+      },
+      "pixelAtLamp_L1": {
+        "px": 190,
+        "py": 872,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    },
+    {
+      "idx": 17,
+      "x": "1828.3",
+      "y": "3218.2",
+      "roadLayer": 0,
+      "radius": "748.8",
+      "bulbHeight": 28,
+      "physHeight": 28,
+      "nearestCenterlineSampleLayer": 0,
+      "pixelAtLamp_L0": {
+        "px": 391,
+        "py": 747,
+        "r": 255,
+        "g": 219,
+        "b": 151,
+        "a": 64
+      },
+      "pixelInward50_L0": {
+        "px": 380,
+        "py": 754,
+        "r": 255,
+        "g": 220,
+        "b": 150,
+        "a": 253
+      },
+      "pixelAtLamp_L1": {
+        "px": 391,
+        "py": 747,
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
+      }
+    }
+  ],
+  "chunkInfo": [
+    {
+      "i": 0,
+      "layer": 0,
+      "bridgeOver": true,
+      "rings": 1,
+      "firstRingVerts": 462,
+      "bbox": {
+        "minX": 732.2218523060652,
+        "minY": 682.4540039475319,
+        "maxX": 7731.962619324377,
+        "maxY": 6298.789981118701,
+        "w": 6999.740767018311,
+        "h": 5616.335977171169
+      }
+    },
+    {
+      "i": 1,
+      "layer": 1,
+      "bridgeOver": true,
+      "rings": 1,
+      "firstRingVerts": 66,
+      "bbox": {
+        "minX": 4558.930238822523,
+        "minY": 734.5941230253404,
+        "maxX": 6300.88608366606,
+        "maxY": 3577.3515452911947,
+        "w": 1741.9558448435364,
+        "h": 2842.757422265854
+      }
+    }
+  ],
+  "litL0Size": {
+    "w": 2047,
+    "h": 1668
+  },
+  "litL1Size": {
+    "w": 2047,
+    "h": 1668
+  }
+}

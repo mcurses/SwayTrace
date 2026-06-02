@@ -542,13 +542,13 @@ export class AgentFacade {
     }
 
     /** E26 — list the auto-placed street lamps for the current track. */
-    getStreetLamps(): Array<{ x: number; y: number; layer: number; radius: number; bulbHeight: number }> {
+    getStreetLamps(): Array<{ x: number; y: number; roadLayer: number; radius: number; bulbHeight: number }> {
         const track = this.game['track'];
         if (!track || typeof track.getStreetLamps !== 'function') return [];
-        return track.getStreetLamps().map((l: any) => ({
+        return track.getStreetLamps().map((l: { x: number; y: number; roadLayer: number; radius: number; bulbHeight: number }) => ({
             x: l.x,
             y: l.y,
-            layer: l.layer,
+            roadLayer: l.roadLayer,
             radius: l.radius,
             bulbHeight: l.bulbHeight,
         }));

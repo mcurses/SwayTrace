@@ -37,7 +37,10 @@ export class StreetLampRenderer {
         const CAMERA_HEIGHT_LAMPS = 20;
         const MAX_FACTOR_LAMPS = 10;
         for (const lamp of lamps) {
-            const distance = CAMERA_HEIGHT_LAMPS - lamp.layer;
+            // Parallax fudge for the local-player bulb-pass. Use the lamp's
+            // SPRITE layer (= roadLayer + 1) so it matches the per-layer
+            // composite that draws it.
+            const distance = CAMERA_HEIGHT_LAMPS - (lamp.roadLayer + 1);
             const minDistance = CAMERA_HEIGHT_LAMPS / MAX_FACTOR_LAMPS;
             const f = distance < minDistance ? MAX_FACTOR_LAMPS : CAMERA_HEIGHT_LAMPS / distance;
             const k = worldScale * f;
@@ -105,9 +108,8 @@ export class StreetLampRenderer {
             const armSign = lamp.y > 0 ? -1 : 1;
             const baseX = lamp.x;
             const baseY = lamp.y;
-            // Bulb world position relative to lamp foot: armSign*6 along x,
-            // -bulbHeight along y (lamp top). Add z-shear by light dir.
-            const bulbZ = lamp.bulbHeight + lamp.layer * HEIGHT_PER_LAYER;
+            // P100 — visible-sprite mast height (see drawStreetLampShadowsAtLayer).
+            const bulbZ = lamp.bulbHeight + (lamp.roadLayer + 1) * HEIGHT_PER_LAYER;
             const shadowX = baseX + armSign * 6 + sx * bulbZ;
             const shadowY = baseY - lamp.bulbHeight + sy * bulbZ;
             ctx.strokeStyle = 'rgb(20, 20, 20)';
@@ -146,7 +148,9 @@ export class StreetLampRenderer {
         const VIS_BULB_R = 12;
         const VIS_GLOW_R = 60;
         for (const lamp of lamps) {
-            if (lamp.layer !== layer) continue;
+            // Lamp post draws during the (roadLayer + 1) iteration so it
+            // visually sits atop its road surface and covers same-layer cars.
+            if (lamp.roadLayer + 1 !== layer) continue;
             // Post: thin dark rectangle from lamp.y upward.
             ctx.fillStyle = 'rgb(35, 35, 40)';
             ctx.fillRect(lamp.x - VIS_POST_W / 2, lamp.y - VIS_POST_H, VIS_POST_W, VIS_POST_H);
@@ -203,11 +207,13 @@ export class StreetLampRenderer {
         ctx.strokeStyle = 'rgb(20, 20, 20)';
         ctx.lineWidth = 2;
         for (const lamp of lamps) {
-            if (lamp.layer !== layer) continue;
+            if (lamp.roadLayer + 1 !== layer) continue;
             const armSign = lamp.y > 0 ? -1 : 1;
             const baseX = lamp.x;
             const baseY = lamp.y;
-            const bulbZ = lamp.bulbHeight + lamp.layer * HEIGHT_PER_LAYER;
+            // P100 — visible-sprite mast height for sun-shadow projection
+            // (see ShadowRenderer.applyCarShadowToLitCanvas for rationale).
+            const bulbZ = lamp.bulbHeight + (lamp.roadLayer + 1) * HEIGHT_PER_LAYER;
             const shadowX = baseX + armSign * 6 + sx * bulbZ;
             const shadowY = baseY - lamp.bulbHeight + sy * bulbZ;
             ctx.beginPath();

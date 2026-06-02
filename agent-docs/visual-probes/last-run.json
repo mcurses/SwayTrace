@@ -1,11 +1,17 @@
 {
-  "at": "2026-06-01T17:24:27.109Z",
+  "at": "2026-06-02T23:17:07.775Z",
   "results": [
     {
-      "name": "16-multiplayer-loop",
+      "name": "11-lighting-eval",
       "pass": true,
-      "message": "5/5 assertions passed",
-      "durationMs": 16399
+      "message": "12/12 assertions passed",
+      "durationMs": 674
+    },
+    {
+      "name": "20-wh00p-lighting",
+      "pass": true,
+      "message": "16/16 L=0 lamps lit (need ≥90%); bake 0.3ms",
+      "durationMs": 570
     }
   ]
 }

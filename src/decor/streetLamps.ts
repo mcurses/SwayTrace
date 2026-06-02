@@ -15,9 +15,20 @@
 export interface StreetLamp {
     x: number;
     y: number;
-    /** Decoration-style: lamp draws over cars whose layer is strictly less. */
-    layer: number;
-    /** Height of the bulb above the lamp's layer plane (world units). */
+    /**
+     * The road layer the lamp's post stands on. Drives both:
+     *   - physical bulb Z = `roadLayer * HEIGHT_PER_LAYER + bulbHeight`
+     *     (used by lighting bake + per-frame shadow projection)
+     *   - sprite z-order: the lamp post draws during the `roadLayer + 1`
+     *     per-layer composite iteration so it sits visually atop its
+     *     road surface and over same-layer cars.
+     *
+     * P100 — was `layer = roadLayer + 1` (sprite-z only). Renamed +
+     * shifted by 1 so the same field can drive lighting math without a
+     * `(layer - 1)` fixup at every use site.
+     */
+    roadLayer: number;
+    /** Height of the bulb above the road plane (world units). */
     bulbHeight: number;
     /** Lit-cone radius on the receiver plane at the lamp's own layer. */
     radius: number;
@@ -176,7 +187,7 @@ export function placeLampsAlongCenterline(
         out.push({
             x: lx,
             y: ly,
-            layer: ann + 1,
+            roadLayer: ann,
             bulbHeight,
             radius,
             colorCss,

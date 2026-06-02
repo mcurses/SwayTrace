@@ -287,44 +287,72 @@ export class PointLightGL {
             gl.bindVertexArray(null);
 
             // Subtract shadow polygons for this lamp (DST_OUT).
+            //
+            // P100 — scissor the DST_OUT to the lamp's quad pixel rect.
+            // Without this, the projected shadow polygon (which can extend
+            // FAR past the lamp's halo, e.g. by ~2.8× when bulb sits at
+            // z=78 over a bridge at z=50) erases pixels of every other
+            // lamp it crosses in the accumulator. The lamp's actual
+            // contribution lives entirely inside its [lamp.x ± r, lamp.y ± r]
+            // quad (the lamp-fragment shader discards r ≥ 1), so clipping
+            // the erase to that rect is lossless for THIS lamp and stops
+            // it from corrupting other lamps' contributions.
             if (occluders.length > 0) {
-                gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
-                gl.useProgram(this.shadowProgram!);
-                gl.uniform4f(this.uXformShadow!, 0, 0, 1, 1); // identity in NDC
-                gl.bindVertexArray(this.polyVao!);
-                for (const occ of occluders) {
-                    if (occ.topZ <= receiverZ || occ.topZ >= lamp.height) continue;
-                    const projected: [number, number][] = occ.vertices.map(v =>
-                        projectShadowVertex(
-                            { x: lamp.x, y: lamp.y, z: lamp.height },
-                            { x: v[0], y: v[1], z: occ.topZ },
-                            receiverZ,
-                        ),
-                    );
-                    const triCount = projected.length - 2;
-                    if (triCount < 1) continue;
-                    const verts = new Float32Array(triCount * 3 * 4);
-                    for (let i = 0; i < triCount; i++) {
-                        // Fan triangulation v0, v[i+1], v[i+2].
-                        const tri: [number, number][] = [
-                            projected[0], projected[i + 1], projected[i + 2],
-                        ];
-                        for (let k = 0; k < 3; k++) {
-                            const base = (i * 3 + k) * 4;
-                            verts[base + 0] = worldToNDCX(tri[k][0]);
-                            verts[base + 1] = worldToNDCY(tri[k][1]);
-                            verts[base + 2] = 0;
-                            verts[base + 3] = 0;
+                // Convert the lamp quad's NDC rect to pixel-space scissor box.
+                // ndcX/ndcY are bottom-left NDC; ndcW/ndcH are NDC sizes.
+                // GL pixel coords: origin bottom-left, x rightward, y upward.
+                const pxLeft = (ndcX + 1) * 0.5 * W;
+                const pxBottom = (ndcY + 1) * 0.5 * H;
+                const pxWidth = ndcW * 0.5 * W;
+                const pxHeight = ndcH * 0.5 * H;
+                const sx0 = Math.max(0, Math.floor(pxLeft));
+                const sy0 = Math.max(0, Math.floor(pxBottom));
+                const sx1 = Math.min(W, Math.ceil(pxLeft + pxWidth));
+                const sy1 = Math.min(H, Math.ceil(pxBottom + pxHeight));
+                const sw = Math.max(0, sx1 - sx0);
+                const sh = Math.max(0, sy1 - sy0);
+                if (sw > 0 && sh > 0) {
+                    gl.enable(gl.SCISSOR_TEST);
+                    gl.scissor(sx0, sy0, sw, sh);
+                    gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+                    gl.useProgram(this.shadowProgram!);
+                    gl.uniform4f(this.uXformShadow!, 0, 0, 1, 1); // identity in NDC
+                    gl.bindVertexArray(this.polyVao!);
+                    for (const occ of occluders) {
+                        if (occ.topZ <= receiverZ || occ.topZ >= lamp.height) continue;
+                        const projected: [number, number][] = occ.vertices.map(v =>
+                            projectShadowVertex(
+                                { x: lamp.x, y: lamp.y, z: lamp.height },
+                                { x: v[0], y: v[1], z: occ.topZ },
+                                receiverZ,
+                            ),
+                        );
+                        const triCount = projected.length - 2;
+                        if (triCount < 1) continue;
+                        const verts = new Float32Array(triCount * 3 * 4);
+                        for (let i = 0; i < triCount; i++) {
+                            // Fan triangulation v0, v[i+1], v[i+2].
+                            const tri: [number, number][] = [
+                                projected[0], projected[i + 1], projected[i + 2],
+                            ];
+                            for (let k = 0; k < 3; k++) {
+                                const base = (i * 3 + k) * 4;
+                                verts[base + 0] = worldToNDCX(tri[k][0]);
+                                verts[base + 1] = worldToNDCY(tri[k][1]);
+                                verts[base + 2] = 0;
+                                verts[base + 3] = 0;
+                            }
                         }
+                        // Reinterpret xform so the vertex shader pass-through:
+                        // we already pre-baked NDC into pos; use xform = (0,0,1,1)
+                        // so gl_Position = vec4(pos, 0, 1).
+                        gl.bindBuffer(gl.ARRAY_BUFFER, this.polyBuf!);
+                        gl.bufferData(gl.ARRAY_BUFFER, verts, gl.DYNAMIC_DRAW);
+                        gl.drawArrays(gl.TRIANGLES, 0, triCount * 3);
                     }
-                    // Reinterpret xform so the vertex shader pass-through:
-                    // we already pre-baked NDC into pos; use xform = (0,0,1,1)
-                    // so gl_Position = vec4(pos, 0, 1).
-                    gl.bindBuffer(gl.ARRAY_BUFFER, this.polyBuf!);
-                    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.DYNAMIC_DRAW);
-                    gl.drawArrays(gl.TRIANGLES, 0, triCount * 3);
+                    gl.bindVertexArray(null);
+                    gl.disable(gl.SCISSOR_TEST);
                 }
-                gl.bindVertexArray(null);
             }
         }
 

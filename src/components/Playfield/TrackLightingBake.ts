@@ -168,12 +168,15 @@ export class TrackLightingBake {
             // road). Per-lamp occluder filter inside PointLightGL.bake
             // already excludes same-layer or above-lamp occluders so
             // the lamp doesn't shadow itself.
+            // P100 — lamps illuminate their own road and any layer below
+            // (a lamp on the L=1 bridge can light the L=0 road under it,
+            // subject to the occluder check inside PointLightGL).
             const lights: PointLight[] = input.streetLamps
-                .filter(l => l.layer >= receiverLayer)
+                .filter(l => l.roadLayer >= receiverLayer)
                 .map(l => ({
                     x: l.x,
                     y: l.y,
-                    height: l.layer * HEIGHT_PER_LAYER + l.bulbHeight,
+                    height: l.roadLayer * HEIGHT_PER_LAYER + l.bulbHeight,
                     radius: l.radius,
                     colorCss: l.colorCss,
                 }));
@@ -220,7 +223,7 @@ export class TrackLightingBake {
             const rampLights: PointLight[] = input.streetLamps.map(l => ({
                 x: l.x,
                 y: l.y,
-                height: l.layer * HEIGHT_PER_LAYER + l.bulbHeight,
+                height: l.roadLayer * HEIGHT_PER_LAYER + l.bulbHeight,
                 radius: l.radius,
                 colorCss: l.colorCss,
             }));
