@@ -1,0 +1,10 @@
+# LOC ceilings for the four god-files. One `path:limit` per line.
+# Blank lines + lines starting with # are ignored.
+# Targets agreed with the user 2026-06-02:
+#  - Orchestrator role is real; we're not chasing <300 LOC.
+#  - TypeScript verbosity inflates ~20% vs JS/Python; targets account.
+#  - Cohesion > raw LOC: 700 cohesive > 200×4 fragmented.
+src/components/Playfield/Track.ts:600
+src/Game.ts:900
+src/render/WorldRenderer.ts:1200
+src/mode/EditorManager.ts:1000
