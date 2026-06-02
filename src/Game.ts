@@ -11,6 +11,7 @@ import Player, { TrailStamp } from "./components/Player/Player";
 import { NetworkController, REMOTE_INTERPOLATION_DELAY_MS } from "./net/NetworkController";
 import { SessionClient } from "./net/SessionClient";
 import { SessionPoseManager, applySpawnTo } from "./runtime/SessionPoseManager";
+import { TrackLifecycle } from "./runtime/TrackLifecycle";
 import { RoomController } from "./net/RoomController";
 import { VisualEffectsController } from "./render/VisualEffectsController";
 import { PlayerManager } from "./players/PlayerManager";
@@ -43,11 +44,11 @@ import { EditorChromeAdapter as EditorUI } from "./editor/react/EditorChromeAdap
 import { Serializer } from "./editor/Serializer";
 import { Integrations } from "./editor/Integrations";
 import { bootstrapSharedTrackFromUrl, ensureTrackAvailableLocally } from "./runtime/SharedTrackLoader";
-import type { TrackDecoration, LayerTransition, TrackRegion } from "./editor/EditorState";
+import type { TrackDecoration } from "./editor/EditorState";
 import { LayerTransitionController } from "./race/LayerTransitionController";
-import { chunkByLayer, generateCheckpointsFromCenterline } from "./editor/LayerChunker";
 // E36.1 — resolveLight now lives behind DayCycleManager.loadLightForTrack.
-import { loadDecorationsForTrack, loadDeepBackgroundForTrack, loadBackgroundLayersForTrack } from "./runtime/trackBundleHelpers";
+// E36.5 — track-load helpers (loadDecorations/Deep/Background, chunkByLayer,
+// etc) now used inside runtime/TrackLifecycle, not directly in Game.
 import {EDITOR_GRID_SIZE, EDITOR_TO_WORLD_SCALE} from "./config/Scale";
 import { mountUI } from "./ui/mount";
 import { GameLoop } from "./core/GameLoop";
@@ -167,11 +168,13 @@ class Game {
     // stories use sessionSnapshot to seed best-laps, ghost, last pose.
     private sessionClient: SessionClient = new SessionClient();
     // E36.4 — pose lifecycle (snapshot, change-gated save).
-    private pose = new SessionPoseManager(this.sessionClient, {
+    pose = new SessionPoseManager(this.sessionClient, {
         getLocalPlayer: () => this.playerManager?.getLocalPlayer() ?? null,
         getTrackId: () => this.session?.trackName,
         getCarType: () => this.session?.carType,
     });
+    // E36.5 — track-load + per-frame compositing pipeline.
+    private trackLifecycle = new TrackLifecycle(this);
     // E31.4 — multiplayer room controller. Created in setup() once the
     // sessionClient is wired so we can pass the local sessionId in.
     public roomController: RoomController | null = null;
@@ -1134,21 +1137,7 @@ class Game {
     }
 
     private handleEditorExport(bundle: ReturnType<EditorManager['toBundleAndNormalize']>['bundle'], scaledMapSize: Dimensions, finishSpawn: { x: number; y: number; angle: number } | null): void {
-        Serializer.saveToLocalStorage(bundle);
-        TrackData.refreshCustomTracks();
-
-        this.applyMapSize(scaledMapSize);
-        this.state.updateTrack(bundle.id);
-        this.loadTrack(bundle.id, { skipStateUpdate: true });
-
-        const localPlayer = this.playerManager.getLocalPlayer();
-        if (finishSpawn && localPlayer) {
-            localPlayer.car.position.x = finishSpawn.x;
-            localPlayer.car.position.y = finishSpawn.y;
-            localPlayer.car.angle = finishSpawn.angle;
-        }
-
-        this.playerManager.resetLapCounter();
+        this.trackLifecycle.handleEditorExport(bundle, scaledMapSize, finishSpawn);
     }
 
     setWorldScale(scale: number): void {
@@ -1159,38 +1148,7 @@ class Game {
     }
 
     private applyMapSize(size: Dimensions): void {
-        if (size.width === this.mapSize.width && size.height === this.mapSize.height) {
-            return;
-        }
-
-        this.mapSize = { ...size };
-        // P080 — Track held a stale mapSize from construction time, which
-        // broke the lighting bake's worldRect on any non-default-size
-        // track. Propagate explicitly.
-        this.track?.setMapSize(this.mapSize);
-
-        this.playModeController?.applyMapSize(this.mapSize, this.trackCanvas, this.miniMapCanvas);
-        
-        this.trackCtx = this.trackCanvas.getContext('2d')!;
-        this.trackCtx.globalAlpha = 1;
-        
-        // E13.2 — clear all per-layer trails canvases; the new map size
-        // means previously-tiled trails would be misaligned. Lazy
-        // recreation happens at first emission per layer.
-        this.trailsByLayer.clear();
-
-        if (this.session) {
-            let backgroundData = new BackgroundData();
-            backgroundData.getLayers('jungle').then((layers) => {
-                this.background = new Background({
-                    mapSize: this.mapSize,
-                    layers: layers
-                });
-                if (this.worldRenderer) {
-                    this.worldRenderer.setBackground(this.background);
-                }
-            });
-        }
+        this.trackLifecycle.applyMapSize(size);
     }
 
     setCarType(carTypeName: string) {
@@ -1199,85 +1157,7 @@ class Game {
     }
 
     loadTrack(name: string, options: { skipStateUpdate?: boolean } = {}) {
-        try {
-            if (!options.skipStateUpdate) {
-                this.state.updateTrack(name);
-            }
-            // P094 — host authority: when I'm hosting a room, any local
-            // track switch (UI dropdown, "Load" from the manager, etc.)
-            // also pushes the new trackId to the room so joiners follow.
-            // Local-only `custom_*` tracks get published first so the
-            // shared id is what we propagate. Best-effort; failures
-            // don't block the local load.
-            if (this.roomController?.isHost && this.roomController.currentRoomId !== this.sessionClient.getSessionId()) {
-                const roomId = this.roomController.currentRoomId;
-                void (async () => {
-                    try {
-                        const publishable = await this.publishCurrentTrackIfLocal();
-                        if (publishable && publishable !== name) {
-                            // The publish swapped the local id to shared_*;
-                            // re-load that so we end up on the same id we
-                            // announce to the room.
-                            this.loadTrack(publishable);
-                            return;
-                        }
-                        await this.roomController?.setTrack(publishable || name);
-                    } catch (err) {
-                        console.warn('[host] failed to propagate track to room', err);
-                    }
-                })();
-            }
-
-            const trackData = TrackData.getByName(name);
-            this.applyMapSize(trackData.mapSize || this.mapSize);
-            
-            this.playModeController?.applyTrack(name, this.trackCtx);
-            
-            if (this.miniMap) {
-                this.playModeController?.setMiniMap(this.miniMap, this.miniMapCtx);
-                if (this.worldRenderer) {
-                    this.worldRenderer.setMiniMap(this.miniMap);
-                }
-            }
-            
-            this.playerManager.onTrackChanged(this.track, {
-                minLapMs: 10000,
-                requireAllCheckpoints: true,
-                trackName: name,
-            });
-
-            // E07.1: load decorations from the bundle (custom tracks only — built-ins have none).
-            this.decorations = loadDecorationsForTrack(name);
-            // E07.2: install extra layer regions and redraw the track surface.
-            this.applyExtraRegions(name);
-            // E21.2 — seed the collectible list once the centerline is
-            // available (applyExtraRegions installs it on Track). For
-            // empty/legacy tracks without a centerline, the controller
-            // stays empty and the render pass no-ops.
-            // Gated behind COLLECTIBLES_ENABLED (E21 disabled per user
-            // 2026-05-30; flip the flag in collectibles/config.ts or
-            // pass `?collectibles=1` to the URL to re-enable).
-            if (COLLECTIBLES_ENABLED) {
-                this.collectibleController.setCenterline(this.track.getCenterlineForSpawn());
-            }
-            // Chunked geometry exists only after applyExtraRegions runs — the
-            // minimap was painted with empty/legacy bounds; repaint it now.
-            if (this.miniMap && this.miniMapCtx) {
-                this.miniMap.initBackground(this.miniMapCtx);
-            }
-            // E07.3: install layer-transition zones.
-            this.applyLayerTransitions(name);
-            // E07.7: load deep-background config.
-            this.deepBackgroundConfig = loadDeepBackgroundForTrack(name);
-            // E19.1: resolve light (per-track override falling back to
-            // localStorage global default). E36.1 — managed by dayCycle.
-            this.dayCycle.setLight(this.dayCycle.loadLightForTrack(name));
-            // E20: load editable background layers (auto-migrated from
-            // legacy preset string by EditorState.fromBundle).
-            this.currentBackgroundLayers = loadBackgroundLayersForTrack(name);
-        } catch (error) {
-            console.error('Failed to load track:', name, error);
-        }
+        this.trackLifecycle.loadTrack(name, options);
     }
 
     // E36.1 — day-cycle public API delegates to the manager.
@@ -1286,77 +1166,7 @@ class Game {
     public isDayCycleAuto(): boolean { return this.dayCycle.isAuto(); }
 
     private applyLayerTransitions(name: string): void {
-        if (!Integrations.isCustomTrack(name)) {
-            this.layerTransitions.setTransitions([]);
-            this.track.setRampPolygons([]);
-            this.rerenderTrack();
-            return;
-        }
-        const bundle = Integrations.getCustomTrackBundle(name);
-        if (!bundle) {
-            this.layerTransitions.setTransitions([]);
-            this.track.setRampPolygons([]);
-            this.rerenderTrack();
-            return;
-        }
-        const s = EDITOR_TO_WORLD_SCALE;
-        const collected: LayerTransition[] = [];
-
-        // E07.5: auto-derived seam transitions at every layer-change in the centerline.
-        const hasLayeredNodes = bundle.centerPath.some(n => (n.layer ?? 0) !== 0);
-        if (hasLayeredNodes && bundle.centerPath.length >= 2) {
-            const path = new EditorPath();
-            path.setNodes(bundle.centerPath);
-            const samples = path.resampleWithParams(bundle.resampleN);
-            const widthSeries = samples.map((_, i) => {
-                const profileIdx = Math.min(bundle.widthProfile.length - 1, i);
-                return bundle.widthProfile[profileIdx] ?? 1;
-            });
-            const { autoTransitions } = chunkByLayer({
-                centerPath: bundle.centerPath,
-                samples,
-                defaultWidth: bundle.defaultWidth,
-                widthProfile: widthSeries,
-                seamOverrides: bundle.seamOverrides,
-                nodeArcLengthFractions: path.getNodeArcLengthFractions(),
-            });
-            collected.push(...autoTransitions);
-        }
-
-        // Plus any manually authored transitions in the bundle.
-        if (bundle.transitions) {
-            collected.push(...bundle.transitions);
-        }
-
-        if (collected.length === 0) {
-            this.layerTransitions.setTransitions([]);
-            this.track.setRampPolygons([]);
-            this.rerenderTrack();
-            return;
-        }
-
-        const scaled: LayerTransition[] = collected.map(t => ({
-            ...t,
-            polygon: t.polygon.map(p => [p[0] * s, p[1] * s]),
-            renderExtension: t.renderExtension !== undefined ? t.renderExtension * s : undefined,
-        }));
-        this.layerTransitions.setTransitions(scaled);
-        // E18.4 — Track applies the renderExtension asymmetrically per
-        // canvas: on the LOW layer's canvas, push the carve forward
-        // (toward the high layer's side) so the LOW chunk's forward
-        // overlap stub is removed; on the HIGH layer's canvas, push
-        // backward. Gameplay polygon stays untouched.
-        this.track.setRampPolygons(
-            scaled
-                .filter(t => t.fromLayer !== t.toLayer && t.polygon.length >= 4)
-                .map(t => ({
-                    polygon: t.polygon,
-                    fromLayer: t.fromLayer,
-                    toLayer: t.toLayer,
-                    renderExtension: t.renderExtension ?? 0,
-                })),
-        );
-        this.rerenderTrack();
+        this.trackLifecycle.applyLayerTransitions(name);
     }
 
     /**
@@ -1390,170 +1200,11 @@ class Game {
      * Called on init and after each layered-track switch.
      */
     private rerenderTrack(): void {
-        this.renderLayerCanvases();
-        // Composite per-layer canvases into the full trackCanvas at alpha
-        // 1.0. The trails wash (Game.ts:552 overlayImage) periodically
-        // repaints this onto the trails layer — if we used the unclipped
-        // track.draw output instead, the lower-layer walls clipped out in
-        // drawLayer would reappear at the bridge crossing on every wash.
-        this.trackCtx.clearRect(0, 0, this.trackCanvas.width, this.trackCanvas.height);
-        if (this.trackLayerCanvases) {
-            for (const layer of this.track.getUsedRenderLayers()) {
-                const c = this.trackLayerCanvases.get(layer);
-                if (c) this.trackCtx.drawImage(c, 0, 0);
-            }
-        }
-        this.worldRenderer?.setLayerCanvases(this.trackLayerCanvases);
-    }
-
-    private renderLayerCanvases(): void {
-        // Allocate ONE canvas per ROAD layer (chunks only). Terrain layers
-        // are painted directly in the composite pass — they don't need a
-        // map-sized canvas. With 20 mountains spanning 16 layers this
-        // saves Gigabytes of canvas memory.
-        const layers = this.track.getRoadLayers();
-        const map = new Map<number, HTMLCanvasElement>();
-        for (const layer of layers) {
-            const c = document.createElement('canvas');
-            c.width = this.mapSize.width;
-            c.height = this.mapSize.height;
-            const cx = c.getContext('2d');
-            if (!cx) continue;
-            cx.globalAlpha = 1;
-            this.track.drawLayer(cx, layer);
-            map.set(layer, c);
-        }
-        this.trackLayerCanvases = map;
+        this.trackLifecycle.rerenderTrack();
     }
 
     private applyExtraRegions(name: string): void {
-        if (!Integrations.isCustomTrack(name)) {
-            this.track.setExtraRegions([]);
-            this.track.setSuppressPrimary(false);
-            this.track.setCenterlineAnnotations([], []);
-            this.rerenderTrack();
-            return;
-        }
-        const bundle = Integrations.getCustomTrackBundle(name);
-        if (!bundle) {
-            this.track.setExtraRegions([]);
-            this.track.setSuppressPrimary(false);
-            this.track.setCenterlineAnnotations([], []);
-            this.rerenderTrack();
-            return;
-        }
-
-        const s = EDITOR_TO_WORLD_SCALE;
-        const collected: TrackRegion[] = [];
-        let suppressPrimary = false;
-
-        // Fig-8 fix: chunker now emits all-layer ribbons when any layered nodes exist.
-        if (bundle.centerPath.length >= 2) {
-            const path = new EditorPath();
-            path.setNodes(bundle.centerPath);
-            const samples = path.resampleWithParams(bundle.resampleN);
-            const widthSeries = samples.map((_, i) => {
-                const profileIdx = Math.min(bundle.widthProfile.length - 1, i);
-                return bundle.widthProfile[profileIdx] ?? 1;
-            });
-            const { extraRegions, chunked, sampleAnnotations } = chunkByLayer({
-                centerPath: bundle.centerPath,
-                samples,
-                defaultWidth: bundle.defaultWidth,
-                widthProfile: widthSeries,
-                seamOverrides: bundle.seamOverrides,
-                nodeArcLengthFractions: path.getNodeArcLengthFractions(),
-            });
-            if (chunked) {
-                collected.push(...extraRegions);
-                suppressPrimary = true; // primary bounds is wrong for layered/self-crossing
-                // Forward centerline samples + per-sample annotations
-                // (in world units) so the runtime can ask geometric
-                // questions (Track.isUnderRealBridgeCrossing, etc.).
-                const worldSamples = samples.map(sm => ({ x: sm.x * s, y: sm.y * s }));
-                this.track.setCenterlineAnnotations(worldSamples, sampleAnnotations);
-                // E17 — width metadata for road grain rendering.
-                this.track.setCenterlineWidths((bundle.defaultWidth / 2) * s, widthSeries);
-                // Replace the DTW-based checkpoint generator (which expects
-                // outer+inner of a single track) with centerline-derived
-                // checkpoints — robust for any closed centerline including
-                // self-crossing figure-8s.
-                const halfWidth = bundle.defaultWidth / 2;
-                const stride = Math.max(1, Math.floor(samples.length / 16));
-                const ckpts = generateCheckpointsFromCenterline(samples, halfWidth, widthSeries, stride)
-                    .map(c => ({
-                        ...c,
-                        a: { x: c.a.x * s, y: c.a.y * s },
-                        b: { x: c.b.x * s, y: c.b.y * s },
-                    }));
-                this.track.setCheckpoints(ckpts);
-                // Reset lap counter against the new checkpoint set.
-                this.playerManager.onTrackChanged(this.track, {
-                    minLapMs: 10000,
-                    requireAllCheckpoints: true,
-                    trackName: name,
-                });
-
-                // Teleport the local car onto the start checkpoint so it spawns
-                // ON the track (PlayerManager hardcodes (500, 1900) otherwise).
-                const start = ckpts[0];
-                if (start) {
-                    const dx = start.b.x - start.a.x;
-                    const dy = start.b.y - start.a.y;
-                    const startSpawn: { x: number; y: number; angle: number; layer?: number } = {
-                        x: (start.a.x + start.b.x) / 2,
-                        y: (start.a.y + start.b.y) / 2,
-                        angle: Math.atan2(dy, dx) + Math.PI / 2,
-                    };
-                    // E28.6 — if the bootstrap snapshot has a pose saved
-                    // for THIS exact trackId, restore it instead of the
-                    // start line (zero velocity, matching layer). When
-                    // the trackId differs (e.g. user picked a new track
-                    // since the save), the start line wins.
-                    const restored = this.pose.poseForLoadedTrack(this.session.trackName);
-                    const spawn = restored ?? startSpawn;
-                    this.pendingSpawn = spawn;
-                    const lp = this.playerManager.getLocalPlayer();
-                    if (lp) applySpawnTo(lp, spawn);
-                }
-            }
-        }
-
-        // E07.2: explicit independent regions in the bundle (Case B authoring).
-        if (bundle.regions) {
-            collected.push(...bundle.regions);
-        }
-
-        const scaled = collected.map(region => ({
-            layer: region.layer,
-            boundaries: region.boundaries.map(ring => ring.map(pt => [pt[0] * s, pt[1] * s])),
-            strokes: region.strokes?.map(line => line.map(pt => [pt[0] * s, pt[1] * s])),
-            bridgeOver: region.bridgeOver ?? false,
-        }));
-        this.track.setExtraRegions(scaled);
-        this.track.setSuppressPrimary(suppressPrimary);
-        // E15 — scale terrain features (authored in editor units) to world units.
-        const terrain = (bundle.terrainFeatures ?? []).map(t => ({
-            ...t,
-            x: t.x * s,
-            y: t.y * s,
-            baseRadius: t.baseRadius * s,
-        }));
-        this.track.setTerrainFeatures(terrain);
-
-        // E24.4 — kick the lighting bake. setLightingTrackName feeds the
-        // localStorage perf-gate cache; bakeLighting(false) respects it
-        // (skips auto-bake when prior measurement > 200ms; user-clicked
-        // editor button passes force=true).
-        this.track.setLightingTrackName(this.session.trackName || 'unknown');
-        const lightBakeMs = this.track.bakeLighting(false);
-        if (lightBakeMs > 0) {
-            console.log(`[lighting] baked in ${lightBakeMs.toFixed(1)}ms`);
-        } else if (lightBakeMs === -1 && this.track.getStreetLamps().length > 0) {
-            console.log('[lighting] auto-bake skipped (use editor Rebake button)');
-        }
-
-        this.rerenderTrack();
+        this.trackLifecycle.applyExtraRegions(name);
     }
 
     private setPlayerName(name: string) {
@@ -1561,51 +1212,8 @@ class Game {
         // PlayerManager updates via the session:updated subscription in setup().
     }
 
-    /**
-     * P094 — ensure the current track is fetchable by other players.
-     * Built-ins are server-known by name. `shared_*` is already on the
-     * server. `custom_*` is local-only — publish it, save the response
-     * locally as `shared_<id>`, swap the session to the shared id, and
-     * return that id. Used by the host flow before creating a room so
-     * joiners can auto-download what they don't have.
-     */
     async publishCurrentTrackIfLocal(): Promise<string> {
-        const current = this.session?.trackName ?? '';
-        if (!current) return current;
-        // Built-in / already-shared → nothing to do.
-        if (!Integrations.isCustomTrack(current)) return current;
-        if (current.startsWith('shared_')) return current;
-
-        const bundle = Integrations.getCustomTrackBundle(current);
-        if (!bundle) return current;
-        try {
-            const { publishSharedTrack, localIdForShared } = await import('./net/TrackSharingClient');
-            const result = await publishSharedTrack(bundle);
-            if (!result || !result.id) return current;
-            const sharedLocalId = localIdForShared(result.id);
-            // Save under the shared_* id so the host's localStorage
-            // resolves the same name everyone else uses.
-            const sharedBundle = { ...bundle, id: sharedLocalId, updatedAt: Date.now() };
-            const { Serializer } = await import('./editor/Serializer');
-            Serializer.saveToLocalStorage(sharedBundle);
-            const TrackData = (await import('./components/Playfield/TrackData')).default;
-            TrackData.refreshCustomTracks();
-            // Swap the live session over to the shared id without a
-            // full track reload — same bundle, just a new id.
-            this.state.updateTrack(sharedLocalId);
-            // P095 — also update localPlayer.trackName so the host's
-            // own filter doesn't drop joiners (whose outbound trackId
-            // is the shared_* id). Without this the host's filter
-            // compares incoming shared_X vs cached custom_X and drops
-            // every car. The dust/effects path is unfiltered which is
-            // why the user saw smoke but no car.
-            const lp = this.playerManager.getLocalPlayer();
-            if (lp) (lp as any).trackName = sharedLocalId;
-            return sharedLocalId;
-        } catch (err) {
-            console.warn('[publishCurrentTrackIfLocal] failed', err);
-            return current;
-        }
+        return this.trackLifecycle.publishCurrentTrackIfLocal();
     }
 
     // E36.2 — bootstrapSharedTrackFromUrl + ensureTrackAvailableLocally

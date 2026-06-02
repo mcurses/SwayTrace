@@ -1,0 +1,384 @@
+/**
+ * E36.5 — track-load + per-frame compositing pipeline — extracted from
+ * Game.ts as a buddy class with a back-reference. The methods are
+ * tightly coupled to Game state (track, mapSize, trackCanvas,
+ * playerManager, miniMap, worldRenderer, …); moving them whole keeps
+ * cohesion and shaves ~400 LOC off the orchestrator without rewriting
+ * any per-method behaviour.
+ *
+ * Methods MOVE here verbatim from Game.ts. Behaviour is unchanged —
+ * the only delta is `this.field` becomes `this.game.field`.
+ */
+import type Game from '../Game';
+import { Dimensions } from '../utils/Utils';
+import Background from '../components/Playfield/Background';
+import BackgroundData from '../components/Playfield/BackgroundData';
+import TrackData from '../components/Playfield/TrackData';
+import { Serializer } from '../editor/Serializer';
+import { EditorPath } from '../editor/EditorPath';
+import { Integrations } from '../editor/Integrations';
+import { chunkByLayer, generateCheckpointsFromCenterline } from '../editor/LayerChunker';
+import type { LayerTransition, TrackRegion } from '../editor/EditorState';
+import type { EditorManager } from '../mode/EditorManager';
+import { EDITOR_TO_WORLD_SCALE } from '../config/Scale';
+import { COLLECTIBLES_ENABLED } from '../collectibles/config';
+import {
+    loadDecorationsForTrack,
+    loadDeepBackgroundForTrack,
+    loadBackgroundLayersForTrack,
+} from './trackBundleHelpers';
+import { applySpawnTo } from './SessionPoseManager';
+
+// Game's fields are mostly private; the typed back-ref would either
+// require widening visibility everywhere or duplicating ~30 interface
+// declarations. This is a pure code-move (E36.5), so we cast through
+// `any` once and keep behaviour identical. The lifecycle methods'
+// own parameters / return types remain typed.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type G = any;
+
+export class TrackLifecycle {
+    constructor(private game: Game) {}
+
+    private get g(): G {
+        return this.game as unknown as G;
+    }
+
+    handleEditorExport(
+        bundle: ReturnType<EditorManager['toBundleAndNormalize']>['bundle'],
+        scaledMapSize: Dimensions,
+        finishSpawn: { x: number; y: number; angle: number } | null,
+    ): void {
+        Serializer.saveToLocalStorage(bundle);
+        TrackData.refreshCustomTracks();
+
+        this.applyMapSize(scaledMapSize);
+        this.g.state.updateTrack(bundle.id);
+        this.loadTrack(bundle.id, { skipStateUpdate: true });
+
+        const localPlayer = this.g.playerManager.getLocalPlayer() as { car: { position: { x: number; y: number }; angle: number } } | null;
+        if (finishSpawn && localPlayer) {
+            localPlayer.car.position.x = finishSpawn.x;
+            localPlayer.car.position.y = finishSpawn.y;
+            localPlayer.car.angle = finishSpawn.angle;
+        }
+
+        this.g.playerManager.resetLapCounter();
+    }
+
+    applyMapSize(size: Dimensions): void {
+        if (size.width === this.g.mapSize.width && size.height === this.g.mapSize.height) return;
+
+        this.g.mapSize = { ...size };
+        // P080 — Track held a stale mapSize from construction time, which
+        // broke the lighting bake's worldRect. Propagate explicitly.
+        this.g.track?.setMapSize(this.g.mapSize);
+        this.g.playModeController?.applyMapSize(this.g.mapSize, this.g.trackCanvas, this.g.miniMapCanvas);
+
+        this.g.trackCtx = this.g.trackCanvas.getContext('2d')!;
+        this.g.trackCtx.globalAlpha = 1;
+
+        // E13.2 — clear all per-layer trails canvases; the new map size
+        // means previously-tiled trails would be misaligned. Lazy
+        // recreation happens at first emission per layer.
+        this.g.trailsByLayer.clear();
+
+        if (this.g.session) {
+            const backgroundData = new BackgroundData();
+            backgroundData.getLayers('jungle').then((layers) => {
+                this.g.background = new Background({ mapSize: this.g.mapSize, layers });
+                this.g.worldRenderer?.setBackground(this.g.background);
+            });
+        }
+    }
+
+    loadTrack(name: string, options: { skipStateUpdate?: boolean } = {}): void {
+        try {
+            if (!options.skipStateUpdate) {
+                this.g.state.updateTrack(name);
+            }
+            // P094 — host authority: pushing the new trackId to the room
+            // so joiners follow. Local-only `custom_*` get published first.
+            if (this.g.roomController?.isHost && this.g.roomController.currentRoomId !== this.g.sessionClient.getSessionId()) {
+                void (async () => {
+                    try {
+                        const publishable = await this.publishCurrentTrackIfLocal();
+                        if (publishable && publishable !== name) {
+                            this.loadTrack(publishable);
+                            return;
+                        }
+                        await this.g.roomController?.setTrack(publishable || name);
+                    } catch (err) {
+                        console.warn('[host] failed to propagate track to room', err);
+                    }
+                })();
+            }
+
+            const trackData = TrackData.getByName(name);
+            this.applyMapSize(trackData.mapSize || this.g.mapSize);
+
+            this.g.playModeController?.applyTrack(name, this.g.trackCtx);
+
+            if (this.g.miniMap) {
+                this.g.playModeController?.setMiniMap(this.g.miniMap, this.g.miniMapCtx);
+                this.g.worldRenderer?.setMiniMap(this.g.miniMap);
+            }
+
+            this.g.playerManager.onTrackChanged(this.g.track, {
+                minLapMs: 10000,
+                requireAllCheckpoints: true,
+                trackName: name,
+            });
+
+            this.g.decorations = loadDecorationsForTrack(name);
+            this.applyExtraRegions(name);
+            // E21.2 — seed the collectible list once the centerline is available.
+            if (COLLECTIBLES_ENABLED) {
+                this.g.collectibleController.setCenterline(this.g.track.getCenterlineForSpawn());
+            }
+            // Chunked geometry exists only after applyExtraRegions; repaint minimap.
+            if (this.g.miniMap && this.g.miniMapCtx) {
+                this.g.miniMap.initBackground(this.g.miniMapCtx);
+            }
+            this.applyLayerTransitions(name);
+            this.g.deepBackgroundConfig = loadDeepBackgroundForTrack(name);
+            this.g.dayCycle.setLight(this.g.dayCycle.loadLightForTrack(name));
+            this.g.currentBackgroundLayers = loadBackgroundLayersForTrack(name);
+        } catch (error) {
+            console.error('Failed to load track:', name, error);
+        }
+    }
+
+    applyLayerTransitions(name: string): void {
+        if (!Integrations.isCustomTrack(name)) {
+            this.g.layerTransitions.setTransitions([]);
+            this.g.track.setRampPolygons([]);
+            this.rerenderTrack();
+            return;
+        }
+        const bundle = Integrations.getCustomTrackBundle(name);
+        if (!bundle) {
+            this.g.layerTransitions.setTransitions([]);
+            this.g.track.setRampPolygons([]);
+            this.rerenderTrack();
+            return;
+        }
+        const s = EDITOR_TO_WORLD_SCALE;
+        const collected: LayerTransition[] = [];
+
+        // E07.5: auto-derived seam transitions at every layer-change.
+        const hasLayeredNodes = bundle.centerPath.some((n) => (n.layer ?? 0) !== 0);
+        if (hasLayeredNodes && bundle.centerPath.length >= 2) {
+            const path = new EditorPath();
+            path.setNodes(bundle.centerPath);
+            const samples = path.resampleWithParams(bundle.resampleN);
+            const widthSeries = samples.map((_, i) => {
+                const profileIdx = Math.min(bundle.widthProfile.length - 1, i);
+                return bundle.widthProfile[profileIdx] ?? 1;
+            });
+            const { autoTransitions } = chunkByLayer({
+                centerPath: bundle.centerPath,
+                samples,
+                defaultWidth: bundle.defaultWidth,
+                widthProfile: widthSeries,
+                seamOverrides: bundle.seamOverrides,
+                nodeArcLengthFractions: path.getNodeArcLengthFractions(),
+            });
+            collected.push(...autoTransitions);
+        }
+
+        if (bundle.transitions) collected.push(...bundle.transitions);
+
+        if (collected.length === 0) {
+            this.g.layerTransitions.setTransitions([]);
+            this.g.track.setRampPolygons([]);
+            this.rerenderTrack();
+            return;
+        }
+
+        const scaled: LayerTransition[] = collected.map((t) => ({
+            ...t,
+            polygon: t.polygon.map((p) => [p[0] * s, p[1] * s]),
+            renderExtension: t.renderExtension !== undefined ? t.renderExtension * s : undefined,
+        }));
+        this.g.layerTransitions.setTransitions(scaled);
+        this.g.track.setRampPolygons(
+            scaled
+                .filter((t) => t.fromLayer !== t.toLayer && t.polygon.length >= 4)
+                .map((t) => ({
+                    polygon: t.polygon,
+                    fromLayer: t.fromLayer,
+                    toLayer: t.toLayer,
+                    renderExtension: t.renderExtension ?? 0,
+                })),
+        );
+        this.rerenderTrack();
+    }
+
+    rerenderTrack(): void {
+        this.renderLayerCanvases();
+        this.g.trackCtx.clearRect(0, 0, this.g.trackCanvas.width, this.g.trackCanvas.height);
+        if (this.g.trackLayerCanvases) {
+            for (const layer of this.g.track.getUsedRenderLayers()) {
+                const c = this.g.trackLayerCanvases.get(layer);
+                if (c) this.g.trackCtx.drawImage(c, 0, 0);
+            }
+        }
+        this.g.worldRenderer?.setLayerCanvases(this.g.trackLayerCanvases);
+    }
+
+    renderLayerCanvases(): void {
+        const layers = this.g.track.getRoadLayers();
+        const map = new Map<number, HTMLCanvasElement>();
+        for (const layer of layers) {
+            const c = document.createElement('canvas');
+            c.width = this.g.mapSize.width;
+            c.height = this.g.mapSize.height;
+            const cx = c.getContext('2d');
+            if (!cx) continue;
+            cx.globalAlpha = 1;
+            this.g.track.drawLayer(cx, layer);
+            map.set(layer, c);
+        }
+        this.g.trackLayerCanvases = map;
+    }
+
+    applyExtraRegions(name: string): void {
+        if (!Integrations.isCustomTrack(name)) {
+            this.g.track.setExtraRegions([]);
+            this.g.track.setSuppressPrimary(false);
+            this.g.track.setCenterlineAnnotations([], []);
+            this.rerenderTrack();
+            return;
+        }
+        const bundle = Integrations.getCustomTrackBundle(name);
+        if (!bundle) {
+            this.g.track.setExtraRegions([]);
+            this.g.track.setSuppressPrimary(false);
+            this.g.track.setCenterlineAnnotations([], []);
+            this.rerenderTrack();
+            return;
+        }
+
+        const s = EDITOR_TO_WORLD_SCALE;
+        const collected: TrackRegion[] = [];
+        let suppressPrimary = false;
+
+        // Fig-8 fix: chunker emits all-layer ribbons when any layered nodes exist.
+        if (bundle.centerPath.length >= 2) {
+            const path = new EditorPath();
+            path.setNodes(bundle.centerPath);
+            const samples = path.resampleWithParams(bundle.resampleN);
+            const widthSeries = samples.map((_, i) => {
+                const profileIdx = Math.min(bundle.widthProfile.length - 1, i);
+                return bundle.widthProfile[profileIdx] ?? 1;
+            });
+            const { extraRegions, chunked, sampleAnnotations } = chunkByLayer({
+                centerPath: bundle.centerPath,
+                samples,
+                defaultWidth: bundle.defaultWidth,
+                widthProfile: widthSeries,
+                seamOverrides: bundle.seamOverrides,
+                nodeArcLengthFractions: path.getNodeArcLengthFractions(),
+            });
+            if (chunked) {
+                collected.push(...extraRegions);
+                suppressPrimary = true;
+                const worldSamples = samples.map((sm) => ({ x: sm.x * s, y: sm.y * s }));
+                this.g.track.setCenterlineAnnotations(worldSamples, sampleAnnotations);
+                this.g.track.setCenterlineWidths((bundle.defaultWidth / 2) * s, widthSeries);
+                const halfWidth = bundle.defaultWidth / 2;
+                const stride = Math.max(1, Math.floor(samples.length / 16));
+                const ckpts = generateCheckpointsFromCenterline(samples, halfWidth, widthSeries, stride)
+                    .map((c) => ({
+                        ...c,
+                        a: { x: c.a.x * s, y: c.a.y * s },
+                        b: { x: c.b.x * s, y: c.b.y * s },
+                    }));
+                this.g.track.setCheckpoints(ckpts);
+                this.g.playerManager.onTrackChanged(this.g.track, {
+                    minLapMs: 10000,
+                    requireAllCheckpoints: true,
+                    trackName: name,
+                });
+
+                // Teleport the local car onto the start checkpoint.
+                const start = ckpts[0];
+                if (start) {
+                    const dx = start.b.x - start.a.x;
+                    const dy = start.b.y - start.a.y;
+                    const startSpawn: { x: number; y: number; angle: number; layer?: number } = {
+                        x: (start.a.x + start.b.x) / 2,
+                        y: (start.a.y + start.b.y) / 2,
+                        angle: Math.atan2(dy, dx) + Math.PI / 2,
+                    };
+                    const restored = this.g.pose.poseForLoadedTrack(this.g.session.trackName);
+                    const spawn = restored ?? startSpawn;
+                    this.g.pendingSpawn = spawn;
+                    const lp = this.g.playerManager.getLocalPlayer() as import('../components/Player/Player').default | null;
+                    if (lp) applySpawnTo(lp, spawn);
+                }
+            }
+        }
+
+        if (bundle.regions) collected.push(...bundle.regions);
+
+        const scaled = collected.map((region) => ({
+            layer: region.layer,
+            boundaries: region.boundaries.map((ring) => ring.map((pt) => [pt[0] * s, pt[1] * s])),
+            strokes: region.strokes?.map((line) => line.map((pt) => [pt[0] * s, pt[1] * s])),
+            bridgeOver: region.bridgeOver ?? false,
+        }));
+        this.g.track.setExtraRegions(scaled);
+        this.g.track.setSuppressPrimary(suppressPrimary);
+        const terrain = (bundle.terrainFeatures ?? []).map((t) => ({
+            ...t,
+            x: t.x * s,
+            y: t.y * s,
+            baseRadius: t.baseRadius * s,
+        }));
+        this.g.track.setTerrainFeatures(terrain);
+
+        // E24.4 — kick the lighting bake (perf-gated).
+        this.g.track.setLightingTrackName(this.g.session.trackName || 'unknown');
+        const lightBakeMs = this.g.track.bakeLighting(false);
+        if (lightBakeMs > 0) {
+            console.log(`[lighting] baked in ${lightBakeMs.toFixed(1)}ms`);
+        } else if (lightBakeMs === -1 && this.g.track.getStreetLamps().length > 0) {
+            console.log('[lighting] auto-bake skipped (use editor Rebake button)');
+        }
+
+        this.rerenderTrack();
+    }
+
+    /**
+     * P094 — ensure the current track is fetchable by other players.
+     */
+    async publishCurrentTrackIfLocal(): Promise<string> {
+        const current = this.g.session?.trackName ?? '';
+        if (!current) return current;
+        if (!Integrations.isCustomTrack(current)) return current;
+        if (current.startsWith('shared_')) return current;
+
+        const bundle = Integrations.getCustomTrackBundle(current);
+        if (!bundle) return current;
+        try {
+            const { publishSharedTrack, localIdForShared } = await import('../net/TrackSharingClient');
+            const result = await publishSharedTrack(bundle);
+            if (!result || !result.id) return current;
+            const sharedLocalId = localIdForShared(result.id);
+            const sharedBundle = { ...bundle, id: sharedLocalId, updatedAt: Date.now() };
+            Serializer.saveToLocalStorage(sharedBundle);
+            TrackData.refreshCustomTracks();
+            this.g.state.updateTrack(sharedLocalId);
+            // P095 — keep localPlayer.trackName in sync so the host's own
+            // filter doesn't drop joiners (whose outbound trackId is shared_*).
+            const lp = this.g.playerManager.getLocalPlayer();
+            if (lp) (lp as { trackName?: string }).trackName = sharedLocalId;
+            return sharedLocalId;
+        } catch (err) {
+            console.warn('[publishCurrentTrackIfLocal] failed', err);
+            return current;
+        }
+    }
+}
