@@ -7,7 +7,8 @@ import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
 import { TerrainFeature } from "../../editor/EditorState";
 import { MountainRing } from "../../editor/mountainTerrain";
 import { MountainBlob } from "../../editor/mountainMetaball";
-import { placeLampsAlongCenterline, StreetLamp } from "../../decor/streetLamps";
+import { StreetLamp } from "../../decor/streetLamps";
+import { TrackStreetLamps } from "./TrackStreetLamps";
 import { PointLightGL, OccluderPolygon, PointLight } from "../../render/PointLightGL";
 import { HEIGHT_PER_LAYER as HEIGHT_PER_LAYER_FOR_LIGHTING } from "../../render/geometry";
 import { closestPointOnLine, computeSignedArea } from "./trackGeometryQueries";
@@ -140,13 +141,10 @@ class Track {
     // re-running the chunker per frame.
     private centerlineSamples: { x: number; y: number }[] = [];
     private centerlineAnnotations: SampleAnnotation[] = [];
-    // E24.1 — auto-placed street lamps along the centerline. Rebuilt
-    // whenever setCenterlineAnnotations runs.
-    private streetLamps: StreetLamp[] = [];
-    // P078 — spacing was 240 (too dense, the road looked over-lit at
-    // night). Bumped to 1200 per user — 5× sparser, each lamp now
-    // owns its own pool of light.
-    private static readonly STREET_LAMP_SPACING = 1200;
+    // E24.1 / E34.3 — auto-placed street lamps along the centerline.
+    // Owned by TrackStreetLamps; Track exposes a facade getter and
+    // calls `rebuild` whenever the centerline / annotations refresh.
+    private lampsModule = new TrackStreetLamps();
     // E34.6 — lighting bake state extracted to TrackLightingBake.
     private lighting = new TrackLightingBake();
     private lightingTrackName: string = '';
@@ -405,7 +403,7 @@ class Track {
 
     /** E24.1 — auto-placed street lamps from the current centerline. */
     public getStreetLamps(): readonly StreetLamp[] {
-        return this.streetLamps;
+        return this.lampsModule.getLamps();
     }
 
     /** P084 — ramp polygons (for the night-light clip in compositeTrack). */
@@ -446,7 +444,7 @@ class Track {
      */
     public bakeLighting(force: boolean = false): number {
         return this.lighting.bake({
-            streetLamps: this.streetLamps,
+            streetLamps: this.lampsModule.getLamps(),
             mapSize: this.mapSize,
             roadLayers: this.getRoadLayers(),
             centerlineSamples: this.centerlineSamples,
@@ -462,10 +460,6 @@ class Track {
     }
 
     private rebuildStreetLamps(): void {
-        if (this.centerlineSamples.length < 2) {
-            this.streetLamps = [];
-            return;
-        }
         // widthSeries / annotations may lag the samples install briefly;
         // fall back to constant-1 / layer-0 if they haven't arrived yet.
         const ws = this.centerlineWidthSeries.length === this.centerlineSamples.length
@@ -474,20 +468,17 @@ class Track {
         const ann = this.centerlineAnnotations.length === this.centerlineSamples.length
             ? this.centerlineAnnotations
             : this.centerlineSamples.map(() => ({ layer: 0, bridgeOver: false } as SampleAnnotation));
-        this.streetLamps = placeLampsAlongCenterline(
-            {
-                samples: this.centerlineSamples,
-                widthSeries: ws,
-                halfWidth: this.centerlineHalfWidth || 60,
-                annotations: ann.map(a => ({ layer: a.layer })),
-                // E25.2 — checkpoints carry the actual road-edge
-                // intersections (cp.a + cp.b), so the placer can put
-                // lamps right on the kerb instead of guessing from
-                // halfWidth.
-                checkpoints: this.checkpoints,
-            },
-            { spacing: Track.STREET_LAMP_SPACING },
-        );
+        this.lampsModule.rebuild({
+            samples: this.centerlineSamples,
+            widthSeries: ws,
+            halfWidth: this.centerlineHalfWidth || 60,
+            annotations: ann.map(a => ({ layer: a.layer })),
+            // E25.2 — checkpoints carry the actual road-edge
+            // intersections (cp.a + cp.b), so the placer can put
+            // lamps right on the kerb instead of guessing from
+            // halfWidth.
+            checkpoints: this.checkpoints,
+        });
     }
 
     /**
