@@ -8,6 +8,7 @@ import { HistoryManager } from '../editor/HistoryManager';
 import { EditorRenderPipeline } from './EditorRenderPipeline';
 import { EditorPersistence } from './EditorPersistence';
 import { EditorInputHandlers } from './EditorInputHandlers';
+import { EditorMountainOps } from './EditorMountainOps';
 import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
 import { LayerPanelAdapter, DEFAULT_LAYER_STATE } from '../editor/react/LayerPanelReact';
 import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/depthLookup';
@@ -96,6 +97,8 @@ export class EditorManager {
     private persistence = new EditorPersistence(this);
     // E37.4 — input + tool handlers.
     private input = new EditorInputHandlers(this);
+    // E37.5 — mountain edit helpers.
+    private mountainOps = new EditorMountainOps(this);
     // EditorState.updatedAt at the moment of the last successful save.
     // Drives the Save button's dirty asterisk (E14 follow-up UX cleanup).
     private lastSavedAt: number | null = null;
@@ -397,20 +400,7 @@ export class EditorManager {
         field: 'baseColor' | 'peakColor',
         value: string,
     ): void {
-        if (!this.editorState || this.selectedTerrainFeatureIds.size === 0) return;
-        let changed = 0;
-        for (const id of this.selectedTerrainFeatureIds) {
-            const f = this.editorState.terrainFeatures.find(t => t.id === id);
-            if (!f) continue;
-            if (f[field] === value) continue;
-            f[field] = value;
-            changed++;
-        }
-        if (changed === 0) return;
-        this.editorState.markDirty();
-        this.commitHistory(`edit-mountain-${field}`);
-        this.rerenderRequested = true;
-        this.updateMountainEditUI();
+        this.mountainOps.applySelectedMountainsColorEdit(field, value);
     }
 
     // Re-renders track layers since base/peak/radius affect rendering.
@@ -418,75 +408,14 @@ export class EditorManager {
         field: 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed' | 'layerGap' | 'steepness',
         value: number,
     ): void {
-        if (!this.editorState || this.selectedTerrainFeatureIds.size === 0) return;
-        let changed = 0;
-        for (const id of this.selectedTerrainFeatureIds) {
-            const f = this.editorState.terrainFeatures.find(t => t.id === id);
-            if (!f) continue;
-            if (field === 'layerGap') {
-                if ((f.layerGap ?? 1) === value) continue;
-                f.layerGap = value;
-            } else if (field === 'steepness') {
-                const clamped = Math.max(0, Math.min(1, value));
-                if ((f.steepness ?? 0.75) === clamped) continue;
-                f.steepness = clamped;
-            } else {
-                if (f[field] === value) continue;
-                f[field] = value;
-            }
-            changed++;
-        }
-        if (changed === 0) return;
-        this.editorState.markDirty();
-        this.commitHistory(`edit-mountain-${field}`);
-        this.rerenderRequested = true;
-        this.updateMountainEditUI();
+        this.mountainOps.applySelectedMountainsEdit(field, value);
     }
 
     // 15.5 — push the current mountain selection into the EditorUI panel.
     // Walks the selected mountains and reports per-field aggregate value
     // (or `null` when values differ across the selection).
     private updateMountainEditUI(): void {
-        if (!this.editorUI) return;
-        if (!this.editorState || this.selectedTerrainFeatureIds.size === 0) {
-            this.editorUI.updateMountainSelection(null);
-            return;
-        }
-        const selected = this.editorState.terrainFeatures.filter(f => this.selectedTerrainFeatureIds.has(f.id));
-        if (selected.length === 0) {
-            this.editorUI.updateMountainSelection(null);
-            return;
-        }
-        const agree = <K extends 'baseLayer' | 'peakLayer' | 'baseRadius' | 'seed'>(key: K): number | null => {
-            const v = selected[0][key];
-            return selected.every(f => f[key] === v) ? v : null;
-        };
-        const agreeGap = (): number | null => {
-            const v = selected[0].layerGap ?? 1;
-            return selected.every(f => (f.layerGap ?? 1) === v) ? v : null;
-        };
-        // P035 — aggregate per-mountain color; null = mixed across selection.
-        const agreeColor = (key: 'baseColor' | 'peakColor'): string | null => {
-            const v = selected[0][key];
-            if (v === undefined) return null;
-            return selected.every(f => f[key] === v) ? v : null;
-        };
-        // P042 — aggregate steepness; default 0.75 if unset on individual features.
-        const agreeSteepness = (): number | null => {
-            const v = selected[0].steepness ?? 0.75;
-            return selected.every(f => (f.steepness ?? 0.75) === v) ? v : null;
-        };
-        this.editorUI.updateMountainSelection({
-            count: selected.length,
-            baseLayer: agree('baseLayer'),
-            peakLayer: agree('peakLayer'),
-            baseRadius: agree('baseRadius'),
-            seed: agree('seed'),
-            layerGap: agreeGap(),
-            baseColor: agreeColor('baseColor'),
-            peakColor: agreeColor('peakColor'),
-            steepness: agreeSteepness(),
-        });
+        this.mountainOps.updateMountainEditUI();
     }
 
     private setupInput(): void {
@@ -612,51 +541,7 @@ export class EditorManager {
     }
 
     private mountainsFromPath(path: { x: number; y: number }[]): TerrainFeature[] {
-        if (path.length === 0) return [];
-        const s = this.mountainSettings;
-        if (s.baseRadius <= 0 || s.spacing <= 0) return [];
-        const peak = Math.max(s.baseLayer, s.peakLayer);
-        const base = Math.min(s.baseLayer, s.peakLayer);
-        // Walk arc length, emit one mountain per `spacing` world units.
-        const points: { x: number; y: number }[] = [path[0]];
-        let acc = 0;
-        for (let i = 1; i < path.length; i++) {
-            const dx = path[i].x - path[i - 1].x;
-            const dy = path[i].y - path[i - 1].y;
-            const seg = Math.hypot(dx, dy);
-            if (seg === 0) continue;
-            let remaining = seg;
-            const ux = dx / seg, uy = dy / seg;
-            let from = path[i - 1];
-            while (acc + remaining >= s.spacing) {
-                const need = s.spacing - acc;
-                const px = from.x + ux * need;
-                const py = from.y + uy * need;
-                points.push({ x: px, y: py });
-                from = { x: px, y: py };
-                remaining -= need;
-                acc = 0;
-            }
-            acc += remaining;
-        }
-        const now = Date.now();
-        return points.map((p, i) => ({
-            id: `mtn_${now}_${i}_${Math.random().toString(36).slice(2, 7)}`,
-            kind: 'mountain',
-            x: p.x,
-            y: p.y,
-            baseLayer: base,
-            peakLayer: peak,
-            baseRadius: s.baseRadius,
-            seed: now + i,
-            layerGap: s.layerGap,
-            // P035 — stamp brush colors onto new mountains so the user
-            // sees their picked gradient immediately.
-            baseColor: s.baseColor,
-            peakColor: s.peakColor,
-            // P042 — stamp the brush steepness onto new mountains.
-            steepness: s.steepness,
-        }));
+        return this.mountainOps.mountainsFromPath(path);
     }
 
     private ensureHistory(): void {
