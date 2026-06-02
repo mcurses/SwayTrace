@@ -11,6 +11,7 @@ import { pointInPolygon, pointToSegmentDistance } from "../../utils/GeometryUtil
 import { placeLampsAlongCenterline, StreetLamp } from "../../decor/streetLamps";
 import { PointLightGL, OccluderPolygon, PointLight } from "../../render/PointLightGL";
 import { HEIGHT_PER_LAYER as HEIGHT_PER_LAYER_FOR_LIGHTING } from "../../render/geometry";
+import { closestPointOnLine, computeSignedArea } from "./trackGeometryQueries";
 const LIGHTING_BAKE_AUTO_THRESHOLD_MS = 200;
 const LIGHTING_BAKE_TIME_KEY_PREFIX = 'lighting_bake_ms__';
 const LIGHTING_BAKE_RES_FACTOR = 0.5; // bake at half-res of map size
@@ -1513,18 +1514,11 @@ class Track {
     }
 
 
+    // E34.1 — pure helper moved to `./trackGeometryQueries`. Kept as
+    // a thin instance method so call sites that use `this.closestPointOnLine`
+    // still compile; can be removed once getWallHit moves off Track.
     closestPointOnLine(start: Vector, end: Vector, point: Vector): Vector {
-        let startToEnd = Vector.sub(end, start);
-        let startToPoint = Vector.sub(point, start);
-
-        let magnitude = startToEnd.mag();
-        let startToEndNormalized = startToEnd.normalize();
-
-        let dot = startToPoint.dot(startToEndNormalized);
-
-        dot = constrain(dot, 0, magnitude);
-
-        return Vector.add(start, startToEndNormalized.mult(dot));
+        return closestPointOnLine(start, end, point);
     }
 
     private rebuildSmoothPath(): void {
@@ -1549,19 +1543,10 @@ class Track {
         this.useSmoothRendering = !!use;
     }
 
+    // E34.1 — pure helper moved to `./trackGeometryQueries`. Thin
+    // wrapper so internal callers continue to compile.
     private computeSignedArea(points: number[][]): number {
-        if (points.length < 3) return 0;
-
-        let area = 0;
-        const n = points.length;
-
-        for (let i = 0; i < n; i++) {
-            const j = (i + 1) % n;
-            area += points[i][0] * points[j][1];
-            area -= points[j][0] * points[i][1];
-        }
-
-        return area / 2;
+        return computeSignedArea(points);
     }
 }
 
