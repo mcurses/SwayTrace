@@ -54,6 +54,7 @@ import { Scheduler } from "./core/Scheduler";
 import { STEP_MS, MAX_STEPS, ZOOM_MIN_RELATIVE, SPEED_FOR_MIN_ZOOM, ZOOM_SMOOTH } from "./config/GameConfig";
 import { ZoomController } from "./render/ZoomController";
 import { WorldRenderer } from "./render/WorldRenderer";
+import { createTrackBundleFromBestLap } from "./race/BestLapTrackGenerator";
 import EventBus from "./runtime/events/EventBus";
 import { GameEventBus, GameEvents } from "./runtime/events/GameEvents";
 import GameState from "./runtime/state/GameState";
@@ -1714,139 +1715,27 @@ class Game {
             console.warn('Cannot create track: missing player ID or track name');
             return;
         }
-
-        const playerId = this.net.socketId;
-        const trackName = this.session.trackName;
-        
-        const bestPath = this.playerManager.getBestPathFor(trackName, playerId);
+        const bestPath = this.playerManager.getBestPathFor(this.session.trackName, this.net.socketId);
         if (!bestPath || bestPath.length < 3) {
             console.warn('No best lap path found or path too short');
             return;
         }
-
-
         try {
-            const s = EDITOR_TO_WORLD_SCALE;
-            const editorPts = bestPath.map(([x, y]) => ({ x: x / s, y: y / s }));
-
-            const K = Math.min(64, Math.max(8, Math.floor(editorPts.length / 8)));
-            const anchorNodes = this.sampleToAnchors(editorPts, K);
-
-            if (anchorNodes.length < 3) {
-                console.warn('Not enough anchor nodes generated');
+            const result = createTrackBundleFromBestLap({
+                bestPath,
+                sourceTrackId: this.session.trackName,
+                sourceTrackDisplayName: TrackData.getDisplayName(this.session.trackName),
+                playerName: this.session.playerName,
+            });
+            if (!result) {
+                console.warn('Best lap track generation produced no bundle');
                 return;
             }
-
-            const first = anchorNodes[0];
-            const last = anchorNodes[anchorNodes.length - 1];
-            const distance = Math.sqrt(Math.pow(last.x - first.x, 2) + Math.pow(last.y - first.y, 2));
-            if (distance > 50) {
-                anchorNodes.push({ ...first });
-            }
-
-            const bezierNodes = anchorNodes.map((pt, i) => ({
-                id: `node_${i}_${Math.random().toString(36).substr(2, 9)}`,
-                x: pt.x,
-                y: pt.y,
-                type: 'smooth' as const,
-                widthScale: 1.0
-            }));
-
-            const state = new EditorState();
-            state.centerPath = bezierNodes;
-            state.defaultWidth = 120;
-            state.resampleN = 256;
-            state.widthProfile = new Array(state.resampleN).fill(1);
-            state.applyAutoShrink = true;
-            
-            state.normalizeToMap(200);
-            
-            const result = BoundsGenerator.generateBoundsFromInput({
-                centerPath: state.centerPath,
-                defaultWidth: state.defaultWidth,
-                widthProfile: state.widthProfile,
-                resampleN: state.resampleN,
-                applyAutoShrink: state.applyAutoShrink
-            });
-            
-            state.setDerivedBounds(result.bounds, result.checkpoints || []);
-            
-            if (result.usedWidthProfile) {
-                state.widthProfile = result.usedWidthProfile.slice();
-            }
-            
-            const baseTrackDisplayName = TrackData.getDisplayName(this.session.trackName);
-            state.setTrackName(`BestLap ${this.session.playerName} • ${baseTrackDisplayName}`);
-
-            const bundle = state.toBundle();
-            Serializer.saveToLocalStorage(bundle);
-            TrackData.refreshCustomTracks();
-
-            this.state.updateTrack(bundle.id);
-            this.loadTrack(bundle.id);
+            this.state.updateTrack(result.bundleId);
+            this.loadTrack(result.bundleId);
         } catch (error) {
             console.error('Failed to create track from best lap:', error);
         }
-    }
-
-    private sampleToAnchors(points: Array<{x: number, y: number}>, K: number): Array<{x: number, y: number}> {
-        if (points.length <= K) {
-            return [...points];
-        }
-
-        const lengths = [0];
-        let totalLength = 0;
-        
-        for (let i = 1; i < points.length; i++) {
-            const dx = points[i].x - points[i-1].x;
-            const dy = points[i].y - points[i-1].y;
-            const segmentLength = Math.sqrt(dx * dx + dy * dy);
-            totalLength += segmentLength;
-            lengths.push(totalLength);
-        }
-
-        if (totalLength === 0) {
-            return points.slice(0, K);
-        }
-
-        const anchors: Array<{x: number, y: number}> = [];
-        
-        for (let i = 0; i < K; i++) {
-            const targetLength = (i / K) * totalLength;
-            
-            let segmentIndex = 0;
-            for (let j = 1; j < lengths.length; j++) {
-                if (lengths[j] >= targetLength) {
-                    segmentIndex = j - 1;
-                    break;
-                }
-            }
-            
-            if (segmentIndex >= points.length - 1) {
-                anchors.push({ ...points[points.length - 1] });
-                continue;
-            }
-            
-            const segmentStart = lengths[segmentIndex];
-            const segmentEnd = lengths[segmentIndex + 1];
-            const segmentLength = segmentEnd - segmentStart;
-            
-            if (segmentLength === 0) {
-                anchors.push({ ...points[segmentIndex] });
-                continue;
-            }
-            
-            const t = (targetLength - segmentStart) / segmentLength;
-            const p1 = points[segmentIndex];
-            const p2 = points[segmentIndex + 1];
-            
-            anchors.push({
-                x: p1.x + t * (p2.x - p1.x),
-                y: p1.y + t * (p2.y - p1.y)
-            });
-        }
-
-        return anchors;
     }
 
 
