@@ -6,6 +6,7 @@ import { chunkByLayer } from '../editor/LayerChunker';
 import { nodesInRect, toggleSelection } from '../editor/selection';
 import { HistoryManager } from '../editor/HistoryManager';
 import { EditorRenderPipeline } from './EditorRenderPipeline';
+import { EditorPersistence } from './EditorPersistence';
 import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
 import { LayerPanelAdapter, DEFAULT_LAYER_STATE } from '../editor/react/LayerPanelReact';
 import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/depthLookup';
@@ -90,6 +91,8 @@ export class EditorManager {
     private history = new HistoryManager();
     // E37.2 — render pipeline.
     private renderPipeline = new EditorRenderPipeline(this);
+    // E37.3 — persistence (save/export/import/dirty).
+    private persistence = new EditorPersistence(this);
     // EditorState.updatedAt at the moment of the last successful save.
     // Drives the Save button's dirty asterisk (E14 follow-up UX cleanup).
     private lastSavedAt: number | null = null;
@@ -965,13 +968,11 @@ export class EditorManager {
 
     /** Compare current updatedAt to the last-saved snapshot; toggles Save *. */
     private refreshDirtyIndicator(): void {
-        if (!this.editorUI || !this.editorState) return;
-        this.editorUI.setSaveDirty(this.computeDirty());
+        this.persistence.refreshDirtyIndicator();
     }
 
     private computeDirty(): boolean {
-        if (!this.editorState) return false;
-        return this.lastSavedAt === null || this.editorState.updatedAt > this.lastSavedAt;
+        return this.persistence.computeDirty();
     }
 
     /**
@@ -983,11 +984,7 @@ export class EditorManager {
      * shared track and immediately closing it doesn't fork).
      */
     private maybeForkBeforePersist(): boolean {
-        if (!this.editorState) return false;
-        if (!this.editorState.trackId.startsWith('shared_')) return false;
-        if (!this.computeDirty()) return false;
-        this.editorState.forkAsCustom();
-        return true;
+        return this.persistence.maybeForkBeforePersist();
     }
 
     private restoreFromHistory(snapshot: TrackBundle | null): void {
@@ -1791,38 +1788,7 @@ export class EditorManager {
     }
 
     public loadCustomOrEmpty(sessionTrackName: string): void {
-        if (!this.editorState || !this.editorPath || !this.editorUI) return;
-
-        if (this.config.deps.Integrations.isCustomTrack(sessionTrackName)) {
-            const bundle = this.config.deps.Integrations.getCustomTrackBundle(sessionTrackName);
-            if (bundle) {
-                this.editorState.fromBundle(bundle);
-                this.editorPath.setNodes(this.editorState.centerPath);
-                this.editorUI.updateValues(this.editorState);
-                // 8.6 — reset history baseline when a fresh track loads.
-                this.history = new HistoryManager();
-                this.history.ensure(this.editorState.toBundle());
-                // The loaded bundle came from storage — treat as clean.
-                this.lastSavedAt = this.editorState.updatedAt;
-                this.refreshDirtyIndicator();
-                this.refreshUndoButtons();
-                this.refreshLightUI();
-                this.refreshBackgroundLayersUI();
-                return;
-            }
-        }
-
-        // Start with empty track
-        this.editorState = new this.config.deps.EditorState();
-        this.editorPath.setNodes([]);
-        this.editorUI.updateValues(this.editorState);
-        this.history = new HistoryManager();
-        this.history.ensure(this.editorState.toBundle());
-        this.lastSavedAt = this.editorState.updatedAt;
-        this.refreshDirtyIndicator();
-        this.refreshUndoButtons();
-        this.refreshLightUI();
-        this.refreshBackgroundLayersUI();
+        this.persistence.loadCustomOrEmpty(sessionTrackName);
     }
 
     public toBundleAndNormalize(): { bundle: TrackBundle; scaledMapSize: Dimensions } {
@@ -1886,59 +1852,15 @@ export class EditorManager {
     }
 
     public saveCurrent(): void {
-        if (!this.editorState || !this.boundsGenerator) {
-            showToast('Save failed: editor not ready', 'error');
-            return;
-        }
-        try {
-            this.editorState.normalizeToMap(200);
-            this.ensureDerivedUpToDate();
-            const forked = this.maybeForkBeforePersist();
-            const bundle = this.editorState.toBundle();
-            this.config.deps.Serializer.saveToLocalStorage(bundle);
-            this.lastSavedAt = this.editorState.updatedAt;
-            this.refreshDirtyIndicator();
-            showToast(forked ? `Forked to: ${bundle.name}` : `Saved: ${bundle.name}`, 'success');
-        } catch (error) {
-            console.error('Save failed:', error);
-            showToast(`Save failed: ${error instanceof Error ? error.message : 'unknown error'}`, 'error', 4000);
-        }
+        this.persistence.saveCurrent();
     }
 
     public exportCurrent(): void {
-        if (!this.editorState || !this.boundsGenerator) return;
-        
-        this.editorState.normalizeToMap(200);
-        this.ensureDerivedUpToDate();
-        
-        const bundle = this.editorState.toBundle();
-        this.config.deps.Serializer.exportToFile(bundle);
+        this.persistence.exportCurrent();
     }
 
     public async importFile(file: File): Promise<void> {
-        if (this.editorState && (this.editorState.centerPath.length > 0 || (this.editorState.decorations?.length ?? 0) > 0)) {
-            if (!window.confirm(`Import "${file.name}"?\n\nThis replaces the current track in the editor. You can undo with Cmd+Z.`)) {
-                return;
-            }
-        }
-        try {
-            const bundle = await this.config.deps.Serializer.importFromFile(file);
-            if (this.editorState && this.editorPath && this.editorUI) {
-                // Snapshot BEFORE replacing so Cmd+Z restores the prior track.
-                this.commitHistory('import-pre');
-                this.editorState.fromBundle(bundle);
-                this.editorPath.setNodes(this.editorState.centerPath);
-                this.editorUI.updateValues(this.editorState);
-                this.commitHistory('import');
-            }
-            this.config.deps.Serializer.saveToLocalStorage(bundle);
-            this.lastSavedAt = this.editorState?.updatedAt ?? null;
-            this.refreshDirtyIndicator();
-            showToast(`Imported: ${bundle.name}`, 'success');
-        } catch (error) {
-            console.error('Failed to import track:', error);
-            showToast(`Import failed: ${error instanceof Error ? error.message : 'unknown error'}`, 'error', 4000);
-        }
+        return this.persistence.importFile(file);
     }
 
     public getFinishSpawn(): { x: number; y: number; angle: number } | null {
