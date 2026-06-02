@@ -13,6 +13,7 @@ import { DecorationRenderer } from "./DecorationRenderer";
 import { DeepBackgroundConfig, DeepBackgroundRenderer } from "./DeepBackgroundRenderer";
 import { RampTrailGL, worldToUV } from "./RampTrailGL";
 import { projectShadowVertex } from "./PointLightGL";
+import { HEIGHT_PER_LAYER } from "./geometry";
 import { liveDebug } from "../debug/LiveDebugStream";
 import { LayerTransitionController } from "../race/LayerTransitionController";
 import type { MountainBlob } from "../editor/mountainMetaball";
@@ -32,7 +33,8 @@ const REMOTE_TRAIL_LAG_MS = REMOTE_INTERPOLATION_DELAY_MS;
  * drawShadowsForOneRamp (warp-surface shadows), so the per-frame
  * shadow physics stays consistent across the two paths.
  */
-const HEIGHT_PER_LAYER = 50;
+// E34.0 — value lives in src/render/geometry.ts; imported at the
+// top of this file alongside the other renderer imports.
 
 /**
  * E27.2 — 2D convex hull via Andrew's monotone chain. Used to wrap the

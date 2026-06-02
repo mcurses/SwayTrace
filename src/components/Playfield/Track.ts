@@ -10,11 +10,7 @@ import { computeMountainBlobs, MountainBlob } from "../../editor/mountainMetabal
 import { pointInPolygon, pointToSegmentDistance } from "../../utils/GeometryUtils";
 import { placeLampsAlongCenterline, StreetLamp } from "../../decor/streetLamps";
 import { PointLightGL, OccluderPolygon, PointLight } from "../../render/PointLightGL";
-
-// E24.4 — KEEP IN SYNC with WorldRenderer's HEIGHT_PER_LAYER. World
-// units of vertical height per integer layer. Used by the lighting
-// bake to position lamps + occluders in 3D for point-light projection.
-const HEIGHT_PER_LAYER_FOR_LIGHTING = 50;
+import { HEIGHT_PER_LAYER as HEIGHT_PER_LAYER_FOR_LIGHTING } from "../../render/geometry";
 const LIGHTING_BAKE_AUTO_THRESHOLD_MS = 200;
 const LIGHTING_BAKE_TIME_KEY_PREFIX = 'lighting_bake_ms__';
 const LIGHTING_BAKE_RES_FACTOR = 0.5; // bake at half-res of map size
