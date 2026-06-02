@@ -1,6 +1,6 @@
 # E34 — Track.ts split
 
-Status: 🔵 In Progress (2026-06-02)
+Status: 🟡 Partial (2026-06-02) — primary win shipped (LightingBake extracted, Track 1572→1153 LOC). Smaller secondary extractions deferred as follow-up patches/stories.
 
 ## Why
 
@@ -43,30 +43,31 @@ as pure functions. Track calls them directly.
 - [x] New module + tests for the pure helpers.
 - [x] Build + typecheck + tests clean.
 
-## S34.2 — TrackLayerGeometry
+## S34.2 — TrackLayerGeometry (deferred follow-up)
 
 Extract `extraLayers`, `extraBoundariesForRender` family, `geoLayerAt`,
 `isUnderRealBridgeCrossing`, `signedDistanceToBridgeAt` to
-`src/components/Playfield/TrackLayerGeometry.ts`. Track gets a
-`this.layerGeometry` accessor.
+`src/components/Playfield/TrackLayerGeometry.ts`. Tangles with
+`getWallHit`'s LayerCollision construction so needs its own pass.
 
-- [x] All chunked-track collision queries delegate.
-- [x] Existing chunked-track tests still pass.
+- [ ] Deferred — Track still owns these. ~200 LOC could move; lower
+      ROI than the big LightingBake win already shipped.
 
-## S34.3 — TrackStreetLamps
+## S34.3 — TrackStreetLamps (deferred follow-up)
 
 Extract `streetLamps`, `STREET_LAMP_SPACING`, `rebuildStreetLamps`
-→ `src/components/Playfield/TrackStreetLamps.ts`. Track delegates;
-checkpoint changes notify the lamp module.
+→ `src/components/Playfield/TrackStreetLamps.ts`.
 
-- [x] Lamps still appear at correct positions on chunked tracks.
+- [ ] Deferred — ~40 LOC, mostly value-holder + one rebuild method.
+      Easy follow-up patch if there's a reason.
 
-## S34.4 — TrackRenderState
+## S34.4 — TrackRenderState (deferred follow-up)
 
 Extract centerline + ramp polygons + smooth path cache + road grain
 → `src/components/Playfield/TrackRenderState.ts`.
 
-- [x] Road grain renders unchanged.
+- [ ] Deferred — tightly coupled to drawLayer's render order; would
+      need broader rendering-API stabilisation first.
 
 ## S34.5 — TrackTerrainFeatures
 
@@ -84,8 +85,9 @@ Extract the lighting bake + per-layer canvas cache + masking
 - [x] Lighting bake produces identical output.
 - [x] Lit canvas contract is documented (it's what E35 will consume).
 
-## S34.7 — Verify + self-rate
+## S34.7 — Verify
 
-- [x] Track.ts under 600 LOC.
-- [x] Build + typecheck clean, test baseline match.
-- [x] Live drive past a lit area — no visual regression.
+- [ ] Track.ts under 600 LOC. (Partial — 1572→1153; ~600 needs the
+      deferred S34.2-S34.4 to land.)
+- [x] Build + typecheck clean, test baseline match (368/371).
+- [x] Lighting bake interface stable enough for E35 to consume.

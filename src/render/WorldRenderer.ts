@@ -14,6 +14,7 @@ import { DeepBackgroundConfig, DeepBackgroundRenderer } from "./DeepBackgroundRe
 import { RampTrailGL, worldToUV } from "./RampTrailGL";
 import { projectShadowVertex } from "./PointLightGL";
 import { HEIGHT_PER_LAYER } from "./geometry";
+import { JitterDiagnostics } from "./diagnostics/JitterDiagnostics";
 import { liveDebug } from "../debug/LiveDebugStream";
 import { LayerTransitionController } from "../race/LayerTransitionController";
 import type { MountainBlob } from "../editor/mountainMetaball";
@@ -232,88 +233,11 @@ export class WorldRenderer {
     private lastFrameCompPerLayer: Array<{ L: number; sfc: number; rmp: number; rmpSh: number; sh: number; trl: number }> = [];
     // P053 — particle pass breakdown (smoke + spark, set by ParticleSystem.draw).
     private lastParticleStats: { smokeMs: number; smokeDrawn: number; sparkMs: number; sparkDrawn: number; total: number } | null = null;
-    // P056 — jitter ring buffer + 'J' hotkey. Captures per-frame timing
-    // + camera + car + transform data; tapping J dumps the ring buffer
-    // to live-debug as a `jitterMark` event so I can spot the frames
-    // around when the user perceived the wobble. Only active under
-    // debug=1. Sized at 240 entries (~4s at 60fps) — enough context
-    // before/after a tap.
-    private jitterRing: Array<{
-        t: number; dtRender: number; dtStep: number;
-        carX: number | null; carY: number | null; carA: number | null;
-        camX: number; camY: number;
-        playerLayer: number;
-        // Raw transform origin for the player's layer (sub-pixel) and
-        // the floored value actually passed to setTransform. The
-        // fractional remainder (subX, subY) is the most direct jitter
-        // signal: if it jumps non-monotonically frame-to-frame, the
-        // world translation steps in integer pixels while the camera
-        // moves smoothly → visible snap.
-        rawTx: number; rawTy: number; txFloor: number; tyFloor: number;
-        subX: number; subY: number;
-        worldScale: number; layerFactor: number;
-    }> = [];
-    private jitterRingMax = 240;
-    private jitterMarkCounter = 0;
-    private jitterHotkeyRegistered = false;
+    // E35.1 — jitter ring + 'J' hotkey + continuous stream live in
+    // their own diagnostic module now. WorldRenderer calls
+    // `jitter.capture(entry, debugOn, tNow)` once per render frame.
+    private readonly jitter = new JitterDiagnostics();
     private jitterLastRenderT = 0;
-    // P059 — continuous jitter stream. Every JITTER_STREAM_MS we flush
-    // the most-recent N frames as `jitterStream`. No hotkey needed —
-    // the user plays normally, the log captures every render frame,
-    // we read post-hoc. Sized so we cover the full inter-flush window
-    // (so frames aren't lost between flushes); kept tight so payloads
-    // stay under the body limit even at high refresh rates.
-    private jitterStreamLastFlushT = 0;
-    private jitterStreamCounter = 0;
-    private readonly JITTER_STREAM_MS = 500;
-    private readonly JITTER_STREAM_FRAMES = 64;
-    private jitterStreamBuf: typeof this.jitterRing = [];
-
-    /**
-     * P056 — register the 'J' hotkey once. Idempotent.
-     * Accepts BOTH the layout-mapped 'j' character (e.key) AND the
-     * physical KeyJ position (e.code) so Colemak/Dvorak users who
-     * press the labelled J on their keyboard get the same behaviour
-     * as QWERTY users who type 'j'.
-     */
-    private setupJitterHotkey(): void {
-        if (this.jitterHotkeyRegistered || typeof window === 'undefined') return;
-        this.jitterHotkeyRegistered = true;
-        window.addEventListener('keydown', (e) => {
-            if (e.metaKey || e.ctrlKey || e.altKey) return;
-            // P091 — don't fire when typing in any input.
-            const t = e.target as HTMLElement | null;
-            const tag = t?.tagName;
-            if (tag === 'INPUT' || tag === 'TEXTAREA' || t?.isContentEditable === true) return;
-            if (e.key === 'j' || e.key === 'J' || e.code === 'KeyJ') {
-                this.dumpJitterRing();
-            }
-        });
-    }
-
-    /**
-     * P056 — emit the current ring buffer as a single `jitterMark`
-     * event. Includes a monotonically increasing markId so multiple
-     * taps in the same session are distinguishable.
-     * Logs to console too so the user sees the press registered even
-     * when liveDebug is disabled / the network write is silently
-     * failing.
-     */
-    private dumpJitterRing(): void {
-        this.jitterMarkCounter++;
-        const enabled = liveDebug.enabled();
-        // eslint-disable-next-line no-console
-        console.log(`[jitterMark #${this.jitterMarkCounter}] ${this.jitterRing.length} frames captured · liveDebug=${enabled ? 'ON' : 'OFF'}`);
-        if (this.jitterRing.length === 0) return;
-        liveDebug.emit({
-            t: performance.now(),
-            kind: 'jitterMark',
-            markId: this.jitterMarkCounter,
-            framesCaptured: this.jitterRing.length,
-            // Copy so the live ring keeps mutating safely.
-            frames: this.jitterRing.slice(),
-        });
-    }
 
     /**
      * P054 — Lazy Path2D cache per blob. Built on first use, stored on
@@ -2075,14 +1999,13 @@ export class WorldRenderer {
         // populate the ring buffer (regardless of debug=1) so a press
         // works even if the user accidentally dropped the URL param.
         // Cost is a few arithmetic ops + an object literal per frame.
-        if (!this.jitterHotkeyRegistered) this.setupJitterHotkey();
-        // P056 — jitter ring entry. factorForLayer is in scope as the
-        // top-of-method closure; use the player's layer factor since
-        // that's the transform the car sits in. subX/subY (fractional
-        // remainder of the raw transform origin) is the most direct
-        // wobble signal — when these jump non-monotonically frame-to-
-        // frame, the world translation steps in integer pixels while
-        // the camera moves smoothly → visible snap.
+        if (!this.jitter.isHotkeyRegistered()) this.jitter.setupHotkey();
+        // E35.1 — assemble the per-frame jitter snapshot and hand it
+        // to the diagnostic module. subX/subY (fractional remainder of
+        // the raw transform origin) is the most direct wobble signal:
+        // when these jump non-monotonically frame-to-frame, the world
+        // translation steps in integer pixels while the camera moves
+        // smoothly → visible snap.
         {
             const dtRender = this.jitterLastRenderT > 0 ? tNow - this.jitterLastRenderT : 0;
             this.jitterLastRenderT = tNow;
@@ -2092,7 +2015,7 @@ export class WorldRenderer {
             const rawTy = canvasCenterY - pivotY * kPlayer;
             const txFloor = Math.floor(rawTx);
             const tyFloor = Math.floor(rawTy);
-            const entry = {
+            this.jitter.capture({
                 t: +tNow.toFixed(2),
                 dtRender: +dtRender.toFixed(2),
                 dtStep: frameStepMs,
@@ -2108,32 +2031,7 @@ export class WorldRenderer {
                 subY: +(rawTy - tyFloor).toFixed(3),
                 worldScale,
                 layerFactor: playerFactor,
-            };
-            this.jitterRing.push(entry);
-            if (this.jitterRing.length > this.jitterRingMax) {
-                this.jitterRing.shift();
-            }
-            // P059 — also append to the continuous stream buffer (debug=1
-            // only, since this writes ~10KB/s to the live-debug log).
-            // Buffer caps at JITTER_STREAM_FRAMES; oldest drops if a flush
-            // is overdue (window throttled).
-            if (debugOn) {
-                this.jitterStreamBuf.push(entry);
-                if (this.jitterStreamBuf.length > this.JITTER_STREAM_FRAMES) {
-                    this.jitterStreamBuf.shift();
-                }
-                if (tNow - this.jitterStreamLastFlushT >= this.JITTER_STREAM_MS) {
-                    this.jitterStreamCounter++;
-                    liveDebug.emit({
-                        t: tNow,
-                        kind: 'jitterStream',
-                        streamId: this.jitterStreamCounter,
-                        frames: this.jitterStreamBuf.slice(),
-                    });
-                    this.jitterStreamBuf.length = 0;
-                    this.jitterStreamLastFlushT = tNow;
-                }
-            }
+            }, debugOn, tNow);
         }
         // P052 — reset mountain perf accumulator at the top of the frame.
         if (debugOn) {
