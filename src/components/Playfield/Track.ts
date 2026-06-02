@@ -15,21 +15,10 @@ import { closestPointOnLine, computeSignedArea } from "./trackGeometryQueries";
 import { TrackTerrainFeatures } from "./TrackTerrainFeatures";
 import { TrackLightingBake } from "./TrackLightingBake";
 import { TrackLayerGeometry, LayerCollision } from "./TrackLayerGeometry";
+import { TrackRenderState } from "./TrackRenderState";
 const LIGHTING_BAKE_AUTO_THRESHOLD_MS = 200;
 const LIGHTING_BAKE_TIME_KEY_PREFIX = 'lighting_bake_ms__';
 const LIGHTING_BAKE_RES_FACTOR = 0.5; // bake at half-res of map size
-
-// E17 — road grain tuning. Tweak here for global look adjustments.
-const GRAIN_STRIDE = 1;                  // every Nth centerline sample
-const GRAIN_DASH: [number, number] = [12, 7];
-const GRAIN_LINE_WIDTH = 1.5;
-const GRAIN_CENTER_ALPHA = 0.22;         // peak alpha at the road's centerline
-const GRAIN_EDGE_ALPHA = 0.0;            // fades to fully transparent at the road edges
-// Slightly lighter than the road fill rgb(60,60,60) so ticks read as
-// "highlight" rather than "shadow" against the road. Keep this close
-// to the road colour — too bright and it looks like a debug overlay.
-const GRAIN_RGB = '110,110,110';
-
 
 /**
  * E18.4 — build the per-canvas carve quad for one ramp polygon.
@@ -135,12 +124,10 @@ class Track {
     // E34.5 — terrain feature state lives in its own module.
     // Track exposes setTerrainFeatures + getters as facade methods.
     private terrain = new TrackTerrainFeatures();
-    // E12.2 — centerline samples (world units) + their bridgeOver / layer
-    // annotations, captured at chunker run-time and forwarded by Game so
-    // the runtime can ask "what layer am I heading into?" without
-    // re-running the chunker per frame.
-    private centerlineSamples: { x: number; y: number }[] = [];
-    private centerlineAnnotations: SampleAnnotation[] = [];
+    // E34.4 — render-side state (centerline samples + annotations + width
+    // metadata, ramp polygons, smooth path cache, road-grain renderer)
+    // extracted to TrackRenderState. Track exposes facade methods.
+    private renderState = new TrackRenderState();
     // E24.1 / E34.3 — auto-placed street lamps along the centerline.
     // Owned by TrackStreetLamps; Track exposes a facade getter and
     // calls `rebuild` whenever the centerline / annotations refresh.
@@ -152,24 +139,6 @@ class Track {
     // lamp + centerline extent so we don't trust the bundle's
     // potentially-too-small mapSize.
     private lightingWorldRect: { x: number; y: number; w: number; h: number } | null = null;
-    // E17 — width metadata for road grain. halfWidth in world units;
-    // widthSeries is per-sample multipliers from EditorState's
-    // widthProfile (so per-node widthScale survives into the grain).
-    private centerlineHalfWidth: number = 0;
-    private centerlineWidthSeries: number[] = [];
-    // E18.4 — ramp metadata (world units). Each entry's `polygon` is a
-    // 4-vertex quad (vertex order from buildSeamPolygon: v0/v3 on
-    // fromLayer side, v1/v2 on toLayer side). drawLayer derives a
-    // per-canvas carve polygon that extends `renderExtension` units
-    // toward the *opposite* layer, so the chunker's 2-sample ribbon
-    // overlap is hidden without the visible ramp overlay chewing into
-    // either neighbor road.
-    private rampPolygons: { polygon: number[][]; fromLayer: number; toLayer: number; renderExtension: number; }[] = [];
-    
-    // Smooth rendering cache
-    private smoothPath: Path2D | null = null;
-    private smoothTension: number = 0.5;
-    private useSmoothRendering: boolean = true;
 
     constructor(name: string,trackCtx: CanvasRenderingContext2D, mapSize: Dimensions, boundaries: number[][][]) {
         this.mapSize = mapSize;
@@ -221,8 +190,8 @@ class Track {
         this.inwardSign = this.ringAreas.map(area => area >= 0 ? 1 : -1); // CCW => +1
         
         // Rebuild cached smooth path for rendering
-        this.rebuildSmoothPath();
-        
+        this.renderState.rebuildSmoothPath(this.boundaries);
+
         this.computeCheckpoints();
         this.draw(ctx);
     }
@@ -352,11 +321,7 @@ class Track {
      * arrays to clear.
      */
     public setCenterlineAnnotations(samples: { x: number; y: number }[], annotations: SampleAnnotation[]): void {
-        if (samples.length !== annotations.length) {
-            throw new Error(`setCenterlineAnnotations: samples (${samples.length}) and annotations (${annotations.length}) length mismatch`);
-        }
-        this.centerlineSamples = samples;
-        this.centerlineAnnotations = annotations;
+        this.renderState.setCenterline(samples, annotations);
         // E24.1 — recompute lamp placements whenever the centerline +
         // annotations are refreshed. Cheap: O(samples) arc walk.
         this.rebuildStreetLamps();
@@ -368,8 +333,7 @@ class Track {
      * alongside setCenterlineAnnotations from Game.applyExtraRegions.
      */
     public setCenterlineWidths(halfWidthWorld: number, widthSeries: number[]): void {
-        this.centerlineHalfWidth = halfWidthWorld;
-        this.centerlineWidthSeries = widthSeries;
+        this.renderState.setCenterlineWidths(halfWidthWorld, widthSeries);
     }
 
     /**
@@ -378,11 +342,7 @@ class Track {
      * must not mutate them.
      */
     public getCenterlineForSpawn(): { samples: { x: number; y: number }[]; widthSeries: number[]; halfWidth: number } {
-        return {
-            samples: this.centerlineSamples,
-            widthSeries: this.centerlineWidthSeries,
-            halfWidth: this.centerlineHalfWidth,
-        };
+        return this.renderState.getCenterlineForSpawn();
     }
 
     /**
@@ -408,7 +368,7 @@ class Track {
 
     /** P084 — ramp polygons (for the night-light clip in compositeTrack). */
     public getRampPolygons(): ReadonlyArray<{ polygon: number[][]; fromLayer: number; toLayer: number; renderExtension: number }> {
-        return this.rampPolygons;
+        return this.renderState.rampPolygons;
     }
 
     // E34.6 — lighting accessors delegate to the bake module.
@@ -447,31 +407,32 @@ class Track {
             streetLamps: this.lampsModule.getLamps(),
             mapSize: this.mapSize,
             roadLayers: this.getRoadLayers(),
-            centerlineSamples: this.centerlineSamples,
+            centerlineSamples: this.renderState.centerlineSamples,
             boundaries: this.boundaries,
             suppressPrimary: this.layerGeo.isPrimarySuppressed(),
             extraBoundariesForRender: this.layerGeo.getBoundariesForRender(),
             extraLayerForRender: this.layerGeo.getLayerForRender(),
             extraBridgeOverForRender: this.layerGeo.getBridgeOverForRender(),
-            rampPolygons: this.rampPolygons,
+            rampPolygons: this.renderState.rampPolygons,
             trackName: this.lightingTrackName,
             force,
         });
     }
 
     private rebuildStreetLamps(): void {
+        const samples = this.renderState.centerlineSamples;
         // widthSeries / annotations may lag the samples install briefly;
         // fall back to constant-1 / layer-0 if they haven't arrived yet.
-        const ws = this.centerlineWidthSeries.length === this.centerlineSamples.length
-            ? this.centerlineWidthSeries
-            : this.centerlineSamples.map(() => 1);
-        const ann = this.centerlineAnnotations.length === this.centerlineSamples.length
-            ? this.centerlineAnnotations
-            : this.centerlineSamples.map(() => ({ layer: 0, bridgeOver: false } as SampleAnnotation));
+        const ws = this.renderState.centerlineWidthSeries.length === samples.length
+            ? this.renderState.centerlineWidthSeries
+            : samples.map(() => 1);
+        const ann = this.renderState.centerlineAnnotations.length === samples.length
+            ? this.renderState.centerlineAnnotations
+            : samples.map(() => ({ layer: 0, bridgeOver: false } as SampleAnnotation));
         this.lampsModule.rebuild({
-            samples: this.centerlineSamples,
+            samples,
             widthSeries: ws,
-            halfWidth: this.centerlineHalfWidth || 60,
+            halfWidth: this.renderState.centerlineHalfWidth || 60,
             annotations: ann.map(a => ({ layer: a.layer })),
             // E25.2 — checkpoints carry the actual road-edge
             // intersections (cp.a + cp.b), so the placer can put
@@ -601,7 +562,7 @@ class Track {
     public setRampPolygons(
         ramps: { polygon: number[][]; fromLayer: number; toLayer: number; renderExtension: number; }[],
     ): void {
-        this.rampPolygons = ramps;
+        this.renderState.setRampPolygons(ramps);
     }
 
     /**
@@ -622,12 +583,13 @@ class Track {
         const layers = this.layerGeo.getLayerForRender();
         const strokesArr = this.layerGeo.getStrokesForRender();
         const primarySuppressed = this.layerGeo.isPrimarySuppressed();
+        const rs = this.renderState;
 
         // Pass 1 — fills (no clipping; fill extends under higher bridges
         // so the lower road is visible when the bridge fades on approach).
         if (targetLayer === 0 && !primarySuppressed) {
-            if (this.useSmoothRendering && this.smoothPath) {
-                ctx.fill(this.smoothPath, 'evenodd');
+            if (rs.useSmoothRendering && rs.smoothPath) {
+                ctx.fill(rs.smoothPath, 'evenodd');
             } else {
                 drawPolylineShape(ctx, this.boundaries, 1);
             }
@@ -640,14 +602,14 @@ class Track {
         // the LOW road, so this legacy cue is redundant cruft now.
         for (let i = 0; i < bounds.length; i++) {
             if ((layers[i] ?? 0) !== targetLayer) continue;
-            const path = drawCRSplinePath(bounds[i], 1, this.smoothTension);
+            const path = drawCRSplinePath(bounds[i], 1, rs.smoothTension);
             ctx.fill(path, 'evenodd');
         }
 
         // E17 — road grain. Painted on the road fill but BELOW walls
         // so wall strokes stay crisp. Clipped to this layer's road
         // shape so ticks don't bleed outside the asphalt.
-        this.drawRoadGrain(ctx, targetLayer);
+        rs.drawRoadGrain(ctx, targetLayer, this.layerGeo);
 
         // Pass 2 — walls, clipped to the area NOT covered by any HIGHER
         // layer's chunk. Without this, a layer-0 wall passing under a
@@ -657,7 +619,7 @@ class Track {
         const higherPaths: Path2D[] = [];
         for (let i = 0; i < bounds.length; i++) {
             if ((layers[i] ?? 0) <= targetLayer) continue;
-            higherPaths.push(drawCRSplinePath(bounds[i], 1, this.smoothTension));
+            higherPaths.push(drawCRSplinePath(bounds[i], 1, rs.smoothTension));
         }
         if (higherPaths.length > 0) {
             ctx.save();
@@ -668,8 +630,8 @@ class Track {
         }
 
         if (targetLayer === 0 && !primarySuppressed) {
-            if (this.useSmoothRendering && this.smoothPath) {
-                ctx.stroke(this.smoothPath);
+            if (rs.useSmoothRendering && rs.smoothPath) {
+                ctx.stroke(rs.smoothPath);
             }
         }
         for (let i = 0; i < bounds.length; i++) {
@@ -677,10 +639,10 @@ class Track {
             const strokes = strokesArr[i];
             if (strokes) {
                 for (const line of strokes) {
-                    ctx.stroke(drawCRSplineOpen(line, 1, this.smoothTension));
+                    ctx.stroke(drawCRSplineOpen(line, 1, rs.smoothTension));
                 }
             } else {
-                const path = drawCRSplinePath(bounds[i], 1, this.smoothTension);
+                const path = drawCRSplinePath(bounds[i], 1, rs.smoothTension);
                 ctx.stroke(path);
             }
         }
@@ -696,11 +658,11 @@ class Track {
         // (which always pokes past the seam into the other layer's
         // territory) is removed without the visible warp ever crossing
         // back into this canvas's legitimate road area.
-        if (this.rampPolygons.length > 0) {
+        if (rs.rampPolygons.length > 0) {
             ctx.save();
             ctx.globalCompositeOperation = 'destination-out';
             ctx.fillStyle = '#000';
-            for (const ramp of this.rampPolygons) {
+            for (const ramp of rs.rampPolygons) {
                 const poly = ramp.polygon;
                 if (poly.length < 4) continue;
                 const isFromCanvas = ramp.fromLayer === targetLayer;
@@ -715,89 +677,6 @@ class Track {
             }
             ctx.restore();
         }
-    }
-
-    /**
-     * E17 — paint dense perpendicular dashed ticks on the road, one per
-     * `GRAIN_STRIDE`-th centerline sample. Each tick spans the full road
-     * width with a symmetric centre-bright gradient + dashed pattern so
-     * it reads as a subtle directional anchor rather than a debug line.
-     *
-     * Clipped to this layer's road shape so ticks don't poke past the
-     * walls. Silent no-op when centerline metadata isn't installed yet
-     * (e.g. first frame of a fresh track before applyExtraRegions runs).
-     */
-    private drawRoadGrain(ctx: CanvasRenderingContext2D, targetLayer: number): void {
-        if (this.centerlineSamples.length < 3) return;
-        if (this.centerlineHalfWidth <= 0) return;
-
-        // Build the clip path: union of every road path that belongs to
-        // this layer. Without it the ticks would bleed onto transparent
-        // pixels outside the road shape, which then composite onto the
-        // background as faint stray lines.
-        const clipPath = new Path2D();
-        let hasClip = false;
-        if (targetLayer === 0 && !this.layerGeo.isPrimarySuppressed()) {
-            if (this.useSmoothRendering && this.smoothPath) {
-                clipPath.addPath(this.smoothPath);
-                hasClip = true;
-            }
-        }
-        const bounds = this.layerGeo.getBoundariesForRender();
-        const layers = this.layerGeo.getLayerForRender();
-        for (let i = 0; i < bounds.length; i++) {
-            if ((layers[i] ?? 0) !== targetLayer) continue;
-            clipPath.addPath(drawCRSplinePath(bounds[i], 1, this.smoothTension));
-            hasClip = true;
-        }
-        if (!hasClip) return;
-
-        ctx.save();
-        ctx.clip(clipPath, 'evenodd');
-        ctx.setLineDash(GRAIN_DASH);
-        ctx.lineWidth = GRAIN_LINE_WIDTH;
-        ctx.lineCap = 'butt';
-
-        const samples = this.centerlineSamples;
-        const annotations = this.centerlineAnnotations;
-        const halfWidth = this.centerlineHalfWidth;
-        const widths = this.centerlineWidthSeries;
-        const N = samples.length;
-
-        for (let i = 0; i < N; i += GRAIN_STRIDE) {
-            if ((annotations[i]?.layer ?? 0) !== targetLayer) continue;
-
-            // Tangent at sample i — use neighbours so curves don't get
-            // a perpendicular relative to a degenerate single edge.
-            const prev = samples[(i - 1 + N) % N];
-            const next = samples[(i + 1) % N];
-            let tx = next.x - prev.x;
-            let ty = next.y - prev.y;
-            const tLen = Math.hypot(tx, ty);
-            if (tLen === 0) continue;
-            tx /= tLen; ty /= tLen;
-
-            const w = halfWidth * (widths[i] ?? 1);
-            const nx = -ty, ny = tx;
-            const p = samples[i];
-            const ax = p.x + nx * w, ay = p.y + ny * w;
-            const bx = p.x - nx * w, by = p.y - ny * w;
-
-            // Center-bright symmetric gradient: 0 → CENTER_ALPHA → 0.
-            const grad = ctx.createLinearGradient(ax, ay, bx, by);
-            grad.addColorStop(0,   `rgba(${GRAIN_RGB},${GRAIN_EDGE_ALPHA})`);
-            grad.addColorStop(0.5, `rgba(${GRAIN_RGB},${GRAIN_CENTER_ALPHA})`);
-            grad.addColorStop(1,   `rgba(${GRAIN_RGB},${GRAIN_EDGE_ALPHA})`);
-            ctx.strokeStyle = grad;
-
-            ctx.beginPath();
-            ctx.moveTo(ax, ay);
-            ctx.lineTo(bx, by);
-            ctx.stroke();
-        }
-
-        ctx.setLineDash([]);
-        ctx.restore();
     }
 
     /**
@@ -900,11 +779,12 @@ class Track {
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
 
+        const rs = this.renderState;
         if (!this.layerGeo.isPrimarySuppressed()) {
-            if (this.useSmoothRendering && this.smoothPath) {
+            if (rs.useSmoothRendering && rs.smoothPath) {
                 // Even-odd rule keeps inner rings as holes
-                ctx.fill(this.smoothPath, 'evenodd');
-                ctx.stroke(this.smoothPath);
+                ctx.fill(rs.smoothPath, 'evenodd');
+                ctx.stroke(rs.smoothPath);
             } else {
                 drawPolylineShape(ctx, this.boundaries, 1);
             }
@@ -923,7 +803,7 @@ class Track {
         const shadowOffset = 14; // world units; reads as a clear drop at any zoom
         for (let i = 0; i < bounds.length; i++) {
             const layer = layersArr[i] ?? 0;
-            const path = drawCRSplinePath(bounds[i], 1, this.smoothTension);
+            const path = drawCRSplinePath(bounds[i], 1, rs.smoothTension);
             if (layer > 0) {
                 ctx.save();
                 ctx.translate(shadowOffset, shadowOffset);
@@ -942,10 +822,10 @@ class Track {
             const strokes = strokesArr[i];
             if (strokes) {
                 for (const line of strokes) {
-                    ctx.stroke(drawCRSplineOpen(line, 1, this.smoothTension));
+                    ctx.stroke(drawCRSplineOpen(line, 1, rs.smoothTension));
                 }
             } else {
-                const path = drawCRSplinePath(bounds[i], 1, this.smoothTension);
+                const path = drawCRSplinePath(bounds[i], 1, rs.smoothTension);
                 ctx.stroke(path);
             }
         }
@@ -1007,26 +887,13 @@ class Track {
         return closestPointOnLine(start, end, point);
     }
 
-    private rebuildSmoothPath(): void {
-        // Build a single cached path for all rings at scale 1 (world units)
-        if (!this.boundaries || this.boundaries.length === 0) {
-            this.smoothPath = null;
-            return;
-        }
-        this.smoothPath = drawCRSplinePath(this.boundaries, 1, this.smoothTension);
-    }
-
     // Optional public setters for runtime tuning:
     setSmoothTension(t: number): void {
-        // clamp to a sensible range
-        const clamped = Math.max(0, Math.min(1, t));
-        if (clamped === this.smoothTension) return;
-        this.smoothTension = clamped;
-        this.rebuildSmoothPath();
+        this.renderState.setSmoothTension(t, this.boundaries);
     }
 
     setUseSmoothRendering(use: boolean): void {
-        this.useSmoothRendering = !!use;
+        this.renderState.setUseSmoothRendering(use);
     }
 
     // E34.1 — pure helper moved to `./trackGeometryQueries`. Thin
