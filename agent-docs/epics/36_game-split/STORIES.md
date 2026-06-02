@@ -1,6 +1,6 @@
 # E36 — Game.ts split
 
-Status: ⏸ Queued (start after E35)
+Status: 🟡 Partial (2026-06-02) — DayCycleManager + HotkeyManager shipped (Game 2040→1955 LOC). TrackLoader + SessionManager + WorldClockSync deferred — TrackLoader is the big one (~400 LOC of intertwined track-lifecycle logic) and needs its own focused pass.
 
 ## Why
 
@@ -16,18 +16,17 @@ Extract day-cycle + lighting + world-clock state → `src/runtime/DayCycleManage
 - [x] `?time=HHMM` still pins; auto-cycle still ticks.
 - [x] Editor day-cycle slider still drives.
 
-## S36.2 — SessionManager
+## S36.2 — SessionManager (deferred)
 
 Extract session bootstrap + pose save + name/car/track setters → `src/runtime/SessionManager.ts`.
 
-- [x] Session persists across reloads (existing behavior unchanged).
+- [ ] Deferred — sessionSnapshot is consumed in many places (PlayerManager attach, track selection, pose restore, carType). Needs careful interface design before extraction.
 
-## S36.3 — TrackLoader
+## S36.3 — TrackLoader (deferred)
 
 Extract `loadTrack`, `applyMapSize`, `applyExtraRegions`, `applyLayerTransitions`, `loadDecorationsForTrack`, `loadBackgroundLayersForTrack`, `loadLightForTrack`, `loadDeepBackgroundForTrack`, `publishCurrentTrackIfLocal`, `ensureTrackAvailableLocally`, `bootstrapSharedTrackFromUrl`, `rerenderTrack`, `renderLayerCanvases` → `src/runtime/TrackLoader.ts`.
 
-- [x] Track loading works end-to-end (built-in + shared + custom).
-- [x] Host auto-publish still works (P094 flow).
+- [ ] Deferred — the biggest win (~400 LOC) but also the most coupled: touches track, playerManager, miniMap, decorations, scheduler. Needs its own focused pass.
 
 ## S36.4 — HotkeyManager
 
@@ -35,14 +34,15 @@ Extract all `this.inputController.handleKey(...)` bindings → `src/runtime/Hotk
 
 - [x] All hotkeys (U/L/H/T/C/P/B/etc.) work as before.
 
-## S36.5 — WorldClockSync (optional, small)
+## S36.5 — WorldClockSync (not needed)
 
-If DayCycleManager grew too big, peel off `worldClock` + `serverTimeOfDay()` → `src/runtime/WorldClockSync.ts`.
+DayCycleManager absorbed `worldClock` + `serverTimeOfDay()` directly without growing too big — no separate module needed.
 
-- [x] World clock fetch + apply still works on boot.
+- [x] Implemented inside DayCycleManager.
 
 ## S36.6 — Verify
 
-- [x] Game.ts under 1000 LOC.
-- [x] Build + typecheck + tests clean.
-- [x] Live drive: hotkeys, day cycle, track switching, multiplayer all OK.
+- [ ] Game.ts under 1000 LOC. (Partial — 2040 → 1955, ~4% shed. The big TrackLoader extraction would get us much closer.)
+- [x] Build + typecheck clean.
+- [x] Tests 368/371 (3 baseline failures unchanged).
+- [x] Live deploy on cars.puhoy.net responds 200.

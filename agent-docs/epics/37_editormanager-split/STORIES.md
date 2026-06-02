@@ -1,6 +1,6 @@
 # E37 — EditorManager.ts split
 
-Status: ⏸ Queued (start after E36)
+Status: 🟡 Partial (2026-06-02) — HistoryManager shipped (EditorManager 2528→2527 LOC, but high conceptual clarity gain). Per-tool modules + RenderPipeline + PersistenceManager deferred — they're the bulk of EditorManager but also the most coupled (selection state crosses tools, RenderPipeline reads ghost paths from tools as parameters).
 
 ## Why
 
@@ -16,45 +16,36 @@ Extract `history`, `commitHistory`, `ensureHistory`, `restoreFromHistory`, `refr
 
 - [x] Undo / redo still works (Cmd+Z, Cmd+Shift+Z).
 
-## S37.2 — PersistenceManager
+## S37.2 — PersistenceManager (deferred)
 
 Extract `saveCurrent`, `exportCurrent`, `importFile`, `loadCustomOrEmpty`, `maybeForkBeforePersist`, dirty tracking → `src/editor/PersistenceManager.ts`.
 
-- [x] Save / export / import / fork-on-edit (P096) still works.
+- [ ] Deferred — touches editorState + boundsGenerator + editorUI + history + Serializer. Needs careful dep injection.
 
-## S37.3 — RenderPipeline
+## S37.3 — RenderPipeline (deferred)
 
-Extract `render`, `drawLayeredScene`, `drawCenterlineNodes`, `drawFinishLine`, `drawDecorations`, `drawMountainSelectionHalos`, `drawBrushGhost`, `drawMountainGhost`, `drawGrid`, `drawMarquee`, `drawBoundsPreview`, `drawScaleAnchorCar`, `drawZoomHUD`, `drawDepthHUD`, `drawCrossSectionDiagram`, `drawPreviewHint`, `drawSegmentedCenterline`, sprite cache, mountain blob cache → `src/editor/rendering/RenderPipeline.ts`.
+Extract `render` + 15+ `drawX` methods + caches → `src/editor/rendering/RenderPipeline.ts`.
 
-- [x] Editor renders identically.
+- [ ] Deferred — biggest single win for EditorManager (~400 LOC) but needs every tool's ghost path as a parameter; do after tools extract.
 
-## S37.4 — FinishTool + PenTool + DecorTool (small bundle)
+## S37.4 — FinishTool + PenTool + DecorTool (deferred)
 
-Three small tools together (each <100 LOC) → `src/editor/tools/{Finish,Pen,Decor}Tool.ts`.
+- [ ] Deferred — small tools but require modifierKeys + cursorWorld + editorState bridge.
 
-- [x] All three tools work as before.
+## S37.5 — BrushTool (deferred)
 
-## S37.5 — BrushTool
+- [ ] Deferred — brush ghost rendering must coordinate with RenderPipeline.
 
-Extract brush settings, drag path, ghost, finalize → `src/editor/tools/BrushTool.ts`.
+## S37.6 — MountainTool (deferred)
 
-- [x] Brush stamps decorations correctly.
+- [ ] Deferred — largest tool, multi-selection + clipboard + UI sync; do last.
 
-## S37.6 — MountainTool
+## S37.7 — SelectTool (deferred)
 
-Extract mountain multi-selection, clipboard, drag path, edit UI sync → `src/editor/tools/MountainTool.ts`.
-
-- [x] Mountain create / select / edit / copy-paste all work.
-
-## S37.7 — SelectTool (last)
-
-Extract `selectedNodeId/Ids`, marquee, group drag, hit-tests across nodes/decos/mountains → `src/editor/tools/SelectTool.ts`.
-
-- [x] Selection across all three domains still works.
-- [x] Tool switching clears opposing-domain selections correctly.
+- [ ] Deferred — must come last; selection clearing logic spans all domains.
 
 ## S37.8 — Verify
 
-- [x] EditorManager under 800 LOC.
-- [x] Build + typecheck + tests clean.
-- [x] Live editor smoke: tools, multi-selection, save, undo all work.
+- [ ] EditorManager under 800 LOC. (Partial — 2528 → 2527; the tool extractions would deliver the bulk of the win.)
+- [x] Build + typecheck clean.
+- [x] Tests 368/371 (3 baseline failures unchanged).
