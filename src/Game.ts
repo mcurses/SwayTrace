@@ -76,6 +76,11 @@ if (typeof window !== 'undefined') {
     } catch (_) { /* ignore */ }
 }
 
+// P099 — `?time=HHMM` pins the day cycle. Parser lives in its own
+// module so it's testable without importing Game.ts (which pulls in
+// @mantine/core CSS via the editor adapter chain).
+import { parseTimeQueryParam } from './runtime/parseTimeQueryParam';
+
 class Game {
     canvasSize: Dimensions;
     miniMapDimensions: Dimensions;
@@ -598,9 +603,20 @@ class Game {
 
         // Initialize mode management first
         this.initializeModeManagement();
-        
+
         // Then load the track
         this.loadTrack(this.session.trackName);
+
+        // P099 — `?time=HHMM` URL pin. Done after loadTrack so the
+        // first frame already reflects the requested time-of-day
+        // (lighting recompute happens on the next tick).
+        if (typeof window !== 'undefined') {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const pinned = parseTimeQueryParam(params.get('time'));
+                if (pinned !== null) this.setTimeOfDayOverride(pinned);
+            } catch (_) { /* ignore — URL parsing failures shouldn't block boot */ }
+        }
 
         // Initialize world renderer
         this.worldRenderer = new WorldRenderer({
