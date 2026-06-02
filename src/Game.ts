@@ -46,7 +46,7 @@ import type { TrackDecoration, LayerTransition, TrackRegion } from "./editor/Edi
 import { LayerTransitionController } from "./race/LayerTransitionController";
 import { chunkByLayer, generateCheckpointsFromCenterline } from "./editor/LayerChunker";
 // E36.1 — resolveLight now lives behind DayCycleManager.loadLightForTrack.
-import { presetToLayers } from "./editor/backgroundPresets";
+import { loadDecorationsForTrack, loadDeepBackgroundForTrack, loadBackgroundLayersForTrack } from "./runtime/trackBundleHelpers";
 import {EDITOR_GRID_SIZE, EDITOR_TO_WORLD_SCALE} from "./config/Scale";
 import { mountUI } from "./ui/mount";
 import { GameLoop } from "./core/GameLoop";
@@ -1239,7 +1239,7 @@ class Game {
             });
 
             // E07.1: load decorations from the bundle (custom tracks only — built-ins have none).
-            this.decorations = this.loadDecorationsForTrack(name);
+            this.decorations = loadDecorationsForTrack(name);
             // E07.2: install extra layer regions and redraw the track surface.
             this.applyExtraRegions(name);
             // E21.2 — seed the collectible list once the centerline is
@@ -1260,57 +1260,22 @@ class Game {
             // E07.3: install layer-transition zones.
             this.applyLayerTransitions(name);
             // E07.7: load deep-background config.
-            this.deepBackgroundConfig = this.loadDeepBackgroundForTrack(name);
+            this.deepBackgroundConfig = loadDeepBackgroundForTrack(name);
             // E19.1: resolve light (per-track override falling back to
             // localStorage global default). E36.1 — managed by dayCycle.
             this.dayCycle.setLight(this.dayCycle.loadLightForTrack(name));
             // E20: load editable background layers (auto-migrated from
             // legacy preset string by EditorState.fromBundle).
-            this.currentBackgroundLayers = this.loadBackgroundLayersForTrack(name);
+            this.currentBackgroundLayers = loadBackgroundLayersForTrack(name);
         } catch (error) {
             console.error('Failed to load track:', name, error);
         }
-    }
-
-    private loadDeepBackgroundForTrack(name: string): { layer: number; sprite: string; depth: number } | undefined {
-        if (!Integrations.isCustomTrack(name)) return undefined;
-        const bundle = Integrations.getCustomTrackBundle(name);
-        return bundle?.deepBackground ? { ...bundle.deepBackground } : undefined;
     }
 
     // E36.1 — day-cycle public API delegates to the manager.
     public setTimeOfDayOverride(t: number | null): void { this.dayCycle.setOverride(t); }
     public getActiveTimeOfDay(): number { return this.dayCycle.getActive(); }
     public isDayCycleAuto(): boolean { return this.dayCycle.isAuto(); }
-
-    private loadBackgroundLayersForTrack(name: string): import('./editor/EditorState').BackgroundLayer[] {
-        if (!Integrations.isCustomTrack(name)) return [];
-        const bundle = Integrations.getCustomTrackBundle(name);
-        if (!bundle) return [];
-        if (bundle.backgroundLayers && bundle.backgroundLayers.length > 0) {
-            return bundle.backgroundLayers.map(b => ({ ...b }));
-        }
-        // Fall back to the preset migration (matches EditorState.fromBundle).
-        return presetToLayers(bundle.background);
-    }
-
-    private loadDecorationsForTrack(name: string): TrackDecoration[] {
-        if (!Integrations.isCustomTrack(name)) {
-            return [];
-        }
-        const bundle = Integrations.getCustomTrackBundle(name);
-        if (!bundle?.decorations) {
-            return [];
-        }
-        // Decorations are stored in editor units; convert to world units.
-        const s = EDITOR_TO_WORLD_SCALE;
-        return bundle.decorations.map(d => ({
-            ...d,
-            x: d.x * s,
-            y: d.y * s,
-            scale: (d.scale ?? 1) * s,
-        }));
-    }
 
     private applyLayerTransitions(name: string): void {
         if (!Integrations.isCustomTrack(name)) {
