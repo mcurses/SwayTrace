@@ -4,7 +4,7 @@ import { EditorPath } from '../editor/EditorPath';
 import { BoundsGenerator } from '../editor/BoundsGenerator';
 import { chunkByLayer } from '../editor/LayerChunker';
 import { nodesInRect, toggleSelection } from '../editor/selection';
-import { EditorHistory } from '../editor/EditorHistory';
+import { HistoryManager } from '../editor/HistoryManager';
 import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
 import { LayerPanelAdapter, DEFAULT_LAYER_STATE } from '../editor/react/LayerPanelReact';
 import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/depthLookup';
@@ -83,7 +83,10 @@ export class EditorManager {
     private cursorWorld: { x: number; y: number } | null = null;
     // 8.6 — undo/redo history. Initialised lazily when the first editor
     // state arrives. Snapshots are full TrackBundles via state.toBundle.
-    private history: EditorHistory<TrackBundle> | null = null;
+    // E37.1 — history mechanics live in `HistoryManager`; restoring a
+    // snapshot still lives on EditorManager (it touches editorState +
+    // editorPath + selection + chrome).
+    private history = new HistoryManager();
     // EditorState.updatedAt at the moment of the last successful save.
     // Drives the Save button's dirty asterisk (E14 follow-up UX cleanup).
     private lastSavedAt: number | null = null;
@@ -305,8 +308,8 @@ export class EditorManager {
             onImport: (file) => this.importFile(file),
             onRebuildFromCenterline: () => this.rebuildFromCenterline(),
             onRebakeLighting: () => this.config.callbacks?.onRebakeLighting?.(),
-            onUndo: () => this.restoreFromHistory(this.history?.undo() ?? null),
-            onRedo: () => this.restoreFromHistory(this.history?.redo() ?? null),
+            onUndo: () => this.restoreFromHistory(this.history.undo()),
+            onRedo: () => this.restoreFromHistory(this.history.redo()),
             onMountainSettingsChange: (s) => { this.mountainSettings = { ...s }; },
             onSelectedMountainsEdit: (field, value) => this.applySelectedMountainsEdit(field, value),
             onSelectedMountainsColorEdit: (field, value) => this.applySelectedMountainsColorEdit(field, value),
@@ -720,9 +723,9 @@ export class EditorManager {
                     e.preventDefault();
                 } else if (this.modifierKeys.cmd && (e.key === 'z' || e.key === 'Z')) {
                     if (e.shiftKey) {
-                        this.restoreFromHistory(this.history?.redo() ?? null);
+                        this.restoreFromHistory(this.history.redo());
                     } else {
-                        this.restoreFromHistory(this.history?.undo() ?? null);
+                        this.restoreFromHistory(this.history.undo());
                     }
                     e.preventDefault();
                 }
@@ -943,22 +946,18 @@ export class EditorManager {
 
     private ensureHistory(): void {
         if (!this.editorState) return;
-        if (!this.history) {
-            this.history = new EditorHistory<TrackBundle>(this.editorState.toBundle());
-        }
+        this.history.ensure(this.editorState.toBundle());
     }
 
     private commitHistory(kind: string): void {
         if (!this.editorState) return;
-        this.ensureHistory();
-        this.history?.push(this.editorState.toBundle(), kind);
+        this.history.commit(this.editorState.toBundle(), kind);
         this.refreshDirtyIndicator();
         this.refreshUndoButtons();
     }
 
     private refreshUndoButtons(): void {
-        if (!this.editorUI) return;
-        this.editorUI.setUndoState(this.history?.canUndo() ?? false, this.history?.canRedo() ?? false);
+        this.history.syncUI(this.editorUI);
     }
 
     /** Compare current updatedAt to the last-saved snapshot; toggles Save *. */

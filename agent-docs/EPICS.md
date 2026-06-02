@@ -42,5 +42,5 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 33 | [two-mode-ui](epics/33_two-mode-ui/STORIES.md) | High | ✅ Complete (2026-06-01) | 32 |
 | 34 | [track-split](epics/34_track-split/STORIES.md) | Medium | 🟡 Partial (2026-06-02 — LightingBake + TerrainFeatures shipped; layer-geometry / lamps / render-state deferred) | — |
 | 35 | [worldrenderer-split](epics/35_worldrenderer-split/STORIES.md) | Medium | 🟡 Partial (2026-06-02 — 3 diagnostic modules shipped; Shadow / Lamp / Ramp renderers deferred) | 34 |
-| 36 | [game-split](epics/36_game-split/STORIES.md) | Medium | 🔵 In Progress (2026-06-02) | 34, 35 |
-| 37 | [editormanager-split](epics/37_editormanager-split/STORIES.md) | Medium | ⏸ Queued | 34, 35, 36 |
+| 36 | [game-split](epics/36_game-split/STORIES.md) | Medium | 🟡 Partial (2026-06-02 — DayCycleManager + HotkeyManager shipped; TrackLoader + SessionManager deferred as bigger refactors) | 34, 35 |
+| 37 | [editormanager-split](epics/37_editormanager-split/STORIES.md) | Medium | 🔵 In Progress (2026-06-02) | 34, 35, 36 |
