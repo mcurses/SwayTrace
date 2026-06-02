@@ -9,7 +9,8 @@ import MiniMap from "./components/Playfield/MiniMap";
 import Camera from "./components/Camera/Camera";
 import Player, { TrailStamp } from "./components/Player/Player";
 import { NetworkController, REMOTE_INTERPOLATION_DELAY_MS } from "./net/NetworkController";
-import { SessionClient, SessionSnapshot } from "./net/SessionClient";
+import { SessionClient } from "./net/SessionClient";
+import { SessionPoseManager, applySpawnTo } from "./runtime/SessionPoseManager";
 import { RoomController } from "./net/RoomController";
 import { VisualEffectsController } from "./render/VisualEffectsController";
 import { PlayerManager } from "./players/PlayerManager";
@@ -153,7 +154,8 @@ class Game {
     private pendingSpawn: { x: number; y: number; angle: number; layer?: number } | null = null;
     // E28.6 — last pose we POSTed to /session. Used to skip the
     // periodic save when nothing has changed (idle car, paused tab).
-    private lastSavedPose: { x: number; y: number; angle: number; layer: number; trackId: string; carType: string } | null = null;
+    // E36.4 — sessionSnapshot + lastSavedPose owned by SessionPoseManager;
+    // see `pose` field below. Old fields removed.
     private readonly layerTransitions = new LayerTransitionController();
     private showCheckpoints: boolean = false;
     private worldScale: number = .67;
@@ -164,7 +166,12 @@ class Game {
     // bootstrap. Snapshot may be null (fresh tab, server down). Later
     // stories use sessionSnapshot to seed best-laps, ghost, last pose.
     private sessionClient: SessionClient = new SessionClient();
-    private sessionSnapshot: SessionSnapshot | null = null;
+    // E36.4 — pose lifecycle (snapshot, change-gated save).
+    private pose = new SessionPoseManager(this.sessionClient, {
+        getLocalPlayer: () => this.playerManager?.getLocalPlayer() ?? null,
+        getTrackId: () => this.session?.trackName,
+        getCarType: () => this.session?.carType,
+    });
     // E31.4 — multiplayer room controller. Created in setup() once the
     // sessionClient is wired so we can pass the local sessionId in.
     public roomController: RoomController | null = null;
@@ -249,7 +256,7 @@ class Game {
             this.sessionClient.fetchSnapshot(),
             this.sessionClient.fetchWorldClock(),
         ]);
-        this.sessionSnapshot = snapshot;
+        this.pose.setSnapshot(snapshot);
         if (worldClock) {
             this.dayCycle.setWorldClock({
                 worldStartEpochMs: worldClock.worldStartEpochMs,
@@ -260,16 +267,16 @@ class Game {
         this.session = this.state.ensureSession();
         if (sharedTrackName) {
             this.state.updateTrack(sharedTrackName);
-        } else if (this.sessionSnapshot?.trackId) {
-            this.state.updateTrack(this.sessionSnapshot.trackId);
+        } else if (snapshot?.trackId) {
+            this.state.updateTrack(snapshot.trackId);
         }
-        if (this.sessionSnapshot?.carType) {
-            this.state.updateCarType(this.sessionSnapshot.carType);
+        if (snapshot?.carType) {
+            this.state.updateCarType(snapshot.carType);
         }
         // E28.4 — seed PlayerManager's best-lap cache from the snapshot
         // BEFORE the first loadTrack so the lap counter, ghost, and
         // best-lap HUD start with the saved values instead of fresh-zero.
-        this.playerManager.attachSessionClient(this.sessionClient, this.sessionSnapshot);
+        this.playerManager.attachSessionClient(this.sessionClient, snapshot);
 
         // E31.4 — multiplayer room controller. Default is the temp
         // session (roomId = sessionId). Host/join via SessionPanel UI.
@@ -307,7 +314,7 @@ class Game {
         // (lastSavedPose comparison), otherwise POSTs the current
         // {trackId, carType, lastPose} so a reload restores the same view.
         this.scheduler.add('sessionPose', SCHEDULER_INTERVALS.sessionPoseSaveMs, () => {
-            this.maybeSavePose();
+            this.pose.maybeSavePose();
         });
         // Unload-time beacon — sendBeacon is the only API that reliably
         // fires during visibilitychange='hidden' / pagehide. Without it
@@ -315,7 +322,7 @@ class Game {
         // pose updates.
         if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             const beaconSave = () => {
-                const pose = this.currentPoseSnapshot();
+                const pose = this.pose.currentPoseSnapshot();
                 if (!pose) return;
                 this.sessionClient.saveBeacon({
                     trackId: pose.trackId,
@@ -626,7 +633,7 @@ class Game {
         );
 
         if (localPlayer && this.pendingSpawn) {
-            this.applySpawnTo(localPlayer, this.pendingSpawn);
+            applySpawnTo(localPlayer, this.pendingSpawn);
             this.pendingSpawn = null;
         }
 
@@ -1503,11 +1510,11 @@ class Game {
                     // start line (zero velocity, matching layer). When
                     // the trackId differs (e.g. user picked a new track
                     // since the save), the start line wins.
-                    const restored = this.poseForLoadedTrack(this.session.trackName);
+                    const restored = this.pose.poseForLoadedTrack(this.session.trackName);
                     const spawn = restored ?? startSpawn;
                     this.pendingSpawn = spawn;
                     const lp = this.playerManager.getLocalPlayer();
-                    if (lp) this.applySpawnTo(lp, spawn);
+                    if (lp) applySpawnTo(lp, spawn);
                 }
             }
         }
@@ -1608,87 +1615,8 @@ class Game {
     // in DayCycleManager.serverT (private). Game just calls
     // dayCycle.setWorldClock + dayCycle.tick / .derive.
 
-    /**
-     * E28.6 — restored pose for the loaded trackId, or null when the
-     * snapshot's saved pose targets a different track (in which case
-     * the start line wins). Also resets the snapshot pose to null
-     * after first use so a subsequent in-session track-switch back to
-     * the same track doesn't replay a stale teleport.
-     */
-    private poseForLoadedTrack(trackId: string): { x: number; y: number; angle: number; layer: number } | null {
-        const snap = this.sessionSnapshot;
-        if (!snap || !snap.lastPose || snap.trackId !== trackId) return null;
-        const pose = snap.lastPose;
-        snap.lastPose = null;
-        return { x: pose.x, y: pose.y, angle: pose.angle, layer: pose.layer };
-    }
-
-    private applySpawnTo(player: Player, spawn: { x: number; y: number; angle: number; layer?: number }): void {
-        const car = player.car;
-        car.position.x = spawn.x;
-        car.position.y = spawn.y;
-        car.angle = spawn.angle;
-        car.velocity.x = 0;
-        car.velocity.y = 0;
-        if (typeof spawn.layer === 'number' && typeof (car as any).layer !== 'undefined') {
-            (car as any).layer = spawn.layer;
-        }
-    }
-
-    /**
-     * E28.6 — assemble the pose snapshot we POST to /session. Returns
-     * null when there's no local player or no current track context yet
-     * (early frames before setup completes).
-     */
-    private currentPoseSnapshot(): { trackId: string; carType: string; lastPose: { x: number; y: number; angle: number; layer: number } } | null {
-        const lp = this.playerManager.getLocalPlayer();
-        if (!lp || !this.session?.trackName) return null;
-        const car = lp.car;
-        return {
-            trackId: this.session.trackName,
-            carType: this.session.carType,
-            lastPose: {
-                x: car.position.x,
-                y: car.position.y,
-                angle: car.angle,
-                layer: typeof (car as any).layer === 'number' ? (car as any).layer : 0,
-            },
-        };
-    }
-
-    /**
-     * E28.6 — POSTs the current pose only if it differs from the
-     * last successful save (~1px / ~0.01 rad / layer change). Avoids
-     * a constant network thrum when the car sits idle on the start
-     * line.
-     */
-    private maybeSavePose(): Promise<void> {
-        const snap = this.currentPoseSnapshot();
-        if (!snap) return Promise.resolve();
-        const prev = this.lastSavedPose;
-        const eq = prev
-            && prev.trackId === snap.trackId
-            && prev.carType === snap.carType
-            && prev.layer === snap.lastPose.layer
-            && Math.abs(prev.x - snap.lastPose.x) < 1
-            && Math.abs(prev.y - snap.lastPose.y) < 1
-            && Math.abs(prev.angle - snap.lastPose.angle) < 0.01;
-        if (eq) return Promise.resolve();
-        const result = this.sessionClient.saveSession({
-            trackId: snap.trackId,
-            carType: snap.carType,
-            lastPose: snap.lastPose,
-        });
-        this.lastSavedPose = {
-            x: snap.lastPose.x,
-            y: snap.lastPose.y,
-            angle: snap.lastPose.angle,
-            layer: snap.lastPose.layer,
-            trackId: snap.trackId,
-            carType: snap.carType,
-        };
-        return result;
-    }
+    // E36.4 — poseForLoadedTrack / applySpawnTo / currentPoseSnapshot /
+    // maybeSavePose moved to runtime/SessionPoseManager.
 
     private checkIdlePlayers() {
         return
