@@ -2354,7 +2354,8 @@ export class EditorManager {
                 this.editorPath.setNodes(this.editorState.centerPath);
                 this.editorUI.updateValues(this.editorState);
                 // 8.6 — reset history baseline when a fresh track loads.
-                this.history = new EditorHistory<TrackBundle>(this.editorState.toBundle());
+                this.history = new HistoryManager();
+                this.history.ensure(this.editorState.toBundle());
                 // The loaded bundle came from storage — treat as clean.
                 this.lastSavedAt = this.editorState.updatedAt;
                 this.refreshDirtyIndicator();
@@ -2369,7 +2370,8 @@ export class EditorManager {
         this.editorState = new this.config.deps.EditorState();
         this.editorPath.setNodes([]);
         this.editorUI.updateValues(this.editorState);
-        this.history = new EditorHistory<TrackBundle>(this.editorState.toBundle());
+        this.history = new HistoryManager();
+        this.history.ensure(this.editorState.toBundle());
         this.lastSavedAt = this.editorState.updatedAt;
         this.refreshDirtyIndicator();
         this.refreshUndoButtons();
