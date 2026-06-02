@@ -13,6 +13,7 @@ import { PointLightGL, OccluderPolygon, PointLight } from "../../render/PointLig
 import { HEIGHT_PER_LAYER as HEIGHT_PER_LAYER_FOR_LIGHTING } from "../../render/geometry";
 import { closestPointOnLine, computeSignedArea } from "./trackGeometryQueries";
 import { TrackTerrainFeatures } from "./TrackTerrainFeatures";
+import { TrackLightingBake } from "./TrackLightingBake";
 const LIGHTING_BAKE_AUTO_THRESHOLD_MS = 200;
 const LIGHTING_BAKE_TIME_KEY_PREFIX = 'lighting_bake_ms__';
 const LIGHTING_BAKE_RES_FACTOR = 0.5; // bake at half-res of map size
@@ -175,22 +176,8 @@ class Track {
     // night). Bumped to 1200 per user — 5× sparser, each lamp now
     // owns its own pool of light.
     private static readonly STREET_LAMP_SPACING = 1200;
-    // E24.4 — point-light bake. One canvas per road layer (the receiver).
-    private lightingCanvases: Map<number, HTMLCanvasElement> = new Map();
-    // P086 — second copy with ramp polygons carved (alpha=0 inside ramp
-    // world-space). Used by the FLAT per-layer composite so it can't
-    // paint inside the ramp area at any parallax. The original
-    // (lightingCanvases) stays intact for the per-ramp warp sampler.
-    private lightingCanvasesForFlat: Map<number, HTMLCanvasElement> = new Map();
-    // P087 — single dedicated lit canvas for the per-ramp WARP sampler.
-    // Baked from ALL lamps (no layer filter), masked to the union of all
-    // ramp polygons. Replaces the dual sample of per-layer canvases that
-    // double-counted lamps in the chunk-overlap zone (HI lamp baked into
-    // BOTH lo and hi canvases → 2× contribution where chunks overlap →
-    // visible "3 disjoint light layers" artifact on the ramp surface).
-    private rampLitCanvas: HTMLCanvasElement | null = null;
-    private lightingBakeMs: number | null = null;
-    private lightingGL: PointLightGL | null = null;
+    // E34.6 — lighting bake state extracted to TrackLightingBake.
+    private lighting = new TrackLightingBake();
     private lightingTrackName: string = '';
     // E27 — actual world rect the lit canvas covers. Computed from
     // lamp + centerline extent so we don't trust the bundle's
@@ -492,15 +479,9 @@ class Track {
     public setMapSize(size: Dimensions): void {
         if (this.mapSize.width === size.width && this.mapSize.height === size.height) return;
         this.mapSize = { ...size };
-        // The cached PointLightGL canvas was sized to the OLD mapSize —
-        // drop it so the next bake allocates one matching the new bounds.
-        if (this.lightingGL) {
-            this.lightingGL.dispose();
-            this.lightingGL = null;
-        }
-        this.lightingCanvases.clear();
-        this.lightingCanvasesForFlat.clear();
-        this.rampLitCanvas = null;
+        // The cached lighting bake was sized to the OLD mapSize; drop
+        // it so the next bake allocates one matching the new bounds.
+        this.lighting.dispose();
     }
 
     /** E24.1 — auto-placed street lamps from the current centerline. */
@@ -513,42 +494,22 @@ class Track {
         return this.rampPolygons;
     }
 
-    /** E24.4 — baked lighting canvas for a receiver layer, if available. */
+    // E34.6 — lighting accessors delegate to the bake module.
     public getLightingCanvas(layer: number): HTMLCanvasElement | null {
-        return this.lightingCanvases.get(layer) ?? null;
+        return this.lighting.getCanvasForLayer(layer);
     }
-
-    /**
-     * P086 — ramp-carved copy for the FLAT per-layer composite. Same as
-     * getLightingCanvas but with all ramp polygons stamped out at world
-     * coords. The flat composite uses this so the ramp area can never
-     * paint at uniform per-layer parallax. The unmodified canvas is
-     * still used by drawRampSurfaces' warp sampler.
-     */
     public getLightingCanvasForFlat(layer: number): HTMLCanvasElement | null {
-        return this.lightingCanvasesForFlat.get(layer) ?? this.lightingCanvases.get(layer) ?? null;
+        return this.lighting.getCanvasForFlatLayer(layer);
     }
-
-    /**
-     * P087 — single lit canvas for the per-ramp warp sampler. Baked from
-     * ALL lamps (not filtered by layer), masked to the union of ramp
-     * polygons. Sampled ONCE in drawRampSurfaces' warp pass so the ramp
-     * surface receives one continuous lamp gradient — no double-count of
-     * lamps that landed in BOTH adjacent chunks' per-layer canvases.
-     */
     public getRampLitCanvas(): HTMLCanvasElement | null {
-        return this.rampLitCanvas;
+        return this.lighting.getRampLitCanvas();
     }
-
     public getLastLightingBakeMs(): number | null {
-        return this.lightingBakeMs;
+        return this.lighting.getLastBakeMs();
     }
-
-    /** E27 — actual world rect the lit canvases cover (>= mapSize, anchored on lamp/centerline extent). */
     public getLightingWorldRect(): { x: number; y: number; w: number; h: number } | null {
-        return this.lightingWorldRect;
+        return this.lighting.getWorldRect();
     }
-
     public setLightingTrackName(name: string): void {
         this.lightingTrackName = name;
     }
@@ -565,342 +526,20 @@ class Track {
      * indicates the bake was skipped (gated, no lamps, no GL).
      */
     public bakeLighting(force: boolean = false): number {
-        if (this.streetLamps.length === 0) {
-            this.lightingCanvases.clear();
-        this.lightingCanvasesForFlat.clear();
-        this.rampLitCanvas = null;
-            return -1;
-        }
-        // Lazy-init GL helper (no-op when WebGL2 unavailable).
-        if (!this.lightingGL) {
-            this.lightingGL = new PointLightGL({
-                width: Math.max(1, Math.floor(this.mapSize.width * LIGHTING_BAKE_RES_FACTOR)),
-                height: Math.max(1, Math.floor(this.mapSize.height * LIGHTING_BAKE_RES_FACTOR)),
-            });
-        }
-        if (!this.lightingGL.isEnabled()) {
-            return -1;
-        }
-        if (!force && this.lightingTrackName) {
-            const cachedKey = LIGHTING_BAKE_TIME_KEY_PREFIX + this.lightingTrackName;
-            try {
-                const cached = parseFloat(localStorage.getItem(cachedKey) ?? '');
-                if (!Number.isNaN(cached) && cached > LIGHTING_BAKE_AUTO_THRESHOLD_MS) {
-                    // Last time exceeded the auto-bake budget; user
-                    // must press the editor "Rebake lighting" button.
-                    return -1;
-                }
-            } catch { /* ignore */ }
-        }
-
-        const startedAt = (typeof performance !== 'undefined' && performance.now)
-            ? performance.now()
-            : Date.now();
-        this.lightingCanvases.clear();
-        this.lightingCanvasesForFlat.clear();
-        this.rampLitCanvas = null;
-
-        // E27 — compute the bake worldRect from the ACTUAL extent of
-        // lamps + their radii instead of trusting this.mapSize. For
-        // chunked tracks the bundle's mapSize is in EDITOR units (a
-        // tiny number like 1200×800) while the rendered world coords
-        // run much larger after scaling, so anchoring on mapSize put
-        // every lamp outside the bake canvas → no light reached the
-        // road. The new rect always contains every lamp's full radius.
-        let bbMinX = Infinity, bbMinY = Infinity, bbMaxX = -Infinity, bbMaxY = -Infinity;
-        for (const lamp of this.streetLamps) {
-            const r = lamp.radius;
-            if (lamp.x - r < bbMinX) bbMinX = lamp.x - r;
-            if (lamp.y - r < bbMinY) bbMinY = lamp.y - r;
-            if (lamp.x + r > bbMaxX) bbMaxX = lamp.x + r;
-            if (lamp.y + r > bbMaxY) bbMaxY = lamp.y + r;
-        }
-        // Also include the existing centerline samples (their extent
-        // bounds the road geometry that the mask Path2D needs).
-        for (const s of this.centerlineSamples) {
-            if (s.x < bbMinX) bbMinX = s.x;
-            if (s.y < bbMinY) bbMinY = s.y;
-            if (s.x > bbMaxX) bbMaxX = s.x;
-            if (s.y > bbMaxY) bbMaxY = s.y;
-        }
-        const worldRect = {
-            x: bbMinX,
-            y: bbMinY,
-            w: Math.max(1, bbMaxX - bbMinX),
-            h: Math.max(1, bbMaxY - bbMinY),
-        };
-        // Cap canvas to a sane size so wide worlds don't blow memory.
-        const MAX_BAKE_SIDE = 2048;
-        const scale = Math.min(
-            LIGHTING_BAKE_RES_FACTOR,
-            MAX_BAKE_SIDE / Math.max(worldRect.w, worldRect.h),
-        );
-        const bakeW = Math.max(1, Math.floor(worldRect.w * scale));
-        const bakeH = Math.max(1, Math.floor(worldRect.h * scale));
-        // Reallocate the GL helper if the canvas size needs to grow.
-        if (this.lightingGL && (this.lightingGL.getOutputCanvas().width !== bakeW || this.lightingGL.getOutputCanvas().height !== bakeH)) {
-            this.lightingGL.dispose();
-            this.lightingGL = null;
-        }
-        if (!this.lightingGL) {
-            this.lightingGL = new PointLightGL({ width: bakeW, height: bakeH });
-            if (!this.lightingGL.isEnabled()) return -1;
-        }
-
-        // All-occluder bridge polygons keyed by layer, gathered once.
-        const occludersByLayer = new Map<number, { vertices: [number, number][]; topZ: number }[]>();
-        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
-            if (!this.extraBridgeOverForRender[i]) continue;
-            const L = this.extraLayerForRender[i];
-            const topZ = L * HEIGHT_PER_LAYER_FOR_LIGHTING;
-            const list = occludersByLayer.get(L) ?? [];
-            for (const ring of this.extraBoundariesForRender[i]) {
-                if (ring.length < 3) continue;
-                list.push({ vertices: ring.map(v => [v[0], v[1]] as [number, number]), topZ });
-            }
-            occludersByLayer.set(L, list);
-        }
-
-        const roadLayers = this.getRoadLayers();
-        for (const receiverLayer of roadLayers) {
-            const receiverZ = receiverLayer * HEIGHT_PER_LAYER_FOR_LIGHTING;
-            // P079 — was `>` (skipped own-layer) which left the lamp's
-            // own road dark; the only lit case was the underpass. Now
-            // `>=` so a lamp on layer 1 also lights up layer 1 (its own
-            // road). Per-lamp occluder filter inside PointLightGL.bake
-            // already excludes same-layer or above-lamp occluders so
-            // the lamp doesn't shadow itself.
-            const lights: PointLight[] = this.streetLamps
-                .filter(l => l.layer >= receiverLayer)
-                .map(l => ({
-                    x: l.x,
-                    y: l.y,
-                    height: l.layer * HEIGHT_PER_LAYER_FOR_LIGHTING + l.bulbHeight,
-                    radius: l.radius,
-                    colorCss: l.colorCss,
-                }));
-            if (lights.length === 0) continue;
-
-            // Occluders: bridge polygons at layers between receiver and the highest lamp.
-            const maxLampLayer = Math.max(...lights.map(l => l.height));
-            const occluders: OccluderPolygon[] = [];
-            for (const [L, list] of occludersByLayer) {
-                const z = L * HEIGHT_PER_LAYER_FOR_LIGHTING;
-                if (z > receiverZ && z < maxLampLayer) {
-                    occluders.push(...list);
-                }
-            }
-
-            const baked = this.lightingGL.bake(
-                lights,
-                occluders,
-                receiverZ,
-                worldRect,
-                { width: bakeW, height: bakeH },
-            );
-            if (baked) {
-                // E25.1 — mask the baked light to the receiver layer's
-                // road shape so the runtime composite doesn't spill
-                // light onto the surrounding void / space background.
-                this.maskBakedToRoad(baked, receiverLayer, bakeW, bakeH, worldRect);
-                this.lightingCanvases.set(receiverLayer, baked);
-                // P086 — derive the flat-composite copy by cloning the
-                // baked canvas and carving every ramp polygon out at
-                // world coords. The flat per-layer composite then can't
-                // paint inside the ramp area at any parallax — kills the
-                // "overlapping light planes" artifact regardless of
-                // screen-space polygon overlap or evenodd quirks.
-                const carved = this.cloneAndCarveRamps(baked, worldRect, bakeW, bakeH);
-                this.lightingCanvasesForFlat.set(receiverLayer, carved);
-            }
-        }
-        this.lightingWorldRect = worldRect;
-
-        // P087 — bake the dedicated ramp lighting canvas. Single bake
-        // pass with ALL lamps at a receiver Z that averages the layers
-        // each ramp spans. Masked to the union of ramp polygons (in
-        // world coords) so it only has alpha where the ramp surface is.
-        if (this.rampPolygons.length > 0 && this.lightingGL) {
-            let zSum = 0, zN = 0;
-            for (const r of this.rampPolygons) {
-                zSum += (r.fromLayer + r.toLayer) * 0.5;
-                zN++;
-            }
-            const rampReceiverZ = (zN > 0 ? zSum / zN : 0) * HEIGHT_PER_LAYER_FOR_LIGHTING;
-            const rampLights: PointLight[] = this.streetLamps.map(l => ({
-                x: l.x,
-                y: l.y,
-                height: l.layer * HEIGHT_PER_LAYER_FOR_LIGHTING + l.bulbHeight,
-                radius: l.radius,
-                colorCss: l.colorCss,
-            }));
-            // No occluders for the ramp bake — bridges/obstacles cast
-            // their own shadows separately; the ramp surface lighting
-            // should be a clean continuous gradient from every lamp.
-            const baked = this.lightingGL.bake(
-                rampLights, [],
-                rampReceiverZ, worldRect,
-                { width: bakeW, height: bakeH },
-            );
-            if (baked) {
-                this.maskBakedToRampPolygons(baked, bakeW, bakeH, worldRect);
-                this.rampLitCanvas = baked;
-            }
-        }
-
-        const endedAt = (typeof performance !== 'undefined' && performance.now)
-            ? performance.now()
-            : Date.now();
-        this.lightingBakeMs = endedAt - startedAt;
-
-        if (this.lightingTrackName) {
-            try {
-                localStorage.setItem(
-                    LIGHTING_BAKE_TIME_KEY_PREFIX + this.lightingTrackName,
-                    String(Math.round(this.lightingBakeMs)),
-                );
-            } catch { /* ignore */ }
-        }
-
-        return this.lightingBakeMs;
-    }
-
-    /**
-     * E25.1 — clip the baked lighting canvas to the receiver layer's
-     * road shape with `destination-in`. Off-road pixels go to alpha 0
-     * so the runtime composite (screen blend over the road surface)
-     * has no contribution outside actual road pixels.
-     */
-    private maskBakedToRoad(
-        baked: HTMLCanvasElement,
-        layer: number,
-        bakeW: number,
-        bakeH: number,
-        worldRect: { x: number; y: number; w: number; h: number },
-    ): void {
-        const ctx = baked.getContext('2d');
-        if (!ctx) return;
-        const sx = bakeW / worldRect.w;
-        const sy = bakeH / worldRect.h;
-        const ox = worldRect.x;
-        const oy = worldRect.y;
-        const path = new Path2D();
-        let any = false;
-        // Primary (layer 0) when not suppressed.
-        if (layer === 0 && !this.suppressPrimary) {
-            for (const ring of this.boundaries) {
-                if (ring.length < 3) continue;
-                path.moveTo((ring[0][0] - ox) * sx, (ring[0][1] - oy) * sy);
-                for (let i = 1; i < ring.length; i++) {
-                    path.lineTo((ring[i][0] - ox) * sx, (ring[i][1] - oy) * sy);
-                }
-                path.closePath();
-                any = true;
-            }
-        }
-        // Extra chunked regions for this layer.
-        for (let i = 0; i < this.extraBoundariesForRender.length; i++) {
-            if (this.extraLayerForRender[i] !== layer) continue;
-            for (const ring of this.extraBoundariesForRender[i]) {
-                if (ring.length < 3) continue;
-                path.moveTo((ring[0][0] - ox) * sx, (ring[0][1] - oy) * sy);
-                for (let j = 1; j < ring.length; j++) {
-                    path.lineTo((ring[j][0] - ox) * sx, (ring[j][1] - oy) * sy);
-                }
-                path.closePath();
-                any = true;
-            }
-        }
-        if (!any) return;
-        ctx.save();
-        ctx.globalCompositeOperation = 'destination-in';
-        ctx.fillStyle = 'rgb(0,0,0)';
-        ctx.fill(path);
-        ctx.restore();
-
-        // NB: a separate, ramp-carved copy is built in cloneAndCarveRamps
-        // for the FLAT per-layer composite (P086). Sampling the ramp
-        // surface itself uses this original, untouched canvas so the
-        // RampTrailGL warp pass still has light to paint onto the ramp.
-    }
-
-    /**
-     * P087 — mask `baked` to the UNION of all ramp polygons (world
-     * coords). Used by the per-ramp warp sampler so the ramp surface
-     * gets light only where the ramp surface actually is.
-     */
-    private maskBakedToRampPolygons(
-        baked: HTMLCanvasElement,
-        bakeW: number,
-        bakeH: number,
-        worldRect: { x: number; y: number; w: number; h: number },
-    ): void {
-        const ctx = baked.getContext('2d');
-        if (!ctx || this.rampPolygons.length === 0) return;
-        const sxScale = bakeW / worldRect.w;
-        const syScale = bakeH / worldRect.h;
-        const ox = worldRect.x;
-        const oy = worldRect.y;
-        const path = new Path2D();
-        for (const ramp of this.rampPolygons) {
-            const p = ramp.polygon;
-            if (p.length < 4) continue;
-            path.moveTo((p[0][0] - ox) * sxScale, (p[0][1] - oy) * syScale);
-            for (let i = 1; i < p.length; i++) {
-                path.lineTo((p[i][0] - ox) * sxScale, (p[i][1] - oy) * syScale);
-            }
-            path.closePath();
-        }
-        ctx.save();
-        ctx.globalCompositeOperation = 'destination-in';
-        ctx.fillStyle = 'rgb(0,0,0)';
-        ctx.fill(path);
-        ctx.restore();
-    }
-
-    /**
-     * P086 — copy the baked-and-road-masked canvas into a fresh canvas,
-     * then carve every ramp polygon out of it at world coords (alpha 0
-     * inside the polygon). The result is what the FLAT per-layer
-     * composite reads, so any pixel that would otherwise fall inside a
-     * ramp polygon at uniform per-layer parallax — and therefore appear
-     * as a "second sheet" beside the warped ramp — is removed at bake
-     * time. Works for arbitrarily many overlapping ramps; no fragile
-     * screen-space clip needed.
-     */
-    private cloneAndCarveRamps(
-        src: HTMLCanvasElement,
-        worldRect: { x: number; y: number; w: number; h: number },
-        bakeW: number,
-        bakeH: number,
-    ): HTMLCanvasElement {
-        const dst = document.createElement('canvas');
-        dst.width = bakeW;
-        dst.height = bakeH;
-        const dctx = dst.getContext('2d');
-        if (!dctx) return src;
-        dctx.drawImage(src, 0, 0);
-        if (this.rampPolygons.length === 0) return dst;
-        const sxScale = bakeW / worldRect.w;
-        const syScale = bakeH / worldRect.h;
-        const ox = worldRect.x;
-        const oy = worldRect.y;
-        const path = new Path2D();
-        for (const ramp of this.rampPolygons) {
-            const p = ramp.polygon;
-            if (p.length < 4) continue;
-            path.moveTo((p[0][0] - ox) * sxScale, (p[0][1] - oy) * syScale);
-            for (let i = 1; i < p.length; i++) {
-                path.lineTo((p[i][0] - ox) * sxScale, (p[i][1] - oy) * syScale);
-            }
-            path.closePath();
-        }
-        dctx.save();
-        dctx.globalCompositeOperation = 'destination-out';
-        dctx.fillStyle = 'rgb(0,0,0)';
-        dctx.fill(path);
-        dctx.restore();
-        return dst;
+        return this.lighting.bake({
+            streetLamps: this.streetLamps,
+            mapSize: this.mapSize,
+            roadLayers: this.getRoadLayers(),
+            centerlineSamples: this.centerlineSamples,
+            boundaries: this.boundaries,
+            suppressPrimary: this.suppressPrimary,
+            extraBoundariesForRender: this.extraBoundariesForRender,
+            extraLayerForRender: this.extraLayerForRender,
+            extraBridgeOverForRender: this.extraBridgeOverForRender,
+            rampPolygons: this.rampPolygons,
+            trackName: this.lightingTrackName,
+            force,
+        });
     }
 
     private rebuildStreetLamps(): void {
