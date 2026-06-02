@@ -15,6 +15,7 @@ import { RampTrailGL, worldToUV } from "./RampTrailGL";
 import { projectShadowVertex } from "./PointLightGL";
 import { HEIGHT_PER_LAYER } from "./geometry";
 import { JitterDiagnostics } from "./diagnostics/JitterDiagnostics";
+import { PerfProfiler } from "./diagnostics/PerfProfiler";
 import { PopupRenderer } from "./PopupRenderer";
 import { liveDebug } from "../debug/LiveDebugStream";
 import { LayerTransitionController } from "../race/LayerTransitionController";
@@ -2767,10 +2768,7 @@ export class WorldRenderer {
 
         if (perfOn) {
             const tEnd = performance.now();
-            // Accumulate per-frame totals; flush a summary every ~250ms
-            // so the log stays readable. Always-running cost is just
-            // performance.now() reads + array push (trivial).
-            this.perfFrames.push({
+            this.perfProfiler.record({
                 bg: tBgEnd - tBgStart,
                 trailDrain: tTrailDrainEnd - tBgEnd,
                 composite: tCompositeEnd - tTrailDrainEnd,
@@ -2778,42 +2776,10 @@ export class WorldRenderer {
                 cars: tCarsEnd - tDecorParticlesEnd,
                 decorAbove: tDecorAboveEnd - tCarsEnd,
                 total: tEnd - tStart,
-            });
-            if (tEnd - this.perfLastFlushMs >= 250) {
-                this.flushPerfSummary(tEnd);
-            }
+            }, tEnd);
         }
     }
 
-    // E15 follow-up — per-frame timings, flushed to liveDebug as 4 Hz
-    // averages so I can see what dominates without spamming the log.
-    private perfFrames: Array<{ bg: number; trailDrain: number; composite: number; decorParticles: number; cars: number; decorAbove: number; total: number }> = [];
-    private perfLastFlushMs = 0;
-    private flushPerfSummary(nowMs: number): void {
-        if (this.perfFrames.length === 0) { this.perfLastFlushMs = nowMs; return; }
-        const sums = { bg: 0, trailDrain: 0, composite: 0, decorParticles: 0, cars: 0, decorAbove: 0, total: 0 };
-        const maxes = { ...sums };
-        for (const f of this.perfFrames) {
-            for (const k of Object.keys(sums) as (keyof typeof sums)[]) {
-                sums[k] += f[k];
-                if (f[k] > maxes[k]) maxes[k] = f[k];
-            }
-        }
-        const n = this.perfFrames.length;
-        const avg: Record<string, number> = {};
-        const max: Record<string, number> = {};
-        for (const k of Object.keys(sums) as (keyof typeof sums)[]) {
-            avg[k] = +(sums[k] / n).toFixed(2);
-            max[k] = +maxes[k].toFixed(2);
-        }
-        liveDebug.emit({
-            t: nowMs,
-            kind: 'perfFrame',
-            frames: n,
-            avgMs: avg,
-            maxMs: max,
-        });
-        this.perfFrames.length = 0;
-        this.perfLastFlushMs = nowMs;
-    }
+    // E35.3 — per-frame phase timings moved to PerfProfiler.
+    private readonly perfProfiler = new PerfProfiler();
 }
