@@ -5,6 +5,7 @@ import { BoundsGenerator } from '../editor/BoundsGenerator';
 import { chunkByLayer } from '../editor/LayerChunker';
 import { nodesInRect, toggleSelection } from '../editor/selection';
 import { HistoryManager } from '../editor/HistoryManager';
+import { EditorRenderPipeline } from './EditorRenderPipeline';
 import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
 import { LayerPanelAdapter, DEFAULT_LAYER_STATE } from '../editor/react/LayerPanelReact';
 import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/depthLookup';
@@ -87,6 +88,8 @@ export class EditorManager {
     // snapshot still lives on EditorManager (it touches editorState +
     // editorPath + selection + chrome).
     private history = new HistoryManager();
+    // E37.2 — render pipeline.
+    private renderPipeline = new EditorRenderPipeline(this);
     // EditorState.updatedAt at the moment of the last successful save.
     // Drives the Save button's dirty asterisk (E14 follow-up UX cleanup).
     private lastSavedAt: number | null = null;
@@ -1637,75 +1640,7 @@ export class EditorManager {
     }
 
     public render(): void {
-        if (!this.editorCtx || !this.editorViewport || !this.editorState) return;
-
-        // 9.1 — keep the layer panel in sync with the centerline.
-        this.syncLayerPanel();
-
-        // E21 — mirror the runtime day cycle into the slider every
-        // frame so the slider tracks the moving sun while auto.
-        const dc = this.config.callbacks?.getTimeOfDay?.();
-        if (dc && this.editorUI) this.editorUI.setDayCycle(dc.t, dc.auto);
-
-        // Clear canvas
-        this.editorCtx.setTransform(1, 0, 0, 1, 0, 0);
-        this.editorCtx.fillStyle = '#1a1a1a';
-        this.editorCtx.fillRect(0, 0, this.editorCanvas!.width, this.editorCanvas!.height);
-
-        // Apply viewport transform
-        this.editorViewport.applyTransform(this.editorCtx);
-
-        // Draw grid
-        this.drawGrid();
-
-        // P030 — full layer-aware editor compositing. One walk over the
-        // used layers (low to high) painting CHUNK regions then MOUNTAIN
-        // rings at each L, matching compositeTrack's runtime order. A
-        // ring at L=2 sits on top of a chunk at L=2; rings at L<2 are
-        // covered by the L=2 chunk. Replaces the old "ghost preview +
-        // terrain preview, each painted as a single all-or-nothing
-        // pass" that always put mountains on top regardless of layer.
-        this.drawLayeredScene();
-
-        // Centerline nodes, finish line, decorations — authoring
-        // overlays. Always painted on top so the author can always see
-        // / click them. Mountain selection halos also live here.
-        this.drawCenterlineNodes();
-        this.drawFinishLine();
-        this.drawDecorations();
-        this.drawMountainSelectionHalos();
-
-        // 8.4 — scale anchor: a 1:1 car silhouette at the cursor.
-        if (this.showScaleAnchor && this.cursorWorld) {
-            this.drawScaleAnchorCar(this.cursorWorld.x, this.cursorWorld.y);
-        }
-
-        // 8.3 — marquee rect (drawn last so it overlays geometry).
-        if (this.marqueeDrag) {
-            this.drawMarquee();
-        }
-
-        // 10.3 — brush ghost preview while dragging.
-        if (this.brushDragPath && this.brushDragPath.length > 0) {
-            this.drawBrushGhost();
-        }
-
-        // E15 — mountain ghost preview while dragging.
-        if (this.mountainDragPath && this.mountainDragPath.length > 0) {
-            this.drawMountainGhost();
-        }
-
-        // Reset transform for UI
-        this.editorViewport.resetTransform(this.editorCtx);
-
-        // 8.4 — zoom HUD bottom-right.
-        this.drawZoomHUD();
-        // 9.3 — cursor depth HUD just above the zoom HUD.
-        if (this.showDepthHUD) this.drawDepthHUD();
-        // 9.4 — cross-section diagram in the bottom-left corner.
-        if (this.showCrossSection) this.drawCrossSectionDiagram();
-        // 10.4 — preview-mode hint bar centered at the bottom.
-        if (this.previewMode) this.drawPreviewHint();
+        this.renderPipeline.render();
     }
 
     /**
@@ -1727,136 +1662,7 @@ export class EditorManager {
      * single L=0 overlay after the per-layer walk.
      */
     private drawLayeredScene(): void {
-        if (!this.editorCtx || !this.editorState || !this.editorViewport) return;
-        const ctx = this.editorCtx;
-        const state = this.editorState;
-
-        // 1. Compute chunk regions if the track has any layered nodes.
-        const hasLayered = state.centerPath.some(n => (n.layer ?? 0) !== 0);
-        let chunkedRegions: TrackRegion[] = [];
-        if (hasLayered && state.centerPath.length >= 2 && this.editorPath) {
-            this.editorPath.setNodes(state.centerPath);
-            const samples = this.editorPath.resampleWithParams(state.resampleN);
-            if (samples.length >= 2) {
-                const widthSeries = samples.map((_, i) => {
-                    const idx = Math.min(state.widthProfile.length - 1, i);
-                    return state.widthProfile[idx] ?? 1;
-                });
-                const { extraRegions } = chunkByLayer({
-                    centerPath: state.centerPath,
-                    samples,
-                    defaultWidth: state.defaultWidth,
-                    widthProfile: widthSeries,
-                    seamOverrides: state.seamOverrides,
-                    nodeArcLengthFractions: this.editorPath.getNodeArcLengthFractions(),
-                });
-                chunkedRegions = extraRegions;
-            }
-        }
-        // Keep `lastChunkedRegions` in sync so depth HUD + cross-section
-        // diagram + chunked-import wiring (which read it) stay accurate.
-        this.lastChunkedRegions = chunkedRegions;
-
-        // 2. Bucket renderables by layer. P037: mountains render as
-        // metaball blobs (cached; rebake when EditorState has mutated).
-        if (state.updatedAt !== this.mountainBlobsBakedAt) {
-            this.mountainBlobsCache = computeMountainBlobs(state.terrainFeatures);
-            this.mountainBlobsBakedAt = state.updatedAt;
-        }
-        const blobsByLayer = this.mountainBlobsCache;
-        const regionsByLayer = new Map<number, TrackRegion[]>();
-        for (const region of chunkedRegions) {
-            let arr = regionsByLayer.get(region.layer);
-            if (!arr) { arr = []; regionsByLayer.set(region.layer, arr); }
-            arr.push(region);
-        }
-
-        // 3. Sorted layer list (union of blob + region layers).
-        const layerSet = new Set<number>();
-        for (const L of blobsByLayer.keys()) layerSet.add(L);
-        for (const L of regionsByLayer.keys()) layerSet.add(L);
-        const layers = [...layerSet].sort((a, b) => a - b);
-
-        const scale = this.editorViewport.getTransform().scale;
-        const liftWorld = this.previewMode ? EditorManager.LAYER_LIFT_PX / scale : 0;
-
-        // 4. Per-layer walk.
-        for (const L of layers) {
-            // 4a. Chunk regions at L — match drawChunkedRibbonPreview's
-            // styling (preview-mode drop shadow + lift translate, fill
-            // by layerFill, optional open-polyline strokes).
-            for (const region of regionsByLayer.get(L) ?? []) {
-                const eff = this.layerPanel?.getEffectiveState(region.layer);
-                if (eff && !eff.visible) continue;
-                const opacity = eff?.opacity ?? 1;
-                const fill = layerFill(region.layer, 0.18 * opacity);
-                const stroke = layerStroke(region.layer);
-                const ring = region.boundaries[0];
-                if (!ring || ring.length < 3) continue;
-                if (this.previewMode && region.layer > 0) {
-                    ctx.save();
-                    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-                    ctx.beginPath();
-                    ctx.moveTo(ring[0][0], ring[0][1]);
-                    for (let i = 1; i < ring.length; i++) ctx.lineTo(ring[i][0], ring[i][1]);
-                    ctx.closePath();
-                    ctx.fill();
-                    ctx.restore();
-                }
-                ctx.save();
-                if (this.previewMode) ctx.translate(0, -region.layer * liftWorld);
-                ctx.fillStyle = fill;
-                ctx.beginPath();
-                ctx.moveTo(ring[0][0], ring[0][1]);
-                for (let i = 1; i < ring.length; i++) ctx.lineTo(ring[i][0], ring[i][1]);
-                ctx.closePath();
-                ctx.fill();
-                const strokes = region.strokes;
-                if (strokes) {
-                    ctx.strokeStyle = stroke;
-                    ctx.lineWidth = 1.5;
-                    for (const line of strokes) {
-                        if (line.length < 2) continue;
-                        ctx.beginPath();
-                        ctx.moveTo(line[0][0], line[0][1]);
-                        for (let i = 1; i < line.length; i++) ctx.lineTo(line[i][0], line[i][1]);
-                        ctx.stroke();
-                    }
-                }
-                ctx.restore();
-            }
-
-            // 4b. Mountain metaball blobs at L. Paint AFTER chunks at
-            // the same L (matches WorldRenderer.compositeTrack: per L
-            // iteration, surface[L] paints first, then the mountain
-            // shapes). Each blob is a closed polygon from marching
-            // squares (P037 — replaces per-ring ellipse rendering).
-            for (const blob of blobsByLayer.get(L) ?? []) {
-                const poly = blob.polygon;
-                if (poly.length < 3) continue;
-                ctx.beginPath();
-                ctx.moveTo(poly[0][0], poly[0][1]);
-                for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
-                ctx.closePath();
-                ctx.fillStyle = blob.fillCss;
-                ctx.fill();
-                ctx.lineWidth = 1.5;
-                ctx.strokeStyle = blob.strokeCss;
-                ctx.stroke();
-            }
-        }
-
-        // 5. Flat-track fallback: paint the segmented centerline + the
-        // legacy outer/inner bounds preview as an L=0 authoring overlay.
-        // (For layered tracks the chunk regions above already replace
-        // this; the segmented centerline only helps when there are no
-        // chunks.)
-        if (!hasLayered && state.centerPath.length >= 2 && this.boundsGenerator) {
-            const preview = this.boundsGenerator.generateGhostPreview(state);
-            this.drawSegmentedCenterline();
-            this.drawBoundsPreview(preview.outer, 'rgba(255, 255, 255, 0.5)');
-            this.drawBoundsPreview(preview.inner, 'rgba(255, 255, 255, 0.5)');
-        }
+        this.renderPipeline.drawLayeredScene();
     }
 
     /**
@@ -1865,251 +1671,43 @@ export class EditorManager {
      * stays visible regardless of what layer the user selected.
      */
     private drawMountainSelectionHalos(): void {
-        if (!this.editorCtx || !this.editorState) return;
-        if (this.selectedTerrainFeatureIds.size === 0) return;
-        const ctx = this.editorCtx;
-        for (const f of this.editorState.terrainFeatures) {
-            if (f.kind !== 'mountain') continue;
-            if (!this.selectedTerrainFeatureIds.has(f.id)) continue;
-            const isPrimary = f.id === this.selectedTerrainFeatureId;
-            ctx.beginPath();
-            ctx.ellipse(f.x, f.y, f.baseRadius * 1.05, f.baseRadius * 0.7 * 1.05, 0, 0, Math.PI * 2);
-            ctx.lineWidth = isPrimary ? 3 : 2;
-            ctx.strokeStyle = isPrimary ? 'rgba(120, 200, 255, 0.95)' : 'rgba(120, 200, 255, 0.7)';
-            ctx.setLineDash([8, 4]);
-            ctx.stroke();
-            ctx.setLineDash([]);
-        }
+        this.renderPipeline.drawMountainSelectionHalos();
     }
 
     private drawMountainGhost(): void {
-        if (!this.editorCtx || !this.mountainDragPath) return;
-        const ctx = this.editorCtx;
-        const s = this.mountainSettings;
-        const stamps = this.mountainsFromPath(this.mountainDragPath);
-        ctx.save();
-        ctx.globalAlpha = 0.5;
-        for (const f of stamps) {
-            ctx.beginPath();
-            ctx.ellipse(f.x, f.y, s.baseRadius, s.baseRadius * 0.7, 0, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(140, 100, 70, 0.4)';
-            ctx.fill();
-            ctx.lineWidth = 2;
-            ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-            ctx.stroke();
-        }
-        ctx.restore();
+        this.renderPipeline.drawMountainGhost();
     }
 
     private drawPreviewHint(): void {
-        if (!this.editorCtx) return;
-        const ctx = this.editorCtx;
-        const w = this.editorCanvas!.width;
-        const h = this.editorCanvas!.height;
-        const text = '2.5D PREVIEW — editing disabled · Tab to return';
-        ctx.save();
-        ctx.font = '12px monospace';
-        const textWidth = ctx.measureText(text).width;
-        ctx.fillStyle = 'rgba(255, 207, 102, 0.92)';
-        ctx.fillRect((w - textWidth) / 2 - 10, h - 30, textWidth + 20, 22);
-        ctx.fillStyle = '#1a1a1a';
-        ctx.fillText(text, (w - textWidth) / 2, h - 14);
-        ctx.restore();
+        this.renderPipeline.drawPreviewHint();
     }
 
     private drawCrossSectionDiagram(): void {
-        if (!this.editorCtx || !this.cursorWorld || !this.editorState) return;
-        const ctx = this.editorCtx;
-        const h = this.editorCanvas!.height;
-        const panelW = 200;
-        const panelH = 130;
-        const left = 10;
-        const top = h - panelH - 10;
-        ctx.save();
-        ctx.fillStyle = 'rgba(20,20,20,0.92)';
-        ctx.fillRect(left, top, panelW, panelH);
-        ctx.strokeStyle = 'rgba(255,255,255,0.15)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(left, top, panelW, panelH);
-        ctx.font = '10px monospace';
-        ctx.fillStyle = '#ffcf66';
-        ctx.fillText(`Cross-section @ X=${Math.round(this.cursorWorld.x)}`, left + 8, top + 14);
-
-        const layers = this.usedLayers();
-        const present = new Set(layersPresentAtX(this.cursorWorld.x, this.lastChunkedRegions));
-        // Determine the cursor's current layer (top of stack, like the HUD).
-        const stack = readDepthAt(this.cursorWorld, this.lastChunkedRegions, this.editorState.decorations);
-        const youHere = stack.layersAtCursor[stack.layersAtCursor.length - 1] ?? null;
-
-        const bandTop = top + 24;
-        const bandArea = panelH - 32;
-        const bandHeight = Math.max(10, bandArea / Math.max(1, layers.length));
-        // Render bands bottom-up so L0 sits at the bottom of the panel.
-        for (let i = 0; i < layers.length; i++) {
-            const layer = layers[i];
-            const y = bandTop + bandArea - (i + 1) * bandHeight;
-            const isPresent = present.has(layer);
-            ctx.fillStyle = isPresent ? layerFill(layer, 0.45) : 'rgba(40,40,40,0.55)';
-            ctx.fillRect(left + 36, y, panelW - 44, bandHeight - 2);
-            ctx.fillStyle = '#e0e0e0';
-            ctx.fillText(`L${layer}`, left + 8, y + bandHeight / 2 + 4);
-            if (youHere === layer) {
-                ctx.fillStyle = '#ff6a3d';
-                ctx.fillText('▶', left + 24, y + bandHeight / 2 + 4);
-            }
-            // Decoration ticks: each decoration whose x is within 10 world units of cursor X.
-            for (const d of this.editorState.decorations) {
-                if (d.aboveLayer === layer && Math.abs(d.x - this.cursorWorld.x) < 10) {
-                    ctx.fillStyle = '#a8e6a8';
-                    ctx.fillRect(left + panelW - 14, y + 2, 4, bandHeight - 6);
-                }
-            }
-        }
-        ctx.restore();
+        this.renderPipeline.drawCrossSectionDiagram();
     }
 
     private drawDepthHUD(): void {
-        if (!this.editorCtx || !this.cursorWorld || !this.editorState) return;
-        const readout = readDepthAt(
-            this.cursorWorld,
-            this.lastChunkedRegions,
-            this.editorState.decorations,
-        );
-        const text = formatDepthReadout(readout);
-        const ctx = this.editorCtx;
-        const w = this.editorCanvas!.width;
-        const h = this.editorCanvas!.height;
-        ctx.save();
-        ctx.font = '11px monospace';
-        const padding = 8;
-        const textWidth = ctx.measureText(text).width;
-        ctx.fillStyle = 'rgba(0,0,0,0.65)';
-        ctx.fillRect(w - textWidth - padding * 3, h - 50, textWidth + padding * 2, 20);
-        ctx.fillStyle = '#a8e6a8';
-        ctx.fillText(text, w - textWidth - padding * 2, h - 36);
-        ctx.restore();
+        this.renderPipeline.drawDepthHUD();
     }
 
     private drawBrushGhost(): void {
-        if (!this.editorCtx || !this.brushDragPath) return;
-        const stamps = computeBrushStamps(this.brushDragPath, this.brushSettings);
-        const sprite = this.pickedSprite?.src ?? 'assets/decor/palm.svg';
-        const img = this.getSpriteImage(sprite);
-        const ctx = this.editorCtx;
-        ctx.save();
-        ctx.globalAlpha = 0.5;
-        for (const s of stamps) {
-            ctx.save();
-            ctx.translate(s.x, s.y);
-            ctx.rotate(s.rotation);
-            const baseSize = 32 * s.scale;
-            if (img && img.complete && img.naturalWidth > 0) {
-                const w = baseSize;
-                const aspect = img.naturalHeight / img.naturalWidth;
-                ctx.drawImage(img, -w / 2, -w * aspect / 2, w, w * aspect);
-            } else {
-                ctx.fillStyle = 'rgba(168,230,168,0.6)';
-                ctx.beginPath();
-                ctx.arc(0, 0, baseSize / 2, 0, Math.PI * 2);
-                ctx.fill();
-            }
-            ctx.restore();
-        }
-        ctx.restore();
+        this.renderPipeline.drawBrushGhost();
     }
 
     private drawMarquee(): void {
-        if (!this.editorCtx || !this.marqueeDrag || !this.editorViewport) return;
-        const { fromWorld, toWorld } = this.marqueeDrag;
-        const x = Math.min(fromWorld.x, toWorld.x);
-        const y = Math.min(fromWorld.y, toWorld.y);
-        const w = Math.abs(toWorld.x - fromWorld.x);
-        const h = Math.abs(toWorld.y - fromWorld.y);
-        const ctx = this.editorCtx;
-        const invScale = 1 / this.editorViewport.getTransform().scale;
-        ctx.save();
-        ctx.fillStyle = 'rgba(80, 160, 255, 0.10)';
-        ctx.fillRect(x, y, w, h);
-        ctx.strokeStyle = 'rgba(80, 160, 255, 0.95)';
-        ctx.lineWidth = 1 * invScale;
-        ctx.setLineDash([4 * invScale, 4 * invScale]);
-        ctx.strokeRect(x, y, w, h);
-        ctx.restore();
+        this.renderPipeline.drawMarquee();
     }
 
     private drawScaleAnchorCar(worldX: number, worldY: number): void {
-        if (!this.editorCtx) return;
-        // Default car footprint in WORLD units; the editor draws in editor
-        // units, so divide by EDITOR_TO_WORLD_SCALE to land at 1:1 visually.
-        const s = this.config.configScale.EDITOR_TO_WORLD_SCALE;
-        const carW = 14 / s; // ~14 world units wide ≈ default car
-        const carL = 26 / s; // ~26 world units long
-        const ctx = this.editorCtx;
-        ctx.save();
-        ctx.translate(worldX, worldY);
-        ctx.globalAlpha = 0.55;
-        ctx.fillStyle = '#ff6a3d';
-        ctx.fillRect(-carL / 2, -carW / 2, carL, carW);
-        ctx.globalAlpha = 0.9;
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 0.5 / (this.editorViewport?.getTransform().scale ?? 1);
-        ctx.strokeRect(-carL / 2, -carW / 2, carL, carW);
-        ctx.restore();
+        this.renderPipeline.drawScaleAnchorCar(worldX, worldY);
     }
 
     private drawZoomHUD(): void {
-        if (!this.editorCtx || !this.editorViewport) return;
-        const transform = this.editorViewport.getTransform();
-        const ctx = this.editorCtx;
-        const w = this.editorCanvas!.width;
-        const h = this.editorCanvas!.height;
-        const text = `zoom ${transform.scale.toFixed(2)}× · ${(1 / transform.scale).toFixed(2)} u/px${this.showScaleAnchor ? ' · 🚗 on' : ''}`;
-        ctx.save();
-        ctx.font = '11px monospace';
-        const padding = 8;
-        const textWidth = ctx.measureText(text).width;
-        ctx.fillStyle = 'rgba(0,0,0,0.65)';
-        ctx.fillRect(w - textWidth - padding * 3, h - 26, textWidth + padding * 2, 20);
-        ctx.fillStyle = '#e0e0e0';
-        ctx.fillText(text, w - textWidth - padding * 2, h - 12);
-        ctx.restore();
+        this.renderPipeline.drawZoomHUD();
     }
 
     private drawDecorations(): void {
-        if (!this.editorCtx || !this.editorState) return;
-        const ctx = this.editorCtx;
-        const scale = this.editorViewport?.getTransform().scale ?? 1;
-        const liftWorld = this.previewMode ? EditorManager.LAYER_LIFT_PX / scale : 0;
-        for (const d of this.editorState.decorations) {
-            const eff = this.layerPanel?.getEffectiveState(d.aboveLayer);
-            if (eff && !eff.visible) continue;
-            const img = this.getSpriteImage(d.sprite);
-            const isSelected = d.id === this.selectedDecorationId;
-            ctx.save();
-            ctx.translate(d.x, d.y - d.aboveLayer * liftWorld);
-            if (d.rotation) ctx.rotate(d.rotation);
-            const baseSize = 32 * (d.scale ?? 1);
-            if (img && img.complete && img.naturalWidth > 0) {
-                const w = baseSize;
-                const aspect = img.naturalHeight / img.naturalWidth;
-                ctx.drawImage(img, -w / 2, -w * aspect / 2, w, w * aspect);
-            } else {
-                // Placeholder while sprite loads.
-                ctx.fillStyle = 'rgba(63,154,54,0.5)';
-                ctx.beginPath();
-                ctx.arc(0, 0, baseSize / 2, 0, Math.PI * 2);
-                ctx.fill();
-            }
-            if (isSelected) {
-                ctx.strokeStyle = '#ff6a3d';
-                ctx.lineWidth = 2;
-                ctx.strokeRect(-baseSize / 2 - 2, -baseSize / 2 - 2, baseSize + 4, baseSize + 4);
-            }
-            ctx.fillStyle = '#fff';
-            ctx.font = '10px sans-serif';
-            ctx.fillText(`L${d.aboveLayer}`, -10, baseSize / 2 + 12);
-            ctx.restore();
-        }
+        this.renderPipeline.drawDecorations();
     }
 
     private getSpriteImage(src: string): HTMLImageElement | null {
@@ -2122,30 +1720,7 @@ export class EditorManager {
     }
 
     private drawGrid(): void {
-        if (!this.editorCtx || !this.editorViewport) return;
-        
-        const transform = this.editorViewport.getTransform();
-        const gridSize = this.config.configScale.EDITOR_GRID_SIZE;
-        const alpha = Math.min(0.3, transform.scale * 0.3);
-        
-        this.editorCtx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
-        this.editorCtx.lineWidth = 1 / transform.scale;
-        
-        const startX = Math.floor(-transform.x / transform.scale / gridSize) * gridSize;
-        const endX = Math.ceil((this.editorCanvas!.width - transform.x) / transform.scale / gridSize) * gridSize;
-        const startY = Math.floor(-transform.y / transform.scale / gridSize) * gridSize;
-        const endY = Math.ceil((this.editorCanvas!.height - transform.y) / transform.scale / gridSize) * gridSize;
-        
-        this.editorCtx.beginPath();
-        for (let x = startX; x <= endX; x += gridSize) {
-            this.editorCtx.moveTo(x, startY);
-            this.editorCtx.lineTo(x, endY);
-        }
-        for (let y = startY; y <= endY; y += gridSize) {
-            this.editorCtx.moveTo(startX, y);
-            this.editorCtx.lineTo(endX, y);
-        }
-        this.editorCtx.stroke();
+        this.renderPipeline.drawGrid();
     }
 
     /**
@@ -2154,149 +1729,20 @@ export class EditorManager {
      * author can see layer membership flowing along the racing line.
      */
     private drawSegmentedCenterline(): void {
-        if (!this.editorCtx || !this.editorState || !this.editorPath) return;
-        const state = this.editorState;
-        if (state.centerPath.length < 2) return;
-        this.editorPath.setNodes(state.centerPath);
-        const samples = this.editorPath.resampleWithParams(Math.min(state.resampleN, 128));
-        if (samples.length < 2) return;
-        const N = state.centerPath.length;
-        const ctx = this.editorCtx;
-        ctx.lineWidth = 2;
-        // Walk consecutive samples and emit a stroke whenever the
-        // source-node layer changes (batches same-layer runs to one path).
-        let runStart = 0;
-        const layerAt = (sFrac: number) => state.centerPath[Math.min(N - 1, Math.floor(sFrac * N))]?.layer ?? 0;
-        let curLayer = layerAt(samples[0].sFrac);
-        for (let i = 1; i <= samples.length; i++) {
-            const nextLayer = i < samples.length ? layerAt(samples[i].sFrac) : -1;
-            if (nextLayer !== curLayer || i === samples.length) {
-                const eff = this.layerPanel?.getEffectiveState(curLayer);
-                if (!eff || eff.visible) {
-                    ctx.strokeStyle = layerStroke(curLayer, 0.85);
-                    ctx.beginPath();
-                    ctx.moveTo(samples[runStart].x, samples[runStart].y);
-                    for (let j = runStart + 1; j < i; j++) ctx.lineTo(samples[j].x, samples[j].y);
-                    if (i < samples.length) ctx.lineTo(samples[i].x, samples[i].y);
-                    ctx.stroke();
-                }
-                runStart = i;
-                curLayer = nextLayer;
-            }
-        }
+        this.renderPipeline.drawSegmentedCenterline();
     }
 
 
     private drawBoundsPreview(bounds: number[][], color: string): void {
-        if (!this.editorCtx || bounds.length < 2) return;
-        
-        this.editorCtx.strokeStyle = color;
-        this.editorCtx.lineWidth = 1;
-        this.editorCtx.beginPath();
-        this.editorCtx.moveTo(bounds[0][0], bounds[0][1]);
-        for (let i = 1; i < bounds.length; i++) {
-            this.editorCtx.lineTo(bounds[i][0], bounds[i][1]);
-        }
-        this.editorCtx.closePath();
-        this.editorCtx.stroke();
+        this.renderPipeline.drawBoundsPreview(bounds, color);
     }
 
     private drawCenterlineNodes(): void {
-        if (!this.editorCtx || !this.editorState || !this.editorViewport) return;
-        
-        const transform = this.editorViewport.getTransform();
-        const nodeSize = 8 / transform.scale;
-        const handleSize = 6 / transform.scale;
-        
-        // Draw handles first
-        for (const node of this.editorState.centerPath) {
-            const shouldShowHandles = this.currentTool !== 'select' || node.id === this.selectedNodeId;
-            
-            if (shouldShowHandles) {
-                this.editorCtx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
-                this.editorCtx.lineWidth = 1 / transform.scale;
-                
-                if (node.handleOut) {
-                    const handlePos = { x: node.x + node.handleOut.x, y: node.y + node.handleOut.y };
-                    
-                    this.editorCtx.beginPath();
-                    this.editorCtx.moveTo(node.x, node.y);
-                    this.editorCtx.lineTo(handlePos.x, handlePos.y);
-                    this.editorCtx.stroke();
-                    
-                    const isSelected = this.selectedHandle?.nodeId === node.id && this.selectedHandle?.handle === 'out';
-                    this.editorCtx.fillStyle = isSelected ? 'rgba(255, 100, 100, 0.8)' : 'rgba(255, 255, 255, 0.8)';
-                    this.editorCtx.beginPath();
-                    this.editorCtx.arc(handlePos.x, handlePos.y, handleSize, 0, Math.PI * 2);
-                    this.editorCtx.fill();
-                }
-                
-                if (node.handleIn) {
-                    const handlePos = { x: node.x + node.handleIn.x, y: node.y + node.handleIn.y };
-                    
-                    this.editorCtx.beginPath();
-                    this.editorCtx.moveTo(node.x, node.y);
-                    this.editorCtx.lineTo(handlePos.x, handlePos.y);
-                    this.editorCtx.stroke();
-                    
-                    const isSelected = this.selectedHandle?.nodeId === node.id && this.selectedHandle?.handle === 'in';
-                    this.editorCtx.fillStyle = isSelected ? 'rgba(255, 100, 100, 0.8)' : 'rgba(255, 255, 255, 0.8)';
-                    this.editorCtx.beginPath();
-                    this.editorCtx.arc(handlePos.x, handlePos.y, handleSize, 0, Math.PI * 2);
-                    this.editorCtx.fill();
-                }
-            }
-        }
-        
-        // Draw nodes on top
-        for (const node of this.editorState.centerPath) {
-            const nodeLayer = node.layer ?? 0;
-            const eff = this.layerPanel?.getEffectiveState(nodeLayer);
-            if (eff && !eff.visible) continue;
-            const isSelected = node.id === this.selectedNodeId || this.selectedNodeIds.has(node.id);
-            const isSmooth = node.type === 'smooth';
-
-            // E07.5: tint by layer. Layer 0 keeps the original colour; higher
-            // layers shift to distinct hues so the bridge is visually obvious.
-            let fill = isSelected ? 'rgba(255, 100, 100, 0.9)' :
-                       isSmooth ? 'rgba(100, 150, 255, 0.8)' : 'rgba(255, 255, 100, 0.8)';
-            if (nodeLayer > 0 && !isSelected) {
-                // Layer tint via palette helper (shared with chunked preview + panel).
-                fill = layerSwatch(nodeLayer);
-            }
-            this.editorCtx.fillStyle = fill;
-
-            this.editorCtx.beginPath();
-            if (isSmooth) {
-                this.editorCtx.arc(node.x, node.y, nodeSize, 0, Math.PI * 2);
-            } else {
-                this.editorCtx.rect(node.x - nodeSize, node.y - nodeSize, nodeSize * 2, nodeSize * 2);
-            }
-            this.editorCtx.fill();
-
-            this.editorCtx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
-            this.editorCtx.lineWidth = 2 / transform.scale;
-            this.editorCtx.stroke();
-
-            // Small layer label for non-zero layers
-            if (nodeLayer > 0) {
-                this.editorCtx.fillStyle = 'rgba(255,255,255,0.95)';
-                this.editorCtx.font = `${12 / transform.scale}px sans-serif`;
-                this.editorCtx.fillText(`L${nodeLayer}`, node.x + nodeSize + 2, node.y + nodeSize - 2);
-            }
-        }
+        this.renderPipeline.drawCenterlineNodes();
     }
 
     private drawFinishLine(): void {
-        if (!this.editorCtx || !this.editorState?.finishLine) return;
-        
-        const line = this.editorState.finishLine;
-        this.editorCtx.strokeStyle = 'rgba(0, 255, 0, 0.8)';
-        this.editorCtx.lineWidth = 3;
-        this.editorCtx.beginPath();
-        this.editorCtx.moveTo(line.a.x, line.a.y);
-        this.editorCtx.lineTo(line.b.x, line.b.y);
-        this.editorCtx.stroke();
+        this.renderPipeline.drawFinishLine();
     }
 
     public show(): void {
