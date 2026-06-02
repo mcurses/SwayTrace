@@ -1151,16 +1151,31 @@ export class WorldRenderer {
         const carBoundingRadius = dims
             ? Math.hypot(dims.width, dims.length) * 0.5
             : 20;
-        const inRange: typeof streetLamps[number][] = [];
+        // Each in-range lamp gets a per-lamp `weight` ≈ that lamp's
+        // contribution at the car's position, using the same
+        // (1 - r²)² falloff the GL bake uses (`PointLightGL.LAMP_FRAG_SRC`).
+        // Shadow alpha = weight / Σweights — so a lamp whose halo
+        // barely reaches the car only contributes a faint shadow,
+        // and the alpha goes smoothly to 0 as the car leaves the
+        // halo. Fixes both the in-overlap "wrong-side full shadow"
+        // and the "pop when leaving radius" artifacts (P098).
+        const inRange: { lamp: typeof streetLamps[number]; weight: number }[] = [];
+        let totalWeight = 0;
         for (const lamp of streetLamps) {
             if (lamp.layer <= receiverLayer) continue;
             const dx = lamp.x - car.position.x;
             const dy = lamp.y - car.position.y;
+            const distSq = dx * dx + dy * dy;
             const cutoff = lamp.radius + carBoundingRadius;
-            if (dx * dx + dy * dy > cutoff * cutoff) continue;
-            inRange.push(lamp);
+            if (distSq > cutoff * cutoff) continue;
+            // r ∈ [0, 1+]; clamp at 1 since fall is 0 past the radius.
+            const r = Math.min(1, Math.sqrt(distSq) / lamp.radius);
+            const fall = (1 - r * r);
+            const weight = fall * fall;
+            inRange.push({ lamp, weight });
+            totalWeight += weight;
         }
-        if (inRange.length === 0) return lit;
+        if (inRange.length === 0 || totalWeight <= 0) return lit;
 
         if (!this.lampShadowScratch) {
             this.lampShadowScratch = document.createElement('canvas');
@@ -1187,7 +1202,13 @@ export class WorldRenderer {
         sctx.save();
         sctx.globalCompositeOperation = 'destination-out';
         sctx.fillStyle = 'rgb(0,0,0)';
-        for (const lamp of inRange) {
+        for (const { lamp, weight } of inRange) {
+            // P098 — proportional shadow strength. A lamp that's
+            // barely reaching the car contributes a faint shadow;
+            // a dominant lamp gets near-full opacity. Goes smoothly
+            // to 0 at the lamp's radius edge (fall=0 there) so no
+            // pop on exit.
+            sctx.globalAlpha = weight / totalWeight;
             const lampZ = lamp.layer * HEIGHT_PER_LAYER + lamp.bulbHeight;
             // Project the four car corners. Skip if degenerate (lamp
             // at the same Z as the car silhouette would divide by 0).
