@@ -8,10 +8,11 @@ import Track from "./components/Playfield/Track";
 import MiniMap from "./components/Playfield/MiniMap";
 import Camera from "./components/Camera/Camera";
 import Player, { TrailStamp } from "./components/Player/Player";
-import { NetworkController, REMOTE_INTERPOLATION_DELAY_MS } from "./net/NetworkController";
+import { NetworkController } from "./net/NetworkController";
 import { SessionClient } from "./net/SessionClient";
 import { SessionPoseManager, applySpawnTo } from "./runtime/SessionPoseManager";
 import { TrackLifecycle } from "./runtime/TrackLifecycle";
+import { GameLoopDriver } from "./runtime/GameLoopDriver";
 import { RoomController } from "./net/RoomController";
 import { VisualEffectsController } from "./render/VisualEffectsController";
 import { PlayerManager } from "./players/PlayerManager";
@@ -27,11 +28,9 @@ import TiledCanvas from "./utils/TiledCanvas";
 import { Snapshot } from "./net/SnapshotBuffer";
 import { ParticleSystem } from "./particles/ParticleSystem";
 import { CollectibleController } from "./collectibles/CollectibleController";
-import { applyBoostImpulse } from "./collectibles/boost";
 import { COLLECTIBLES_ENABLED } from "./collectibles/config";
 import { LapCounter } from "./race/LapCounter";
 import { GhostController } from "./race/GhostController";
-import { GHOST_DEFAULT_ON } from "./race/ghostConfig";
 import { ModeManager, Mode } from "./mode/ModeManager";
 import { EditorManager } from "./mode/EditorManager";
 import { PlayModeController } from "./mode/PlayModeController";
@@ -61,7 +60,6 @@ import EventBus from "./runtime/events/EventBus";
 import { GameEventBus, GameEvents } from "./runtime/events/GameEvents";
 import GameState from "./runtime/state/GameState";
 import { DEFAULT_CANVAS_VISIBLE_FACTOR, DEFAULT_MAP_SIZE, DEFAULT_MINIMAP_SIZE, DEFAULT_PLAYER_NAME, SCHEDULER_INTERVALS } from "./config/RuntimeConfig";
-import { liveDebug } from "./debug/LiveDebugStream";
 
 export interface GameRuntimeServices {
     eventBus?: GameEventBus;
@@ -175,6 +173,8 @@ class Game {
     });
     // E36.5 — track-load + per-frame compositing pipeline.
     private trackLifecycle = new TrackLifecycle(this);
+    // E36.6 — per-frame physics step + render orchestration.
+    private loopDriver = new GameLoopDriver(this);
     // E31.4 — multiplayer room controller. Created in setup() once the
     // sessionClient is wired so we can pass the local sessionId in.
     public roomController: RoomController | null = null;
@@ -612,446 +612,11 @@ class Game {
 
 
     private simStep(stepMs: number): void {
-        this._lastStepMs = stepMs;
-
-        // E21 — advance the day cycle (unless the debug slider has
-        // pinned time-of-day). Derived values (light / atmosphere /
-        // shadow strength) are recomputed in renderFrame so an override
-        // applies even when the sim loop is paused (probes, editor
-        // pause, etc.).
-        // E36.1 — day cycle tick lives in the manager now. It's a no-op
-        // when an override is set (P099 ?time=, editor slider).
-        this.dayCycle.tick(stepMs);
-
-        if (!this.net.socketId) {
-            return;
-        }
-
-        const socketId = this.net.socketId;
-        const localPlayer = this.playerManager.ensureLocalPlayer(
-            this.session,
-            socketId,
-            CarData.types[0]?.name || "default",
-            this.session.trackName
-        );
-
-        if (localPlayer && this.pendingSpawn) {
-            applySpawnTo(localPlayer, this.pendingSpawn);
-            this.pendingSpawn = null;
-        }
-
-        // Apply session settings when local player is first created
-        if (localPlayer && !this.playerManager.getLapCounter() && this.track.checkpoints.length > 0) {
-            this.playerManager.onTrackChanged(this.track, {
-                minLapMs: 10000,
-                requireAllCheckpoints: true,
-                trackName: this.session.trackName,
-            });
-
-            this.playerManager.setCarType(this.session.carType);
-            this.playerManager.setPlayerName(this.session.playerName);
-            this.playerManager.setTrackScore(this.session.scores[this.session.trackName]);
-        }
-
-        // E23.2 — spin up the ghost controller once the player id is known.
-        // setTrack on every step is cheap (it short-circuits when the name
-        // is unchanged) and covers in-session track switches.
-        if (localPlayer && !this.ghostController) {
-            this.ghostController = new GhostController(
-                { playerManager: this.playerManager },
-                this.session.trackName,
-                localPlayer.id,
-            );
-            this.ghostController.setEnabled(GHOST_DEFAULT_ON);
-        }
-        if (this.ghostController) {
-            this.ghostController.setTrack(this.session.trackName);
-        }
-
-        if (!localPlayer || !this.net.connected) {
-            return;
-        }
-
-        // Update scheduler tasks
-        this.scheduler.tick(stepMs);
-
-        const actions = this.inputController.getActions();
-        const compatKeys = this.inputController.getCompatKeysFromActions(actions);
-        
-        if (compatKeys['ArrowUp'] && compatKeys['ArrowDown'] && compatKeys['ArrowLeft'] && compatKeys['ArrowRight']) {
-            localPlayer.score.driftScore = 30000;
-        }
-
-        // Capture previous position before physics update
-        const prevPosForLap = { x: localPlayer.car.position.x, y: localPlayer.car.position.y };
-
-        // Update boost system
-        localPlayer.updateBoost(stepMs, actions.BOOST);
-        
-        // Update local player physics
-        localPlayer.car.update(compatKeys, stepMs);
-        localPlayer.car.interpolatePosition();
-        localPlayer.score.update(localPlayer.car.velocity, localPlayer.car.angle);
-        this.state.setScore(this.session.trackName, localPlayer.score);
-
-        // Capture current position after physics update and update lap timing
-        const curPosForLap = { x: localPlayer.car.position.x, y: localPlayer.car.position.y };
-        const lapRes = this.playerManager.updateLapTiming(prevPosForLap, curPosForLap, Date.now(), this.session.trackName);
-
-        // E21.3 + E21.5 — collectible pickup detection.
-        // Picker effects (burst + boost) fire immediately for zero-RTT
-        // feedback. List arbitration is server-authoritative when
-        // connected: queue a pickup request, and the server's broadcast
-        // will replace the orb with a fresh one at a new location.
-        // P068 — pickup radius 25 → 125 (5× diameter); car velocity
-        // passed so the burst inherits momentum (water-barrel feel) and
-        // stays visible during the speed boost.
-        // P068 — also CRITICAL: remove the orb locally on hit (always,
-        // not just offline). Without this, the next physics tick (8ms
-        // later) re-runs findPickupAt against the same orb, fires
-        // another burst + boost + pickup-request → multiple bursts +
-        // multiple boosts during the ~30ms server round-trip. With
-        // optimistic local removal, the orb disappears immediately for
-        // the picker; the next server snapshot reconciles to the
-        // server's authoritative replacement at a new XY.
-        const hit = COLLECTIBLES_ENABLED
-            ? this.collectibleController.findPickupAt(curPosForLap.x, curPosForLap.y, 125)
-            : null;
-        if (hit) {
-            // P069 — derive the picker's actual world-units-per-second
-            // velocity from the per-step position delta, NOT car.velocity
-            // (which is in internal car-physics units, not world u/sec).
-            // P058's prevPos snapshot is the start-of-step pose; (position
-            // - prevPos) / stepMs_sec is the right units. Without this
-            // the inherited burst momentum was tiny (off by ~200×) and
-            // particles looked static.
-            const stepSec = Math.max(0.001, stepMs / 1000);
-            const carVx = (localPlayer.car.position.x - localPlayer.car.prevPos.x) / stepSec;
-            const carVy = (localPlayer.car.position.y - localPlayer.car.prevPos.y) / stepSec;
-            this.particleSystem.spawnPickupBurst(hit.x, hit.y, carVx, carVy);
-            localPlayer.car.velocity = applyBoostImpulse(
-                localPlayer.car.velocity,
-                localPlayer.car.angle,
-            );
-            // E29.4 — flag the boost on the next outbound PlayerState
-            // so remotes can render a brief exhaust flash.
-            if (this.net.connected) this.net.triggerBoostFlash(800);
-            // Optimistic local removal (without spawning a local
-            // replacement when online — server will provide the new orb).
-            this.collectibleController.pickup(hit.id, !this.net.connected);
-            if (this.net.connected) {
-                this.net.queueCollectiblePickup(hit.id, hit.x, hit.y, carVx, carVy);
-            }
-        }
-        
-        // Handle lap completion popup
-        if (lapRes?.lapCompleted && lapRes.lastLapMs != null && lapRes.prevBestLapMs != null) {
-            const deltaMs = lapRes.lastLapMs - lapRes.prevBestLapMs;
-            const deltaSeconds = Math.abs(deltaMs) / 1000;
-            const sign = deltaMs < 0 ? '-' : '+';
-            const text = `${sign}${deltaSeconds.toFixed(3)}s`;
-            const color = deltaMs < 0 ? 'hsla(130, 80%, 60%, 1)' : 'hsla(0, 80%, 60%, 1)';
-
-            this.worldRenderer?.addTimeDeltaPopup({
-                playerId: localPlayer.id,
-                offsetY: -30,
-                text,
-                color
-            });
-        }
-
-        // E29.3 — broadcast lap-finish so other clients can show a toast
-        // ("Bob — lap 2 in 1:23.45"). Server stamps finishServerMs; we
-        // don't track lap-number client-side so use a monotonically
-        // incrementing counter (sessions are short-lived; an absolute
-        // value would need a server-anchored race id).
-        if (lapRes?.lapCompleted && lapRes.lastLapMs != null && this.net.connected) {
-            this.localLapNumber = (this.localLapNumber ?? 0) + 1;
-            this.net.queueLapFinish({
-                playerId: localPlayer.id,
-                playerName: localPlayer.name,
-                trackId: this.session.trackName,
-                lapMs: lapRes.lastLapMs,
-                lapNumber: this.localLapNumber,
-            });
-        }
-        
-        // Store current position for any other consumers
-        localPlayer.lastPos = curPosForLap;
-
-        const now = performance.now();
-        if (localPlayer.car.isDrifting) {
-            localPlayer.lastDriftTime = now;
-        } else {
-            localPlayer.score.curveScore = 0;
-            if (now - localPlayer.lastDriftTime > 4000 && localPlayer.score.driftScore > 0) {
-                localPlayer.score.endDrift();
-            }
-        }
-
-        // E07.3: evaluate layer-transition zones BEFORE collision so the right
-        // layer's boundaries are used this tick.
-        const layerBeforeApply = localPlayer.car.layer;
-        const fired = this.layerTransitions.apply(localPlayer.car);
-        if (fired?.kind === 'ramp' && (fired.launchZVelocity ?? 0) > 0) {
-            // E07.4: ramp launches the car upward
-            localPlayer.car.vz = fired.launchZVelocity!;
-        }
-        if (liveDebug.enabled() && localPlayer.car.layer !== layerBeforeApply) {
-            liveDebug.emit({
-                t: performance.now(),
-                kind: 'layerChange',
-                from: layerBeforeApply,
-                to: localPlayer.car.layer,
-                pos: { x: +localPlayer.car.position.x.toFixed(1), y: +localPlayer.car.position.y.toFixed(1) },
-                vel: { x: +localPlayer.car.velocity.x.toFixed(2), y: +localPlayer.car.velocity.y.toFixed(2) },
-                transitionId: fired?.id ?? null,
-                transitionKind: fired?.kind ?? null,
-            });
-        }
-        // E14.2 — Layer transitions are owned exclusively by P012
-        // transition polygons (LayerTransitions.apply, above). No runtime
-        // geo-snap. The wallhit replay-trace probe showed geoLayerSnapTarget
-        // auto-promoting the car onto bridge polygons at figure-8 crossings,
-        // putting the car on the wrong layer for the next collision check.
-
-        // E07.4: integrate vertical motion. Gravity is per-second, so multiply by stepMs/1000.
-        const dt = stepMs / 1000;
-        const GRAVITY_PER_SEC = 1500; // tuning: feels like a Mario Kart "small jump"
-        if (localPlayer.car.z > 0 || localPlayer.car.vz !== 0) {
-            localPlayer.car.vz -= GRAVITY_PER_SEC * dt;
-            localPlayer.car.z += localPlayer.car.vz * dt;
-            if (localPlayer.car.z <= 0) {
-                localPlayer.car.z = 0;
-                localPlayer.car.vz = 0;
-                // Small velocity damp on landing — feels like a thud
-                localPlayer.car.velocity = localPlayer.car.velocity.mult(0.95);
-            }
-        }
-
-        // Skip wall collisions while airborne — you're flying OVER the layer.
-        if (localPlayer.car.z <= 0) {
-            let wallHit = this.track.getWallHit(localPlayer.car);
-            if (wallHit !== null) {
-                localPlayer.car.velocity = localPlayer.car.velocity.mult(0.99);
-                let pushBack = wallHit.normalVector.mult(Math.abs(localPlayer.car.carType.dimensions.length / 2 - wallHit.distance) * .4);
-                localPlayer.car.position = localPlayer.car.position.add(pushBack.mult(4));
-                localPlayer.car.velocity = localPlayer.car.velocity.add(pushBack);
-                localPlayer.score.endDrift()
-            }
-        }
-
-        // Update dynamic zoom based on car speed
-        this.worldScale = this.zoom.update(localPlayer.car.velocity.mag());
-        this.camera.setScale(this.worldScale);
-
-        // Update particles
-        if (this.particleSystem) {
-            const players = this.playerManager.getPlayers();
-            const carVelNearFn = (x: number, y: number) => {
-                let nearestCar = null;
-                let nearestDist = 200;
-                
-                for (const player of Object.values(players)) {
-                    const dist = Math.sqrt(
-                        Math.pow(player.car.position.x - x, 2) + 
-                        Math.pow(player.car.position.y - y, 2)
-                    );
-                    if (dist < nearestDist) {
-                        nearestCar = player.car;
-                        nearestDist = dist;
-                    }
-                }
-                
-                return nearestCar ? { vx: nearestCar.velocity.x, vy: nearestCar.velocity.y } : null;
-            };
-
-            const viewRect = {
-                x: -this.camera.position.x,
-                y: -this.camera.position.y,
-                w: this.canvasSize.width / this.worldScale,
-                h: this.canvasSize.height / this.worldScale
-            };
-
-            this.particleSystem.update(stepMs, carVelNearFn, viewRect);
-        }
+        this.loopDriver.step(stepMs);
     }
 
-    private _lastRenderT = 0;
-
     private renderFrame(now: number = performance.now()): void {
-        // P060 — wall-clock dt between render frames, used by Camera so
-        // its lerp is frame-rate independent. First-frame guard keeps
-        // the initial frame from snapping the camera to the player.
-        const renderDtMs = this._lastRenderT > 0 ? Math.max(0, now - this._lastRenderT) : 1000 / 60;
-        this._lastRenderT = now;
-        // E21 — recompute light + atmosphere + shadow strength every
-        // render frame so the slider override applies even when the
-        // sim loop is paused (probes, editor pause). E36.1 — manager
-        // does the recompute now.
-        this.dayCycle.derive();
-
-        if (this.modeManager?.isBuildMode()) {
-            this.editorManager?.render();
-            return;
-        }
-
-        const localPlayer = this.playerManager.getLocalPlayer();
-        const players = this.playerManager.getPlayers();
-
-        if (!players || !localPlayer || !this.net.connected || !this.worldRenderer) {
-            return;
-        }
-        
-        // P058 — interpolate the local car between the last two physics
-        // ticks so its visible pose stays smooth at vsync rates. Physics
-        // runs at 120Hz (STEP_MS=8.33), render at vsync (~60Hz or higher);
-        // without this the car only moves on physics ticks while the
-        // camera lerps every render frame → visible wobble against the
-        // moving viewport.
-        // We TEMPORARILY mutate car.position/angle for the render path,
-        // then restore the authoritative physics state after. That keeps
-        // physics + collision authoritative on integer ticks while the
-        // visible pose is smoothly interpolated.
-        const car = localPlayer.car;
-        const alpha = this.loop
-            ? Math.max(0, Math.min(1, this.loop.getInterpAlpha()))
-            : 1;
-        const savedX = car.position.x;
-        const savedY = car.position.y;
-        const savedA = car.angle;
-        if (alpha < 1) {
-            car.position.x = car.prevPos.x + (savedX - car.prevPos.x) * alpha;
-            car.position.y = car.prevPos.y + (savedY - car.prevPos.y) * alpha;
-            // Shortest-arc angle lerp.
-            let dA = savedA - car.prevAngle;
-            while (dA > Math.PI) dA -= Math.PI * 2;
-            while (dA < -Math.PI) dA += Math.PI * 2;
-            car.angle = car.prevAngle + dA * alpha;
-        }
-
-        // Update camera with current world scale
-        this.camera.setScale(this.worldScale);
-        this.camera.moveTowards(car.position, renderDtMs);
-
-        const renderTime = this.net.getServerTime() - REMOTE_INTERPOLATION_DELAY_MS;
-        this.playerManager.interpolateRemotes(renderTime, renderTime - 1000, this.net.socketId);
-        const trailRenderTimeMs = renderTime;
-
-        this.checkIdlePlayers();
-
-        // Handle trails overdraw counter — E13.5 uniform alpha-fade wash.
-        // The old overlayImage(surface, 0.1) wash worked ONLY where the
-        // surface had opaque content (it just blended trails toward the
-        // surface colour). Where the surface was transparent (off-track,
-        // or where this layer's chunks don't reach), trails never faded —
-        // they stayed vivid forever. That produced the user-reported
-        // "hard cut at bridge boundary": trails on the bridge fade to
-        // grey-on-grey (invisible), trails off the road stay vivid
-        // (visible). destination-out fade applies uniformly to every
-        // pixel regardless of what's drawn underneath, so trails fade
-        // at the same rate everywhere. Slow rate (0.04) keeps the cool
-        // fade-over-time look without making trails invisible in seconds.
-        if (this.trailsOverdrawCounter > 200) {
-            this.trailsOverdrawCounter = 0;
-            for (const [, trailsCanvas] of this.trailsByLayer) {
-                trailsCanvas.fadeOut(0.04);
-            }
-        } else {
-            this.trailsOverdrawCounter += 1;
-        }
-
-        // Use WorldRenderer to draw the frame
-        this.worldRenderer.drawFrame(this.ctx, {
-            localPlayer,
-            players,
-            showCheckpoints: this.showCheckpoints,
-            lapCounter: this.playerManager.getLapCounter(),
-            track: this.track,
-            worldScale: this.worldScale,
-            frameStepMs: this._lastStepMs,
-            trailRenderTimeMs,
-            decorations: this.decorations,
-            localPlayerLayer: localPlayer.car.layer ?? 0,
-            deepBackground: this.deepBackgroundConfig,
-            layerTransitions: this.layerTransitions,
-            // P064 — `?noDaytime=1` (or window.__SWAYTRACE_NODAYTIME__
-            // = true in DevTools) suppresses the day-cycle: light goes
-            // undefined → shadow pass short-circuits, atmosphere goes
-            // undefined → no multiply tint overlay. Lets the user A/B
-            // the entire shadow + atmosphere subsystem perf in isolation.
-            light: (window as unknown as { __SWAYTRACE_NODAYTIME__?: boolean }).__SWAYTRACE_NODAYTIME__
-                ? undefined : this.dayCycle.getCurrentLight(),
-            atmosphere: (window as unknown as { __SWAYTRACE_NODAYTIME__?: boolean }).__SWAYTRACE_NODAYTIME__
-                ? undefined : this.dayCycle.getCurrentAtmosphere(),
-            shadowStrength: this.dayCycle.getCurrentShadowStrength(),
-            backgroundLayers: this.currentBackgroundLayers,
-            collectibles: COLLECTIBLES_ENABLED ? this.collectibleController.getActive() : undefined,
-            // E23.3 — best-lap ghost pose. Lap-clock comes from
-            // LapCounter.state.currentLapStartMs which advances on every
-            // start-line crossing (auto-restart) and the sampler returns
-            // null when t > totalMs (vanish after finish).
-            ghostFrame: this.sampleGhostFrame(),
-            // E24.1 — auto-placed street lamps from the track centerline.
-            // Bulb brightness driven by night-strength below.
-            streetLamps: this.track.getStreetLamps(),
-            // E24.4 — invert of shadow strength: 0 at noon, ~1 at night.
-            // Also drives the PointLightGL composite alpha (story 24.4).
-            nightStrength: (window as unknown as { __SWAYTRACE_NODAYTIME__?: boolean }).__SWAYTRACE_NODAYTIME__
-                ? 0
-                : Math.max(0, Math.min(1, 1 - this.dayCycle.getCurrentShadowStrength())),
-        });
-
-        // P058 — restore the authoritative physics pose. Any code that
-        // reads car.position after this point (lap timing, score, etc.)
-        // gets the physics value, not the interpolated render value.
-        if (alpha < 1) {
-            car.position.x = savedX;
-            car.position.y = savedY;
-            car.angle = savedA;
-        }
-
-        // Update UI with scores
-        const scores = this.playerManager.updateScoresForUI();
-        this.ui.updateScores(scores);
-
-        // Update HUD with best lap from LapCounter instead of Player
-        const lapCounter = this.playerManager.getLapCounter();
-        const bestLapMs = lapCounter?.getState().bestLapMs ?? null;
-        
-        let currentLapTime = null;
-        if (lapCounter) {
-            const state = lapCounter.getState();
-            if (state.currentLapStartMs !== null) {
-                currentLapTime = Date.now() - state.currentLapStartMs;
-            }
-        }
-        
-        const boost = {
-            charge: localPlayer.boostCharge,
-            max: localPlayer.BOOST_MAX,
-            active: localPlayer.boostActive
-        };
-        
-        // E23.4 — live gap to ghost. Null when ghost disabled / no PB /
-        // lap not started. Positive ms = behind, negative = ahead.
-        let ghostDeltaMs: number | null = null;
-        if (this.ghostController) {
-            const lapState = this.playerManager.getLapCounter()?.getState();
-            if (lapState?.currentLapStartMs != null) {
-                const lapClock = Date.now() - lapState.currentLapStartMs;
-                ghostDeltaMs = this.ghostController.gapMs(localPlayer.car.position, lapClock);
-            }
-        }
-
-        const lap = {
-            best: bestLapMs,
-            last: localPlayer.lapLastMs,
-            current: currentLapTime,
-            ghostDelta: ghostDeltaMs,
-        };
-
-        this.ui.updateHUD({ boost, lap });
+        this.loopDriver.render(now);
     }
 
 
