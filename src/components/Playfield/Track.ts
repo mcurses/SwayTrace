@@ -5,13 +5,14 @@ import { SampleAnnotation } from "../../editor/LayerChunker";
 import {createShader, createProgram, createTexture} from "../../utils/WebGLUtils";
 import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
 import { TerrainFeature } from "../../editor/EditorState";
-import { expandMountainRings, mountainLayers, MountainRing } from "../../editor/mountainTerrain";
-import { computeMountainBlobs, MountainBlob } from "../../editor/mountainMetaball";
+import { MountainRing } from "../../editor/mountainTerrain";
+import { MountainBlob } from "../../editor/mountainMetaball";
 import { pointInPolygon, pointToSegmentDistance } from "../../utils/GeometryUtils";
 import { placeLampsAlongCenterline, StreetLamp } from "../../decor/streetLamps";
 import { PointLightGL, OccluderPolygon, PointLight } from "../../render/PointLightGL";
 import { HEIGHT_PER_LAYER as HEIGHT_PER_LAYER_FOR_LIGHTING } from "../../render/geometry";
 import { closestPointOnLine, computeSignedArea } from "./trackGeometryQueries";
+import { TrackTerrainFeatures } from "./TrackTerrainFeatures";
 const LIGHTING_BAKE_AUTO_THRESHOLD_MS = 200;
 const LIGHTING_BAKE_TIME_KEY_PREFIX = 'lighting_bake_ms__';
 const LIGHTING_BAKE_RES_FACTOR = 0.5; // bake at half-res of map size
@@ -158,15 +159,9 @@ class Track {
     // transform — NOT baked into per-layer canvases (which would
     // allocate huge map-sized canvases for every layer a feature
     // touches; with 20 mountains spanning 16 layers that was Gigabytes).
-    private terrainFeatures: TerrainFeature[] = [];
-    // Rings precomputed at setTerrainFeatures, grouped by layer for
-    // O(rings-at-this-layer) lookup per frame.
-    private terrainRingsByLayer: Map<number, MountainRing[]> = new Map();
-    // P037 — Per-layer metaball blobs (organic merged silhouettes).
-    // Computed in setTerrainFeatures alongside the rings. The visual
-    // render path reads blobs; the shadow caster path still reads
-    // rings (will transition to blobs in a follow-up patch).
-    private mountainBlobsByLayer: Map<number, MountainBlob[]> = new Map();
+    // E34.5 — terrain feature state lives in its own module.
+    // Track exposes setTerrainFeatures + getters as facade methods.
+    private terrain = new TrackTerrainFeatures();
     // E12.2 — centerline samples (world units) + their bridgeOver / layer
     // annotations, captured at chunker run-time and forwarded by Game so
     // the runtime can ask "what layer am I heading into?" without
@@ -1044,61 +1039,27 @@ class Track {
         // by any road chunk (e.g. a mountain at layer 3 on a flat track).
         // These are iterated by the composite pass so their rings get
         // painted, but DO NOT get their own canvas (see getRoadLayers).
-        for (const t of this.terrainFeatures) {
-            for (const L of mountainLayers(t)) set.add(L);
-        }
+        for (const L of this.terrain.getUsedLayers()) set.add(L);
         return [...set].sort((a, b) => a - b);
     }
 
-    /**
-     * E15 — Install procedural terrain features (mountains, etc.). Visual
-     * only; collision still comes from chunk walls. Rings are
-     * precomputed and grouped by layer for cheap per-frame lookup.
-     */
+    // E34.5 — terrain methods now delegate to the TrackTerrainFeatures
+    // module. Track keeps the facade so external callers (Game,
+    // WorldRenderer) don't need to know the split.
     public setTerrainFeatures(features: TerrainFeature[]): void {
-        this.terrainFeatures = features.map(t => ({ ...t }));
-        this.terrainRingsByLayer.clear();
-        for (const f of this.terrainFeatures) {
-            const rings = expandMountainRings(f);
-            for (const r of rings) {
-                let arr = this.terrainRingsByLayer.get(r.layer);
-                if (!arr) {
-                    arr = [];
-                    this.terrainRingsByLayer.set(r.layer, arr);
-                }
-                arr.push(r);
-            }
-        }
-        // P037 — bake the metaball polygons once per terrain change.
-        // Tracks load infrequently; cost is amortised across many
-        // render frames (vs. ring-per-frame draws today).
-        this.mountainBlobsByLayer = computeMountainBlobs(this.terrainFeatures);
+        this.terrain.setFeatures(features);
     }
-
-    /** Precomputed mountain rings whose layer matches; empty if none. */
     public getTerrainRingsForLayer(layer: number): MountainRing[] {
-        return this.terrainRingsByLayer.get(layer) ?? [];
+        return this.terrain.getRingsForLayer(layer);
     }
-
-    /** P037 — Precomputed metaball blobs at this layer; empty if none. */
     public getMountainBlobsForLayer(layer: number): MountainBlob[] {
-        return this.mountainBlobsByLayer.get(layer) ?? [];
+        return this.terrain.getBlobsForLayer(layer);
     }
-
-    /**
-     * P039 — Full per-layer blob map (read-only contract; the renderer
-     * uses this to iterate every above-receiver layer for the shadow
-     * caster pass without having to know the layer range upfront).
-     */
     public getAllMountainBlobs(): ReadonlyMap<number, MountainBlob[]> {
-        return this.mountainBlobsByLayer;
+        return this.terrain.getAllBlobs();
     }
-
-    /** E19.3 — read-only access for the shadow pass. Each entry's
-     *  baseRadius / position drives one shadow ellipse (not one per
-     *  ring — that would double-darken on overlap). */
     public getTerrainFeatures(): TerrainFeature[] {
-        return this.terrainFeatures;
+        return this.terrain.getFeatures();
     }
 
     /**
