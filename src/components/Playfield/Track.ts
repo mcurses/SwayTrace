@@ -1,5 +1,4 @@
 import { Dimensions } from "../../utils/Utils";
-import {drawPolylineShape, drawCRSplinePath, drawCRSplineOpen} from "./PlayfieldUtils";
 import { SampleAnnotation } from "../../editor/LayerChunker";
 import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
 import { TerrainFeature } from "../../editor/EditorState";
@@ -18,82 +17,14 @@ const LIGHTING_BAKE_AUTO_THRESHOLD_MS = 200;
 const LIGHTING_BAKE_TIME_KEY_PREFIX = 'lighting_bake_ms__';
 const LIGHTING_BAKE_RES_FACTOR = 0.5; // bake at half-res of map size
 
-/**
- * E18.4 — build the per-canvas carve quad for one ramp polygon.
- *
- * `poly` is the gameplay polygon emitted by buildSeamPolygon
- * (LayerChunker.ts): v0,v3 sit on the fromLayer side, v1,v2 on the
- * toLayer side. We extend the *opposite* side outward by `extension`
- * along the road tangent so the chunker's overlap stub on this canvas
- * (which always extends past the seam into the other layer's
- * direction) is fully carved out, while the visible warp — which uses
- * the original `poly` — never crosses into this canvas's legitimate
- * road area.
- *
- * `isFromCanvas = true` means we're carving the canvas for `fromLayer`,
- * so we push v1,v2 outward toward the toLayer side. Otherwise we push
- * v0,v3 toward the fromLayer side.
- */
-// Half of the chunk wall stroke (lineWidth in drawLayer, 20 world units)
-// plus a couple units of slack. The carve has to extend at least this
-// far past the chunk's outer/inner polyline (which is at ±halfWidth) or
-// the outer half of the stroke survives as a clean leftover line.
-const WALL_HALF_STROKE = 12;
-
-export function buildCarvePolygon(poly: number[][], extension: number, isFromCanvas: boolean): number[][] {
-    // Tangent direction = midpoint(v1,v2) − midpoint(v0,v3), unit-length.
-    const aX = (poly[0][0] + poly[3][0]) * 0.5;
-    const aY = (poly[0][1] + poly[3][1]) * 0.5;
-    const bX = (poly[1][0] + poly[2][0]) * 0.5;
-    const bY = (poly[1][1] + poly[2][1]) * 0.5;
-    let tx = bX - aX;
-    let ty = bY - aY;
-    const tLen = Math.hypot(tx, ty);
-    if (tLen === 0) return poly;
-    tx /= tLen;
-    ty /= tLen;
-    // Normal = perpendicular to tangent. v0/v1 are on +n; v2/v3 on −n.
-    const nx = -ty;
-    const ny = tx;
-    const dx = (isFromCanvas ? +1 : -1) * tx * extension;
-    const dy = (isFromCanvas ? +1 : -1) * ty * extension;
-    const nxPad = nx * WALL_HALF_STROKE;
-    const nyPad = ny * WALL_HALF_STROKE;
-    // Push v1,v2 toward toLayer when carving fromLayer's canvas; push
-    // v0,v3 toward fromLayer when carving toLayer's canvas. Also push
-    // the +n pair outward in +n and the −n pair outward in −n so the
-    // chunk's wall stroke (which straddles the polyline by ±lineWidth/2)
-    // is removed cleanly.
-    if (isFromCanvas) {
-        return [
-            [poly[0][0] + nxPad,      poly[0][1] + nyPad],
-            [poly[1][0] + dx + nxPad, poly[1][1] + dy + nyPad],
-            [poly[2][0] + dx - nxPad, poly[2][1] + dy - nyPad],
-            [poly[3][0] - nxPad,      poly[3][1] - nyPad],
-        ];
-    }
-    return [
-        [poly[0][0] + dx + nxPad, poly[0][1] + dy + nyPad],
-        [poly[1][0] + nxPad,      poly[1][1] + nyPad],
-        [poly[2][0] - nxPad,      poly[2][1] - nyPad],
-        [poly[3][0] + dx - nxPad, poly[3][1] + dy - nyPad],
-    ];
-}
-
-
 // E34.2 — LayerCollision moved to TrackLayerGeometry.ts; imported above.
 // E34.5 — WallHit moved to trackGeometryQueries.ts alongside getWallHit.
+// E34.7 — buildCarvePolygon + drawLayer + draw moved to TrackRenderState.
 
 class Track {
     name: string;
     boundaries: number[][][];
     mapSize: Dimensions
-    program: WebGLProgram;
-    resolutionLocation: WebGLUniformLocation;
-    distanceFieldLocation: WebGLUniformLocation;
-    color1Location: WebGLUniformLocation;
-    color2Location: WebGLUniformLocation;
-    texture: WebGLTexture;
     checkpoints: Checkpoint[] = [];
 
     // Ring metadata for collision normals (primary / layer 0)
@@ -132,44 +63,10 @@ class Track {
     // potentially-too-small mapSize.
     private lightingWorldRect: { x: number; y: number; w: number; h: number } | null = null;
 
-    constructor(name: string,trackCtx: CanvasRenderingContext2D, mapSize: Dimensions, boundaries: number[][][]) {
+    constructor(name: string, _trackCtx: CanvasRenderingContext2D, mapSize: Dimensions, boundaries: number[][][]) {
+        this.name = name;
         this.mapSize = mapSize;
         this.boundaries = boundaries;
-        // this.draw(trackCtx);
-
-        // const vertexShaderSource = `
-        //     attribute vec2 a_position;
-        //     void main() {
-        //         gl_Position = vec4(a_position, 0.0, 1.0);
-        //     }
-        // `;
-        //
-        // const fragmentShaderSource = `
-        //     precision mediump float;
-        //     void main() {
-        //         gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); // red color
-        //     }
-        // `;
-        // // Create the WebGL context and program
-        // const gl = trackCanvas.getContext('webgl');
-        // console.log("gl", gl)
-        // if (!gl) {
-        //     throw new Error("Unabl:)e to create WebGL context. Your browser or machine may not support it.");
-        // }
-        // const vertexShader = createShader(gl, gl.VERTEX_SHADER, vertexShaderSource);
-        // const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, fragmentShaderSource);
-        // this.program = createProgram(gl, vertexShader, fragmentShader);
-        //
-        // // Get the uniform locations
-        // this.resolutionLocation = gl.getUniformLocation(this.program, "u_resolution");
-        // this.distanceFieldLocation = gl.getUniformLocation(this.program, "u_distanceField");
-        // this.color1Location = gl.getUniformLocation(this.program, "u_color1");
-        // this.color2Location = gl.getUniformLocation(this.program, "u_color2");
-        //
-        // // Create the texture for the distance field
-        // const distanceField = this.createDistanceField();
-        // const {width, height} = this.mapSize;
-        // this.texture = createTexture(gl, distanceField, width, height);
     }
 
     setBounds(boundaries: number[][][], ctx: CanvasRenderingContext2D) {
@@ -564,111 +461,7 @@ class Track {
      * offscreen canvas and be composited with per-layer alpha.
      */
     public drawLayer(ctx: CanvasRenderingContext2D, targetLayer: number): void {
-        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-        ctx.fillStyle = 'rgb(60,60,60)';
-        ctx.strokeStyle = 'rgb(0,0,0)';
-        ctx.lineWidth = 20;
-        ctx.lineJoin = 'round';
-        ctx.lineCap = 'round';
-
-        const bounds = this.layerGeo.getBoundariesForRender();
-        const layers = this.layerGeo.getLayerForRender();
-        const strokesArr = this.layerGeo.getStrokesForRender();
-        const primarySuppressed = this.layerGeo.isPrimarySuppressed();
-        const rs = this.renderState;
-
-        // Pass 1 — fills (no clipping; fill extends under higher bridges
-        // so the lower road is visible when the bridge fades on approach).
-        if (targetLayer === 0 && !primarySuppressed) {
-            if (rs.useSmoothRendering && rs.smoothPath) {
-                ctx.fill(rs.smoothPath, 'evenodd');
-            } else {
-                drawPolylineShape(ctx, this.boundaries, 1);
-            }
-        }
-        // E18.4 — legacy drop-shadow under layer>0 chunks (offset 14,14
-        // black silhouette) retired. Its (+14,+14) halo poked out past
-        // the carve at every ramp seam — visible as dark blobs at the
-        // HIGH-road corners of the warp. The proper E19 shadow pass
-        // already projects per-layer height to a real ground shadow on
-        // the LOW road, so this legacy cue is redundant cruft now.
-        for (let i = 0; i < bounds.length; i++) {
-            if ((layers[i] ?? 0) !== targetLayer) continue;
-            const path = drawCRSplinePath(bounds[i], 1, rs.smoothTension);
-            ctx.fill(path, 'evenodd');
-        }
-
-        // E17 — road grain. Painted on the road fill but BELOW walls
-        // so wall strokes stay crisp. Clipped to this layer's road
-        // shape so ticks don't bleed outside the asphalt.
-        rs.drawRoadGrain(ctx, targetLayer, this.layerGeo);
-
-        // Pass 2 — walls, clipped to the area NOT covered by any HIGHER
-        // layer's chunk. Without this, a layer-0 wall passing under a
-        // layer-1 bridge would visibly cross the bridge's own wall at the
-        // X intersection (and would peek through when the bridge fades
-        // for approach). Fills are intentionally NOT clipped — see Pass 1.
-        const higherPaths: Path2D[] = [];
-        for (let i = 0; i < bounds.length; i++) {
-            if ((layers[i] ?? 0) <= targetLayer) continue;
-            higherPaths.push(drawCRSplinePath(bounds[i], 1, rs.smoothTension));
-        }
-        if (higherPaths.length > 0) {
-            ctx.save();
-            const clipPath = new Path2D();
-            clipPath.rect(0, 0, ctx.canvas.width, ctx.canvas.height);
-            for (const p of higherPaths) clipPath.addPath(p);
-            ctx.clip(clipPath, 'evenodd');
-        }
-
-        if (targetLayer === 0 && !primarySuppressed) {
-            if (rs.useSmoothRendering && rs.smoothPath) {
-                ctx.stroke(rs.smoothPath);
-            }
-        }
-        for (let i = 0; i < bounds.length; i++) {
-            if ((layers[i] ?? 0) !== targetLayer) continue;
-            const strokes = strokesArr[i];
-            if (strokes) {
-                for (const line of strokes) {
-                    ctx.stroke(drawCRSplineOpen(line, 1, rs.smoothTension));
-                }
-            } else {
-                const path = drawCRSplinePath(bounds[i], 1, rs.smoothTension);
-                ctx.stroke(path);
-            }
-        }
-
-        if (higherPaths.length > 0) ctx.restore();
-        // E15 — mountain rings are NOT painted here; WorldRenderer
-        // paints them directly per layer in the composite pass to avoid
-        // allocating per-layer canvases for terrain-only layers.
-
-        // E18.4 — carve each ramp out of this layer's canvas. The carve
-        // extends the gameplay polygon in the direction of the *other*
-        // layer by renderExtension, so the chunker's ribbon overlap
-        // (which always pokes past the seam into the other layer's
-        // territory) is removed without the visible warp ever crossing
-        // back into this canvas's legitimate road area.
-        if (rs.rampPolygons.length > 0) {
-            ctx.save();
-            ctx.globalCompositeOperation = 'destination-out';
-            ctx.fillStyle = '#000';
-            for (const ramp of rs.rampPolygons) {
-                const poly = ramp.polygon;
-                if (poly.length < 4) continue;
-                const isFromCanvas = ramp.fromLayer === targetLayer;
-                const isToCanvas = ramp.toLayer === targetLayer;
-                if (!isFromCanvas && !isToCanvas) continue;
-                const carve = buildCarvePolygon(poly, ramp.renderExtension, isFromCanvas);
-                ctx.beginPath();
-                ctx.moveTo(carve[0][0], carve[0][1]);
-                for (let i = 1; i < carve.length; i++) ctx.lineTo(carve[i][0], carve[i][1]);
-                ctx.closePath();
-                ctx.fill();
-            }
-            ctx.restore();
-        }
+        this.renderState.drawLayer(ctx, targetLayer, this.boundaries, this.layerGeo);
     }
 
     /**
@@ -694,78 +487,7 @@ class Track {
     }
 
     draw(ctx: CanvasRenderingContext2D) {
-        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-
-        // Set the style for the track
-        ctx.fillStyle = 'rgb(60,60,60)';
-        ctx.strokeStyle = 'rgb(0,0,0)';
-        ctx.lineWidth = 20;
-        ctx.lineJoin = 'round';
-        ctx.lineCap = 'round';
-
-        const rs = this.renderState;
-        if (!this.layerGeo.isPrimarySuppressed()) {
-            if (rs.useSmoothRendering && rs.smoothPath) {
-                // Even-odd rule keeps inner rings as holes
-                ctx.fill(rs.smoothPath, 'evenodd');
-                ctx.stroke(rs.smoothPath);
-            } else {
-                drawPolylineShape(ctx, this.boundaries, 1);
-            }
-        }
-
-        // E07.2 / fig-8 fix: paint per-layer regions. When suppressPrimary is
-        // true these carry the entire track surface (including layer 0).
-        // Pass 1 — fills, in render order (bottom layers first, so higher
-        // layers overpaint lower ones). For layers > 0 (bridges), paint a
-        // soft drop shadow first — offset down-right in world units — so
-        // the bridge visibly sits ABOVE the lobe at crossings (P016).
-        const bounds = this.layerGeo.getBoundariesForRender();
-        const layersArr = this.layerGeo.getLayerForRender();
-        const strokesArr = this.layerGeo.getStrokesForRender();
-        const baseFill = 'rgb(60,60,60)';
-        const shadowOffset = 14; // world units; reads as a clear drop at any zoom
-        for (let i = 0; i < bounds.length; i++) {
-            const layer = layersArr[i] ?? 0;
-            const path = drawCRSplinePath(bounds[i], 1, rs.smoothTension);
-            if (layer > 0) {
-                ctx.save();
-                ctx.translate(shadowOffset, shadowOffset);
-                ctx.fillStyle = 'rgba(0,0,0,0.45)';
-                ctx.fill(path, 'evenodd');
-                ctx.restore();
-            }
-            ctx.fillStyle = baseFill;
-            ctx.fill(path, 'evenodd');
-        }
-        // Pass 2 — strokes. When the region carries open `strokes`
-        // polylines (chunked ribbons), stroke ONLY those so cap edges
-        // stay invisible. Otherwise fall back to stroking the closed
-        // boundary. Done after all fills so strokes always sit on top.
-        for (let i = 0; i < bounds.length; i++) {
-            const strokes = strokesArr[i];
-            if (strokes) {
-                for (const line of strokes) {
-                    ctx.stroke(drawCRSplineOpen(line, 1, rs.smoothTension));
-                }
-            } else {
-                const path = drawCRSplinePath(bounds[i], 1, rs.smoothTension);
-                ctx.stroke(path);
-            }
-        }
-
-
-        // const gl = ctx.canvas.getContext('webgl');
-        // gl.useProgram(this.program);
-        // gl.uniform2f(this.resolutionLocation, ctx.canvas.width, ctx.canvas.height);
-        // gl.uniform1i(this.distanceFieldLocation, 0);  // Texture unit 0
-        // gl.uniform4f(this.color1Location, 1, 0, 0, 1);  // Replace with your actual colors
-        // gl.uniform4f(this.color2Location, 0, 0, 1, 1);  // Replace with your actual colors
-        //
-        // // Bind the texture and draw the track
-        // gl.activeTexture(gl.TEXTURE0);
-        // gl.bindTexture(gl.TEXTURE_2D, this.texture);
-        // gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        this.renderState.draw(ctx, this.boundaries, this.layerGeo);
     }
 
     // Optional public setters for runtime tuning:
