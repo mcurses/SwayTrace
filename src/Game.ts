@@ -1,4 +1,4 @@
-import { lightForTime, atmosphereForTime, shadowStrengthForTime, advanceTime } from "./lighting/DayCycle";
+import { DayCycleManager } from "./runtime/DayCycleManager";
 import { mountDayCycleHUDIfDebug } from "./runtime/ui/DayCycleHUD";
 import Car from "./components/Car/Car";
 import {Dimensions, gaussianRandom, loadImage, lerp, clamp} from "./utils/Utils";
@@ -44,7 +44,7 @@ import { fetchSharedTrack, isSharedTrackId, localIdForShared } from "./net/Track
 import type { TrackDecoration, LayerTransition, TrackRegion } from "./editor/EditorState";
 import { LayerTransitionController } from "./race/LayerTransitionController";
 import { chunkByLayer, generateCheckpointsFromCenterline } from "./editor/LayerChunker";
-import { resolveLight } from "./editor/lightStore";
+// E36.1 — resolveLight now lives behind DayCycleManager.loadLightForTrack.
 import { presetToLayers } from "./editor/backgroundPresets";
 import {EDITOR_GRID_SIZE, EDITOR_TO_WORLD_SCALE} from "./config/Scale";
 import { mountUI } from "./ui/mount";
@@ -139,17 +139,9 @@ class Game {
     private deepBackgroundConfig: { layer: number; sprite: string; depth: number } | undefined;
     // E19.1 — resolved light vector for shadow rendering. Re-read on
     // track load (bundle.light or localStorage global default).
-    private currentLight: { angle: number; elevation: number } = { angle: 135, elevation: 0.6 };
-    // E21 — day cycle. timeOfDay ∈ [0, 1); 0=midnight, 0.5=noon. When
-    // dayCycleEnabled is true the sim tick advances timeOfDay by
-    // dtMs/DAY_DURATION_MS and overwrites currentLight with the sun
-    // position for that t. When timeOfDayOverride is set, the slider
-    // pins time-of-day to a fixed value (auto-tick paused).
-    private timeOfDay: number = 0.5;
-    private timeOfDayOverride: number | null = null;
-    private dayCycleEnabled: boolean = true;
-    private currentAtmosphere: { r: number; g: number; b: number; a: number } = { r: 255, g: 255, b: 255, a: 0 };
-    private currentShadowStrength: number = 1.0;
+    // E36.1 — day cycle (sun, atmosphere, shadow strength, world-clock
+    // anchoring, override) extracted to DayCycleManager.
+    private dayCycle = new DayCycleManager();
     // E20 — editable background layers for this track. Re-read on
     // track load; empty ⇒ renderer falls back to legacy preset bg.
     private currentBackgroundLayers: import('./editor/EditorState').BackgroundLayer[] = [];
@@ -257,11 +249,10 @@ class Game {
         ]);
         this.sessionSnapshot = snapshot;
         if (worldClock) {
-            this.worldClock = {
+            this.dayCycle.setWorldClock({
                 worldStartEpochMs: worldClock.worldStartEpochMs,
                 cycleMs: worldClock.cycleMs,
-            };
-            this.timeOfDay = this.serverTimeOfDay();
+            });
         }
 
         this.session = this.state.ensureSession();
@@ -654,14 +645,9 @@ class Game {
         // shadow strength) are recomputed in renderFrame so an override
         // applies even when the sim loop is paused (probes, editor
         // pause, etc.).
-        if (this.dayCycleEnabled && this.timeOfDayOverride === null) {
-            // P089 — server clock wins when available, otherwise fall
-            // back to local stepwise advance so the game still cycles
-            // when the server is unreachable.
-            this.timeOfDay = this.worldClock
-                ? this.serverTimeOfDay()
-                : advanceTime(this.timeOfDay, stepMs);
-        }
+        // E36.1 — day cycle tick lives in the manager now. It's a no-op
+        // when an override is set (P099 ?time=, editor slider).
+        this.dayCycle.tick(stepMs);
 
         if (!this.net.socketId) {
             return;
@@ -927,11 +913,9 @@ class Game {
         this._lastRenderT = now;
         // E21 — recompute light + atmosphere + shadow strength every
         // render frame so the slider override applies even when the
-        // sim loop is paused (probes, editor pause).
-        const activeT = this.timeOfDayOverride ?? this.timeOfDay;
-        this.currentLight = lightForTime(activeT);
-        this.currentAtmosphere = atmosphereForTime(activeT);
-        this.currentShadowStrength = shadowStrengthForTime(activeT);
+        // sim loop is paused (probes, editor pause). E36.1 — manager
+        // does the recompute now.
+        this.dayCycle.derive();
 
         if (this.modeManager?.isBuildMode()) {
             this.editorManager?.render();
@@ -1023,10 +1007,10 @@ class Game {
             // undefined → no multiply tint overlay. Lets the user A/B
             // the entire shadow + atmosphere subsystem perf in isolation.
             light: (window as unknown as { __SWAYTRACE_NODAYTIME__?: boolean }).__SWAYTRACE_NODAYTIME__
-                ? undefined : this.currentLight,
+                ? undefined : this.dayCycle.getCurrentLight(),
             atmosphere: (window as unknown as { __SWAYTRACE_NODAYTIME__?: boolean }).__SWAYTRACE_NODAYTIME__
-                ? undefined : this.currentAtmosphere,
-            shadowStrength: this.currentShadowStrength,
+                ? undefined : this.dayCycle.getCurrentAtmosphere(),
+            shadowStrength: this.dayCycle.getCurrentShadowStrength(),
             backgroundLayers: this.currentBackgroundLayers,
             collectibles: COLLECTIBLES_ENABLED ? this.collectibleController.getActive() : undefined,
             // E23.3 — best-lap ghost pose. Lap-clock comes from
@@ -1041,7 +1025,7 @@ class Game {
             // Also drives the PointLightGL composite alpha (story 24.4).
             nightStrength: (window as unknown as { __SWAYTRACE_NODAYTIME__?: boolean }).__SWAYTRACE_NODAYTIME__
                 ? 0
-                : Math.max(0, Math.min(1, 1 - this.currentShadowStrength)),
+                : Math.max(0, Math.min(1, 1 - this.dayCycle.getCurrentShadowStrength())),
         });
 
         // P058 — restore the authoritative physics pose. Any code that
@@ -1159,9 +1143,9 @@ class Game {
             }),
             setTimeOfDay: (t) => this.setTimeOfDayOverride(t),
             getLightReadout: () => ({
-                angle: this.currentLight.angle,
-                elevation: this.currentLight.elevation,
-                shadowStrength: this.currentShadowStrength,
+                angle: this.dayCycle.getCurrentLight().angle,
+                elevation: this.dayCycle.getCurrentLight().elevation,
+                shadowStrength: this.dayCycle.getCurrentShadowStrength(),
             }),
             getShadowStats: () => this.worldRenderer?.getLastShadowStats() ?? [],
             rebakeLighting: () => this.track?.bakeLighting?.(true) ?? -1,
@@ -1173,8 +1157,8 @@ class Game {
         (window as unknown as { __SWAYTRACE_LIGHT__?: () => unknown }).__SWAYTRACE_LIGHT__ = () => ({
             t: this.getActiveTimeOfDay(),
             auto: this.isDayCycleAuto(),
-            light: { ...this.currentLight },
-            shadowStrength: this.currentShadowStrength,
+            light: { ...this.dayCycle.getCurrentLight() },
+            shadowStrength: this.dayCycle.getCurrentShadowStrength(),
         });
     }
 
@@ -1315,8 +1299,8 @@ class Game {
             // E07.7: load deep-background config.
             this.deepBackgroundConfig = this.loadDeepBackgroundForTrack(name);
             // E19.1: resolve light (per-track override falling back to
-            // localStorage global default).
-            this.currentLight = this.loadLightForTrack(name);
+            // localStorage global default). E36.1 — managed by dayCycle.
+            this.dayCycle.setLight(this.dayCycle.loadLightForTrack(name));
             // E20: load editable background layers (auto-migrated from
             // legacy preset string by EditorState.fromBundle).
             this.currentBackgroundLayers = this.loadBackgroundLayersForTrack(name);
@@ -1331,33 +1315,10 @@ class Game {
         return bundle?.deepBackground ? { ...bundle.deepBackground } : undefined;
     }
 
-    /**
-     * E21 — day-cycle controls (called by editor lighting slider /
-     * AgentFacade). Pin the time-of-day to a fixed value (auto-cycle
-     * pauses) or release back to auto.
-     */
-    public setTimeOfDayOverride(t: number | null): void {
-        if (t === null) {
-            this.timeOfDayOverride = null;
-            return;
-        }
-        this.timeOfDayOverride = ((t % 1) + 1) % 1;
-    }
-
-    /** Current time-of-day (active value — override if set, else cycle). */
-    public getActiveTimeOfDay(): number {
-        return this.timeOfDayOverride ?? this.timeOfDay;
-    }
-
-    /** Is the auto day-cycle active (= no slider override)? */
-    public isDayCycleAuto(): boolean {
-        return this.timeOfDayOverride === null;
-    }
-
-    private loadLightForTrack(name: string): { angle: number; elevation: number } {
-        const bundle = Integrations.isCustomTrack(name) ? Integrations.getCustomTrackBundle(name) : undefined;
-        return resolveLight(bundle?.light);
-    }
+    // E36.1 — day-cycle public API delegates to the manager.
+    public setTimeOfDayOverride(t: number | null): void { this.dayCycle.setOverride(t); }
+    public getActiveTimeOfDay(): number { return this.dayCycle.getActive(); }
+    public isDayCycleAuto(): boolean { return this.dayCycle.isAuto(); }
 
     private loadBackgroundLayersForTrack(name: string): import('./editor/EditorState').BackgroundLayer[] {
         if (!Integrations.isCustomTrack(name)) return [];
@@ -1739,18 +1700,9 @@ class Game {
         return false;
     }
 
-    /**
-     * P089 — server-authoritative time-of-day. All clients fetch the
-     * same `worldStartEpochMs` and `cycleMs` from `/world-clock` at
-     * bootstrap, then derive `t` from wall clock locally. Identical
-     * sky on every client; reload restores the same time.
-     */
-    private serverTimeOfDay(): number {
-        const wc = this.worldClock;
-        if (!wc) return this.timeOfDay;
-        const elapsed = Date.now() - wc.worldStartEpochMs;
-        return ((elapsed / wc.cycleMs) % 1 + 1) % 1;
-    }
+    // P089 server-authoritative time-of-day was inlined here; now lives
+    // in DayCycleManager.serverT (private). Game just calls
+    // dayCycle.setWorldClock + dayCycle.tick / .derive.
 
     /**
      * E28.6 — restored pose for the loaded trackId, or null when the

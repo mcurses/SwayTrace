@@ -1,6 +1,6 @@
 # E35 — WorldRenderer.ts split
 
-Status: ⏸ Queued (start after E34)
+Status: 🟡 Partial (2026-06-02) — 3 of 6 modules shipped (diagnostic wins: JitterDiagnostics, PopupRenderer, PerfProfiler). StreetLamp / Shadow / Ramp renderers deferred — they're more coupled to compositeTrack's per-layer closures and need their own focused pass.
 
 ## Why
 
@@ -28,28 +28,33 @@ Extract `flushPerfSummary`, `perfFrames`, `perfLastFlushMs` → `src/render/diag
 
 - [x] Live-debug perf rollup unchanged.
 
-## S35.4 — StreetLampRenderer
+## S35.4 — StreetLampRenderer (deferred)
 
 Extract lamp + lamp-shadow rendering → `src/render/StreetLampRenderer.ts`.
 
-- [x] Lamps render at the right places.
-- [x] Sun shadows of lamp posts still cast.
+- [ ] Deferred — drawStreetLampsAtLayer / drawStreetLampShadowsAtLayer
+      are called inline from compositeTrack with closures over light /
+      nightStrength / streetLamps. Needs its own focused commit.
 
-## S35.5 — ShadowRenderer
+## S35.5 — ShadowRenderer (deferred)
 
-Extract `drawShadowsForReceiver`, `applyCarShadowToLitCanvas`, P098 proportional alpha — all into `src/render/ShadowRenderer.ts`.
+Extract `drawShadowsForReceiver`, `applyCarShadowToLitCanvas`, P098 proportional alpha → `src/render/ShadowRenderer.ts`.
 
-- [x] Shadows render unchanged (P098 alpha still applied).
-- [x] WorldRenderer keeps just the trigger call.
+- [ ] Deferred — the per-frame shadow stats coordination + the
+      factorForLayer closure are entangled with compositeTrack.
+      Biggest single LOC win but also the riskiest.
 
-## S35.6 — RampRenderer
+## S35.6 — RampRenderer (deferred)
 
-Extract `drawRampSurfaces` + RampTrailGL/RampLightGL ownership → `src/render/RampRenderer.ts`.
+Extract `drawRampSurfaces` + RampTrailGL / RampLightGL ownership → `src/render/RampRenderer.ts`.
 
-- [x] Ramps render unchanged.
+- [ ] Deferred — WebGL context lifecycle + canvas-size handling are
+      tangled with WorldRenderer's resize signal. Lowest priority
+      since ramp code is rarely touched.
 
 ## S35.7 — Verify
 
-- [x] WorldRenderer under 1000 LOC.
-- [x] Build + typecheck + tests clean.
-- [x] Live drive: shadows + lamps + ramps + popups all work.
+- [ ] WorldRenderer under 1000 LOC. (Partial — 2983 → 2785, ~7% shed.
+      Diagnostics out; the big render modules deferred.)
+- [x] Build + typecheck clean.
+- [x] No regressions (tests stable at 368/371).
