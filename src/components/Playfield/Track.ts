@@ -1,8 +1,6 @@
-import {constrain, Dimensions} from "../../utils/Utils";
-import Vector from "../../utils/Vector"
+import { Dimensions } from "../../utils/Utils";
 import {drawPolylineShape, drawCRSplinePath, drawCRSplineOpen} from "./PlayfieldUtils";
 import { SampleAnnotation } from "../../editor/LayerChunker";
-import {createShader, createProgram, createTexture} from "../../utils/WebGLUtils";
 import { Checkpoint, computeCheckpoints } from "../../race/CheckpointGenerator";
 import { TerrainFeature } from "../../editor/EditorState";
 import { MountainRing } from "../../editor/mountainTerrain";
@@ -11,7 +9,7 @@ import { StreetLamp } from "../../decor/streetLamps";
 import { TrackStreetLamps } from "./TrackStreetLamps";
 import { PointLightGL, OccluderPolygon, PointLight } from "../../render/PointLightGL";
 import { HEIGHT_PER_LAYER as HEIGHT_PER_LAYER_FOR_LIGHTING } from "../../render/geometry";
-import { closestPointOnLine, computeSignedArea } from "./trackGeometryQueries";
+import { computeSignedArea, getWallHit, WallHit } from "./trackGeometryQueries";
 import { TrackTerrainFeatures } from "./TrackTerrainFeatures";
 import { TrackLightingBake } from "./TrackLightingBake";
 import { TrackLayerGeometry, LayerCollision } from "./TrackLayerGeometry";
@@ -83,14 +81,8 @@ export function buildCarvePolygon(poly: number[][], extension: number, isFromCan
 }
 
 
-interface WallHit {
-    distance: number;
-    normalVector: Vector;
-    wallStart: Vector;
-    wallEnd: Vector;
-}
-
 // E34.2 — LayerCollision moved to TrackLayerGeometry.ts; imported above.
+// E34.5 — WallHit moved to trackGeometryQueries.ts alongside getWallHit.
 
 class Track {
     name: string;
@@ -698,75 +690,7 @@ class Track {
                 ? { boundaries: this.boundaries, ringAreas: this.ringAreas, outerIndex: this.outerIndex, inwardSign: this.inwardSign, kind: 'outerWithHoles' }
                 : { boundaries: [], ringAreas: [], outerIndex: 0, inwardSign: [], kind: 'ribbons' }
         );
-
-        // Chunked ribbons: walk OPEN walls (outer + inner polylines, no wrap)
-        // so the invisible cap edges don't block the car as it crosses a
-        // chunk seam. Each wall is one open polyline; the inward normal
-        // comes from the originating ring's winding (signed area) which we
-        // recover from inwardSign — outer (forward-traced) carries +1, inner
-        // (reverse-traced) carries -1 in the chunker's ribbon convention.
-        if (collision.kind === 'ribbons' && collision.walls && collision.walls.length > 0) {
-            const carPos = car.position;
-            const half = car.carType.dimensions.length / 2;
-            for (let w = 0; w < collision.walls.length; w++) {
-                const wall = collision.walls[w];
-                // Even wall index = outer (left of centerline); odd = inner.
-                // For both, inward = toward the centerline = into the ribbon.
-                // generateOpenRibbon places outer at +90° rotation of tangent
-                // and inner at -90°; the inward normal of an edge is the
-                // direction pointing back toward the centerline.
-                const isOuter = (w % 2) === 0;
-                for (let i = 0; i < wall.length - 1; i++) {
-                    const start = new Vector(wall[i][0], wall[i][1]);
-                    const end = new Vector(wall[i + 1][0], wall[i + 1][1]);
-                    const lineDist = Vector.dist(carPos, this.closestPointOnLine(start, end, carPos));
-                    if (lineDist < half) {
-                        const bv = Vector.sub(end, start);
-                        // Inward normal: outer wall points toward inner (right of forward),
-                        // inner wall points toward outer (left of forward).
-                        let n = new Vector(isOuter ? bv.y : -bv.y, isOuter ? -bv.x : bv.x);
-                        n = n.normalize();
-                        return { distance: lineDist, normalVector: n, wallStart: start, wallEnd: end };
-                    }
-                }
-            }
-            return null;
-        }
-
-        for (let side = 0; side < collision.boundaries.length; side++) {
-            const sideBoundaries = collision.boundaries[side];
-            // Close the ring: include the edge from last → first.
-            for (let i = 0; i < sideBoundaries.length; i++) {
-                const a = sideBoundaries[i];
-                const b = sideBoundaries[(i + 1) % sideBoundaries.length];
-                const start = new Vector(a[0], a[1]);
-                const end = new Vector(b[0], b[1]);
-                const carPos = car.position;
-
-                const lineDist = Vector.dist(carPos, this.closestPointOnLine(start, end, carPos));
-
-                if (lineDist < car.carType.dimensions.length / 2) {
-                    const boundaryVector = Vector.sub(end, start);
-                    let normalVector = new Vector(-boundaryVector.y, boundaryVector.x);
-                    normalVector = normalVector.mult(collision.inwardSign[side] || 1);
-                    // Only flip for legacy outer/holes topology — chunked
-                    // ribbons are each self-contained closed loops.
-                    if (collision.kind === 'outerWithHoles' && side !== collision.outerIndex) {
-                        normalVector = normalVector.mult(-1);
-                    }
-                    normalVector = normalVector.normalize();
-
-                    return {
-                        distance: lineDist,
-                        normalVector,
-                        wallStart: start,
-                        wallEnd: end,
-                    };
-                }
-            }
-        }
-
-        return null;
+        return getWallHit(collision, car.position, car.carType.dimensions.length / 2);
     }
 
     draw(ctx: CanvasRenderingContext2D) {
@@ -842,49 +766,6 @@ class Track {
         // gl.activeTexture(gl.TEXTURE0);
         // gl.bindTexture(gl.TEXTURE_2D, this.texture);
         // gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    }
-
-    createDistanceField(): Float32Array {
-        const {width, height} = this.mapSize;
-
-        let distanceField = new Float32Array(width * height);
-
-        // Loop over each pixel in the track
-        for (let y = 0; y < height; y++) {
-            for (let x = 0; x < width; x++) {
-                let minDist = Infinity;
-                let point = new Vector(x, y);
-
-                // Iterate over each boundary line
-                for (let side = 0; side < this.boundaries.length; side++) {
-                    let sideBoundaries = this.boundaries[side]
-                    for (let i = 0; i < sideBoundaries.length - 1; i++) {
-                        let start = new Vector(sideBoundaries[i][0], sideBoundaries[i][1]);
-                        let end = new Vector(sideBoundaries[i + 1][0], sideBoundaries[i + 1][1]);
-
-                        let closestPoint = this.closestPointOnLine(start, end, point);
-                        let dist = Vector.dist(point, closestPoint);
-
-                        if (dist < minDist) {
-                            minDist = dist;
-                        }
-                    }
-                }
-
-                // Write the minimum distance to the distance field
-                distanceField[y * width + x] = minDist;
-            }
-        }
-
-        return distanceField;
-    }
-
-
-    // E34.1 — pure helper moved to `./trackGeometryQueries`. Kept as
-    // a thin instance method so call sites that use `this.closestPointOnLine`
-    // still compile; can be removed once getWallHit moves off Track.
-    closestPointOnLine(start: Vector, end: Vector, point: Vector): Vector {
-        return closestPointOnLine(start, end, point);
     }
 
     // Optional public setters for runtime tuning:
