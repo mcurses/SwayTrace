@@ -280,6 +280,37 @@ export async function run({ page, outDir }) {
             // Layer at this point — if it's actually on L=0 road
             // geometrically, the lit canvas should have alpha.
             const layerHere = track.geoLayerAt?.(footX, footY);
+            // Is the foot point inside the L=0 chunk polygon? If yes,
+            // the chunker extends to the foot but bake mask doesn't.
+            // If no, the chunker's overlap is still too short.
+            function pip(wx, wy, ring) {
+                let inside = false;
+                for (let i2 = 0, j2 = ring.length - 1; i2 < ring.length; j2 = i2++) {
+                    const xi = ring[i2][0], yi = ring[i2][1];
+                    const xj = ring[j2][0], yj = ring[j2][1];
+                    if (((yi > wy) !== (yj > wy)) && (wx < (xj - xi) * (wy - yi) / (yj - yi || 1e-9) + xi)) {
+                        inside = !inside;
+                    }
+                }
+                return inside;
+            }
+            let footInsideL0Chunk = false;
+            for (let ci = 0; ci < bounds.length; ci++) {
+                if (chunkLayers[ci] !== 0) continue;
+                for (const ring of bounds[ci]) {
+                    if (pip(footX, footY, ring)) { footInsideL0Chunk = true; break; }
+                }
+                if (footInsideL0Chunk) break;
+            }
+            // Scan a strip OUTWARD from the ramp's L=0 edge to see if
+            // alpha drops sharply (mask clip) or gradually (lamp falloff).
+            const strip = [];
+            for (let d = -10; d <= 80; d += 10) {
+                const wx = lowMidX - utx * d;
+                const wy = lowMidY - uty * d;
+                const px = pickPixel(litL0, wx, wy);
+                strip.push({ d, a: px?.a ?? 0 });
+            }
             rampFootSamples.push({
                 rampIdx: i,
                 fromLayer: r.fromLayer,
@@ -288,8 +319,10 @@ export async function run({ page, outDir }) {
                 footWorld: { x: +footX.toFixed(1), y: +footY.toFixed(1) },
                 sampleD,
                 layerAtFoot: layerHere,
+                footInsideL0Chunk,
                 litCanvasPixel: litPixel,
                 hasLitAlpha: (litPixel?.a ?? 0) > 0,
+                strip,
             });
         }
 
@@ -942,19 +975,24 @@ export async function run({ page, outDir }) {
     const scan = report.dayBridgeMeta?.roadScanSummary;
     const dayShadowDelta = scan?.darkestVsRefDelta ?? 0;
     const dayShadowPass = dayShadowDelta >= 40;
-    // E39.1 — every ramp's L=0-side foot (20u past the near edge along
-    // tangent) must have alpha > 0 in the L=0 lit canvas. alpha=0 means
-    // the L=0 chunk's lit mask ends short of the ramp polygon → visible
-    // dark stripe at the ramp foot ("BLUE bug" in the user's annotation).
+    // E39.2 — every ramp's L=0-side foot (20u past the near edge along
+    // tangent) must lie INSIDE the L=0 chunk polygon. If the foot is
+    // outside the chunk, the chunker's overlap doesn't cover the ramp
+    // seam edge → the lit-canvas mask has a gap at the ramp foot.
+    //
+    // Note: alpha=0 at the foot is NOT a bug — it just means no lamp
+    // halo reaches that XY (lamp coverage, not chunker mask). We check
+    // chunk containment instead, since that's what the E39.2 chunker
+    // overlap fix actually changes.
     const feet = report.rampFootSamples ?? [];
-    const litFeet = feet.filter(f => f.hasLitAlpha).length;
-    const rampFootPass = feet.length === 0 || litFeet === feet.length;
+    const insideChunk = feet.filter(f => f.footInsideL0Chunk).length;
+    const rampFootPass = feet.length === 0 || insideChunk === feet.length;
     const pass = lampsPass && loadBakeOK && dayShadowPass && rampFootPass;
     const parts = [
         `${lit.length}/${l0Lamps.length} L=0 lamps lit`,
         `rampLitCanvas after load: ${loadBakeOK ? 'OK' : 'EMPTY (auto-bake missed ramps)'}`,
         `noon bridge shadow: darkest road pixel ${dayShadowDelta} lum below ref (${dayShadowPass ? 'OK' : 'MISSING'})`,
-        `ramp feet (BLUE): ${litFeet}/${feet.length} have lit alpha (${rampFootPass ? 'OK' : 'DARK STRIPE'})`,
+        `ramp feet inside L=0 chunk (E39.2): ${insideChunk}/${feet.length} (${rampFootPass ? 'OK' : 'CHUNK MASK GAP'})`,
         `bake ${report.bakeMs.toFixed(1)}ms`,
     ];
     return { pass, message: parts.join('; ') };

@@ -32,7 +32,65 @@ function polyLongAxisLength(poly: number[][]): number {
     return Math.hypot(bx - ax, by - ay);
 }
 
+// X-extent of a closed ribbon polygon.
+function ribbonXExtent(poly: number[][]): { minX: number; maxX: number } {
+    let minX = Infinity, maxX = -Infinity;
+    for (const p of poly) {
+        if (p[0] < minX) minX = p[0];
+        if (p[0] > maxX) maxX = p[0];
+    }
+    return { minX, maxX };
+}
+
 describe('chunkByLayer', () => {
+    // E39.2 — chunker overlap must be measured in WORLD DISTANCE
+    // (>= seamDepthBaseline = halfWidth * 0.8), not a fixed sample
+    // count. Otherwise dense-sampling tracks underfill the seam area
+    // (BLUE bug — dark stripe at ramp foot in the L=0 lit canvas).
+    describe('E39.2 — world-distance overlap', () => {
+        // Tight sampling: 5 world units between samples along x=[0..500].
+        // halfWidth = 50 → seamDepthBaseline = 40. Default overlap = 2
+        // samples = 10 world units — too short to cover seamDepth.
+        // Required overlap >= ceil(40 / 5) = 8 samples = 40 world units.
+        const tightPath = [
+            node('n0', 0,   0, 0),
+            node('n1', 50,  0, 0),
+            node('n2', 100, 0, 1),
+            node('n3', 200, 0, 1),
+            node('n4', 250, 0, 0),
+            node('n5', 500, 0, 0),
+        ];
+        // 50 samples between x=0 and x=500 → spacing 10 units.
+        const tightSamples: { x: number; y: number; t: number; sFrac: number }[] = [];
+        for (let i = 0; i < 50; i++) {
+            const x = i * 10;
+            // Decide layer based on x position vs the centerPath
+            const layer = (x >= 100 && x <= 200) ? 1 : 0;
+            tightSamples.push({ x, y: 0, t: 0, sFrac: i / 50 });
+            void layer;
+        }
+        const tightWidths = tightSamples.map(() => 1);
+
+        it('chunk polygon extends past the seam by at least seamDepthBaseline in world distance', () => {
+            const { extraRegions } = chunkByLayer({
+                centerPath: tightPath, samples: tightSamples,
+                defaultWidth: 100, widthProfile: tightWidths,
+            });
+            // With 50 samples × sFrac=i/50 and the centerPath above,
+            // sampleToNodeIndex maps L=1 nodes to samples i=17..33,
+            // which sit at x=[170..330] (sampleSpacing=10). Pre-fix
+            // overlap=2 samples = 20 world units → ribbon
+            // x ∈ [150, 350]. Post-fix (overlap = ceil(40/10) = 4
+            // samples = 40 world units) → ribbon x ∈ [130, 370].
+            const l1 = extraRegions.find(r => r.layer === 1);
+            expect(l1).toBeDefined();
+            const ribbon = l1!.boundaries[0];
+            const { minX, maxX } = ribbonXExtent(ribbon);
+            expect(minX).toBeLessThanOrEqual(140); // pre-fix: 150
+            expect(maxX).toBeGreaterThanOrEqual(340); // pre-fix: 330
+        });
+    });
+
     it('P017: emits a single layer-0 region for an all-layer-0 closed centerline', () => {
         const flat = centerPath.map(n => ({ ...n, layer: 0 }));
         const { extraRegions, chunked, autoTransitions } = chunkByLayer({

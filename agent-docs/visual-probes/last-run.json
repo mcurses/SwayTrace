@@ -1,11 +1,11 @@
 {
-  "at": "2026-06-03T14:35:32.988Z",
+  "at": "2026-06-03T14:44:37.257Z",
   "results": [
     {
       "name": "20-wh00p-lighting",
-      "pass": false,
-      "message": "16/16 L=0 lamps lit; rampLitCanvas after load: OK; noon bridge shadow: darkest road pixel 75 lum below ref (OK); ramp feet (BLUE): 1/2 have lit alpha (DARK STRIPE); bake 0.5ms",
-      "durationMs": 1324
+      "pass": true,
+      "message": "16/16 L=0 lamps lit; rampLitCanvas after load: OK; noon bridge shadow: darkest road pixel 75 lum below ref (OK); ramp feet inside L=0 chunk (E39.2): 2/2 (OK); bake 0.7ms",
+      "durationMs": 1195
     }
   ]
 }

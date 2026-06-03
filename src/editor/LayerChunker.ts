@@ -298,7 +298,23 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
     const N = perSampleLayer.length;
     const isSingleFullLoop = runs.length === 1 && runs[0].indices.length === N;
     if (!isSingleFullLoop) {
-        const overlap = 2;
+        // E39.2 — overlap is now measured in WORLD DISTANCE, not sample
+        // count. Old behaviour was `overlap = 2` samples — fine on coarse
+        // tracks (sampleSpacing ≈ 50 units → 100 units of overlap covers
+        // the ramp's seamDepthBaseline = halfWidth * 0.8 = 40 easily), but
+        // on dense tracks (sampleSpacing ≈ 10 units → 20 units of overlap)
+        // the chunk's lit-canvas mask ends BEFORE the ramp polygon's near
+        // edge, leaving a dark stripe at the ramp foot (Bug A "BLUE" in
+        // E38/E39). The fix: scale overlap by sample density so the chunk
+        // always reaches the worst-case ramp seam depth (seamDepthBaseline,
+        // which equals the maximum possible seamDepth at fraction=1.0).
+        let totalDist = 0;
+        for (let i = 1; i < samples.length; i++) {
+            totalDist += Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y);
+        }
+        const avgSampleSpacing = samples.length > 1 ? totalDist / (samples.length - 1) : 1;
+        const seamDepthBaseline = halfWidth * 0.8;
+        const overlap = Math.max(2, Math.ceil(seamDepthBaseline / avgSampleSpacing));
         const wrapIdx = (i: number) => ((i % N) + N) % N;
         for (const run of runs) {
             const first = run.indices[0];
