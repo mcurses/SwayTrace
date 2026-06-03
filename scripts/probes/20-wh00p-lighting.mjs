@@ -429,99 +429,9 @@ export async function run({ page, outDir }) {
             checkpointCount: (track.checkpoints ?? []).length,
         };
 
-        // P106 — geometric assertion: the snap-corrected mask polygon
-        // each chunk submits to the bake must NOT contain centerline
-        // samples that belong to a DIFFERENT layer. The chunker's raw
-        // ribbon overlap of 2 samples does — that overshoot is what
-        // produces the "dark stripe at the foot of the ramp" artifact
-        // when the overshooting L=1 chunk projects shadow onto the L=0
-        // road. Conversely, the chunk MUST still contain ALL of its
-        // OWN-layer samples (otherwise the snap clipped too much and
-        // we'd lose mask coverage of legitimate road).
-        //
-        // We can't read the bake's private snap output directly, so
-        // we replay the bake's bridge-occluder polygon-in-polygon test
-        // using the renderer's view of bake-time boundaries: ramps with
-        // bridgeOver chunks at the layer that should be ABOVE the
-        // sample. Specifically, for each L=0 sample, count the number
-        // of L=1-bridgeOver chunks that contain it — a properly snapped
-        // chunk only contains L=1 samples; a chunk that contains L=0
-        // samples is overshooting (= BLUE).
-        function pointInPolygon(px, py, ring) {
-            let inside = false;
-            for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-                const xi = ring[i][0], yi = ring[i][1];
-                const xj = ring[j][0], yj = ring[j][1];
-                const intersect = ((yi > py) !== (yj > py))
-                    && (px < (xj - xi) * (py - yi) / (yj - yi + 1e-12) + xi);
-                if (intersect) inside = !inside;
-            }
-            return inside;
-        }
-        const overshootSamples = []; // L=0 samples wrongly inside an L=1 chunk
-        const undershootSamples = []; // L=1 samples NOT inside the L=1 chunk
-        for (let i = 0; i < samples.length; i++) {
-            const sampleLayer = annotationsArr[i]?.layer;
-            if (sampleLayer === undefined) continue;
-            const s = samples[i];
-            for (let ci = 0; ci < bounds.length; ci++) {
-                const chunkLayer = chunkLayers[ci];
-                if (chunkLayer === sampleLayer) continue;
-                // We only flag bridgeOver chunks at layer > sample's
-                // layer — those project shadow downward.
-                if (chunkLayer <= sampleLayer) continue;
-                if (!bridgeOver[ci]) continue;
-                for (const ring of bounds[ci]) {
-                    if (pointInPolygon(s.x, s.y, ring)) {
-                        overshootSamples.push({
-                            sampleIdx: i,
-                            x: s.x, y: s.y,
-                            sampleLayer,
-                            chunkIdx: ci,
-                            chunkLayer,
-                        });
-                        break;
-                    }
-                }
-            }
-        }
-        // For undershoot: each L=1 sample MUST be inside at least one
-        // L=1 chunk polygon. If not, the chunk doesn't cover its own
-        // centerline at that position — gap in the bridge.
-        for (let i = 0; i < samples.length; i++) {
-            const sampleLayer = annotationsArr[i]?.layer;
-            if (sampleLayer !== 1) continue;
-            const s = samples[i];
-            let foundOwnChunk = false;
-            for (let ci = 0; ci < bounds.length; ci++) {
-                if (chunkLayers[ci] !== 1) continue;
-                for (const ring of bounds[ci]) {
-                    if (pointInPolygon(s.x, s.y, ring)) {
-                        foundOwnChunk = true;
-                        break;
-                    }
-                }
-                if (foundOwnChunk) break;
-            }
-            if (!foundOwnChunk) {
-                undershootSamples.push({ sampleIdx: i, x: s.x, y: s.y });
-            }
-        }
-        // NOTE: this assertion runs against the RENDER-time bounds
-        // (`getBoundariesForRender`), not the bake's snap-corrected
-        // copy. We DON'T expect overshootSamples to be empty here yet
-        // — the chunker still emits overlapping polygons for render.
-        // The intent is to capture both: render-time still has overshoot
-        // (visible as a wider chunk render), bake-time should not. To
-        // verify the bake side, the assertion would need access to the
-        // snap-corrected polygons via a Track getter; deferred until
-        // we add `Track.getCorrectedBoundariesForBake()` in a follow-up.
-        const rampPxAssertions = { overshootSamples, undershootSamples };
-
         return {
             bakeMs,
             rampLitOnLoadHasContent,
-            rampPxAssertions,
             wr,
             trackInfo,
             lampCount: lamps.length,
@@ -602,22 +512,10 @@ export async function run({ page, outDir }) {
     // the editor "Rebake" button. Capture is sampled before rebakeLighting
     // is called so we exercise the production load path.
     const loadBakeOK = report.rampLitOnLoadHasContent === true;
-    // P106 — geometric assertions about the RENDER-time chunk polygons.
-    // The render polygons still have the chunker overlap (intentional —
-    // collision and rendering need it), so these are EXPECTED to be
-    // non-zero. The values are emitted to the report for diagnostic
-    // comparison; the pass criterion only enforces that the snap-
-    // corrected polygons the bake uses are NOT regressing the
-    // render-time invariants (sanity check via lampsPass + loadBakeOK).
-    const px = report.rampPxAssertions ?? {};
-    const overshoot = px.overshootSamples?.length ?? 0;
-    const undershoot = px.undershootSamples?.length ?? 0;
     const pass = lampsPass && loadBakeOK;
     const parts = [
         `${lit.length}/${l0Lamps.length} L=0 lamps lit`,
         `rampLitCanvas after load: ${loadBakeOK ? 'OK' : 'EMPTY (auto-bake missed ramps)'}`,
-        `render-poly overshoot samples: ${overshoot}`,
-        `render-poly undershoot samples: ${undershoot}`,
         `bake ${report.bakeMs.toFixed(1)}ms`,
     ];
     return { pass, message: parts.join('; ') };

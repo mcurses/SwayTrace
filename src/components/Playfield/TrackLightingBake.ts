@@ -439,34 +439,17 @@ export class TrackLightingBake {
     }
 
     /**
-     * P105/P106 — snap-correct each chunk's lit-mask polygon so its
-     * seam-end aligns exactly with the matching ramp polygon's near
-     * edge (v0-v3 for fromLayer-side chunks, v1-v2 for toLayer-side).
-     *
-     * Approach: for each chunk-ramp pair, UNION the chunk with the
-     * whole ramp (closes small undershoots) then DIFFERENCE a BOUNDED
-     * kill rectangle that covers exactly the chunk's overshoot region
-     * past the seam edge. The kill rectangle is sized from the ramp's
-     * own width (`|v0 - v3| / 2`) and extends a few halfWidths past
-     * the edge — wide enough to swallow the chunker's typical 2-sample
-     * overlap, narrow enough that it doesn't touch the chunk's body
-     * far from the seam.
-     *
-     * Earlier attempts:
-     *   - P105 used `polygonClipping.difference` against just the ramp's
-     *     far HALF (tiny ~24-unit rectangle) — only trimmed the inner
-     *     slice of the overshoot, missed the bulk of it past the ramp
-     *     polygon entirely. Bug stayed visible.
-     *   - P106 first try used Sutherland-Hodgman half-plane clipping at
-     *     the infinite v0-v3 / v1-v2 line — that chopped the chunk
-     *     EVERYWHERE on the "wrong" side of the line, including parts
-     *     far from the seam where the ribbon loops back. Caused lamp
-     *     count to crash from 16/16 to 5/16 in the probe.
-     *   - This version uses a BOUNDED kill rect → only affects the
-     *     seam-end region, leaves the rest of the chunk alone.
+     * P105 — return a snap-corrected copy of `extraBoundariesForRender`
+     * where each chunk polygon's seam-end edges line up exactly with
+     * the matching ramp polygon's near edge (v0-v3 for fromLayer-side
+     * chunks, v1-v2 for toLayer-side chunks). The chunker's 2-sample
+     * ribbon overlap is otherwise close-but-not-equal to the ramp's
+     * seamDepth-based edge, producing simultaneous "dark stripe at the
+     * foot of a ramp" (overshoot) + "gap in the bridge shadow"
+     * (undershoot) artifacts visible on wh00p.
      *
      * Only used internally by the bake; render and collision still see
-     * the chunker's overlap-friendly polygons.
+     * the original (overlap-friendly) polygons emitted by the chunker.
      */
     private snapChunksToRampEdges(
         extraBoundaries: readonly TrackBakeBoundaries[],
@@ -476,17 +459,6 @@ export class TrackLightingBake {
         if (ramps.length === 0) return extraBoundaries.map((b) => b.map((r) => r.map((p) => [p[0], p[1]])));
         type Pair = [number, number];
         const toPair = (p: number[] | readonly number[]): Pair => [p[0], p[1]];
-        // Kill rect depth/width tuning: the chunker's overshoot is
-        // exactly 2 sample spacings (LayerChunker `overlap = 2`).
-        // Sample spacing is typically <= halfWidth on well-resampled
-        // tracks. killDepth = 2.5*halfWidth gives margin without
-        // reaching the chunk's BODY far from the seam — important on
-        // figure-8 layouts (wh00p) where the same chunk also runs
-        // UNDER the bridge perpendicular to the tangent.
-        const KILL_DEPTH_HW = 2.5;
-        // Perpendicular boost: kill rect a bit wider than the ramp so
-        // any width-profile variation at the seam is still covered.
-        const KILL_WIDTH_BOOST_HW = 0.3;
         const result: TrackBakeBoundaries[] = [];
         for (let chunkIdx = 0; chunkIdx < extraBoundaries.length; chunkIdx++) {
             const L = extraLayer[chunkIdx];
@@ -500,66 +472,31 @@ export class TrackLightingBake {
                 const p = ramp.polygon;
                 if (p.length < 4) continue;
                 const v0 = p[0], v1 = p[1], v2 = p[2], v3 = p[3];
-                // Tangent direction = unit(midV12 - midV03), pointing
-                // from the v0-v3 (low) edge toward the v1-v2 (high) edge.
-                const midV03x = (v0[0] + v3[0]) / 2, midV03y = (v0[1] + v3[1]) / 2;
-                const midV12x = (v1[0] + v2[0]) / 2, midV12y = (v1[1] + v2[1]) / 2;
-                const dx = midV12x - midV03x, dy = midV12y - midV03y;
-                const dlen = Math.hypot(dx, dy);
-                if (dlen < 1e-6) continue;
-                const tx = dx / dlen, ty = dy / dlen;
-                // Perpendicular (in the +n direction of the ramp polygon).
-                const nx = -ty, ny = tx;
-                // Half-width estimate from the ramp polygon itself.
-                const halfWidthEst = Math.hypot(v0[0] - v3[0], v0[1] - v3[1]) / 2;
-                const killDepth = KILL_DEPTH_HW * halfWidthEst;
-                const widthBoost = KILL_WIDTH_BOOST_HW * halfWidthEst;
-                // Whole ramp — UNION fills small undershoots.
-                const wholeRamp: Pair[] = [toPair(v0), toPair(v1), toPair(v2), toPair(v3)];
-                // Kill rect: BOUNDED rectangle on the "wrong" side of
-                // the seam edge, sized to cover the chunker's overshoot
-                // without reaching the chunk's body.
-                let kEdgeA: Pair, kEdgeB: Pair, killSign: number;
+                const mid01: Pair = [(v0[0] + v1[0]) / 2, (v0[1] + v1[1]) / 2];
+                const mid32: Pair = [(v3[0] + v2[0]) / 2, (v3[1] + v2[1]) / 2];
+                let nearHalf: Pair[]; let farHalf: Pair[];
                 if (ramp.toLayer === L) {
-                    // Chunk owns the v1-v2 side. Kill rect lies on the
-                    // -tangent side of v1-v2 (i.e., back toward v0-v3).
-                    kEdgeA = toPair(v1); kEdgeB = toPair(v2); killSign = -1;
+                    nearHalf = [mid01, toPair(v1), toPair(v2), mid32];
+                    farHalf = [toPair(v0), mid01, mid32, toPair(v3)];
                 } else {
-                    // fromLayer === L; chunk owns v0-v3 side. Kill rect
-                    // lies on the +tangent side of v0-v3 (toward v1-v2).
-                    kEdgeA = toPair(v0); kEdgeB = toPair(v3); killSign = 1;
+                    nearHalf = [toPair(v0), mid01, mid32, toPair(v3)];
+                    farHalf = [mid01, toPair(v1), toPair(v2), mid32];
                 }
-                // Extend edge endpoints perpendicular by widthBoost so
-                // the kill rect comfortably covers any chunk-width
-                // variation at the seam.
-                const aExt: Pair = [kEdgeA[0] + nx * widthBoost, kEdgeA[1] + ny * widthBoost];
-                const bExt: Pair = [kEdgeB[0] - nx * widthBoost, kEdgeB[1] - ny * widthBoost];
-                const killRect: Pair[] = [
-                    aExt,
-                    [aExt[0] + tx * killSign * killDepth, aExt[1] + ty * killSign * killDepth],
-                    [bExt[0] + tx * killSign * killDepth, bExt[1] + ty * killSign * killDepth],
-                    bExt,
-                ];
                 try {
-                    // UNION first — fills any small undershoot at the
-                    // seam by adding the whole ramp polygon to the
-                    // chunk's area. THEN DIFFERENCE with the kill rect
-                    // trims the entire +t-of-v0-v3 (or -t-of-v1-v2)
-                    // overshoot back to exactly the seam edge. UNION
-                    // alone wouldn't fix overshoot; DIFFERENCE alone
-                    // wouldn't fix undershoot.
-                    workingChunk = polygonClipping.union(workingChunk, [[wholeRamp]]) as Pair[][][];
-                    workingChunk = polygonClipping.difference(workingChunk, [[killRect]]) as Pair[][][];
+                    workingChunk = polygonClipping.union(workingChunk, [[nearHalf]]) as Pair[][][];
+                    workingChunk = polygonClipping.difference(workingChunk, [[farHalf]]) as Pair[][][];
                 } catch {
                     workingChunk = [[ring0.map(toPair)]];
                     break;
                 }
                 if (workingChunk.length === 0) {
+                    // Clipped to nothing — restore the original polygon
+                    // rather than mask out the chunk's entire lighting.
                     workingChunk = [[ring0.map(toPair)]];
                     break;
                 }
             }
-            // Pick the largest outer ring (a chunk should remain one piece).
+            // Pick the largest outer ring (chunks should remain one piece).
             let bestRing: Pair[] | null = null;
             let bestArea = 0;
             for (const poly of workingChunk) {
@@ -573,11 +510,7 @@ export class TrackLightingBake {
                 if (area > bestArea) { bestArea = area; bestRing = ring; }
             }
             if (bestRing && bestRing.length >= 4) {
-                const last = bestRing[bestRing.length - 1];
-                const first = bestRing[0];
-                const dropDup = last[0] === first[0] && last[1] === first[1];
-                const trimmed = dropDup ? bestRing.slice(0, -1) : bestRing;
-                const open: number[][] = trimmed.map((pt) => [pt[0], pt[1]]);
+                const open: number[][] = bestRing.slice(0, -1).map((pt) => [pt[0], pt[1]]);
                 result.push([open, ...rings.slice(1).map((r) => r.map((p) => [p[0], p[1]]))]);
             } else {
                 result.push(rings.map((r) => r.map((p) => [p[0], p[1]])));

@@ -120,16 +120,6 @@ export async function run({ page, outDir }) {
             const d = lc.getContext('2d').getImageData(px, py, 1, 1).data;
             return { r: d[0], g: d[1], b: d[2], a: d[3] };
         }
-        function sampleRampLitCanvas(wx, wy) {
-            const lc = g.track.getRampLitCanvas?.();
-            const wr = g.track.getLightingWorldRect?.();
-            if (!lc || !wr) return { r: 0, g: 0, b: 0, a: 0 };
-            const px = Math.round((wx - wr.x) * lc.width / wr.w);
-            const py = Math.round((wy - wr.y) * lc.height / wr.h);
-            if (px < 0 || px >= lc.width || py < 0 || py >= lc.height) return { r: 0, g: 0, b: 0, a: 0 };
-            const d = lc.getContext('2d').getImageData(px, py, 1, 1).data;
-            return { r: d[0], g: d[1], b: d[2], a: d[3] };
-        }
 
         // Park car on the ramp centroid; camera follows car (Game.update
         // overrides setCameraTarget every frame). Sample 80 units away
@@ -153,21 +143,15 @@ export async function run({ page, outDir }) {
         const roadScreen = a.worldToScreenForLayer(rampA.toLayer, sxRoadW, syRoadW);
         const compRamp = a.samplePixelScreen(rampScreen.sx, rampScreen.sy);
         const compRoad = a.samplePixelScreen(roadScreen.sx, roadScreen.sy);
-        // P106 — sample the DEDICATED rampLitCanvas for the ramp surface
-        // (its warp source). The per-layer lit canvas no longer covers
-        // the ramp polygon area: P105/P106 snap the chunk masks to end
-        // at the ramp edges, so the per-layer L=hi canvas is correctly
-        // empty INSIDE the ramp polygon. The warp surface is fed by
-        // rampLitCanvas (P087) which has lamp halos baked at avg ramp Z.
-        const litRampHi = sampleRampLitCanvas(sxRampW, syRampW);
+        const litRampHi = sampleLitCanvas(sxRampW, syRampW, rampA.toLayer);
         const litRoadHi = sampleLitCanvas(sxRoadW, syRoadW, rampA.toLayer);
 
-        // R1 — sanity: BOTH the rampLitCanvas (warp source for the
-        // ramp surface) and the per-layer L=hi lit canvas at the
-        // adjacent road position must have alpha. Verifies both bake
-        // products survive the snap correction.
+        // R1 — sanity: the LAYER-L lit canvas has alpha at both the
+        // ramp position and the adjacent road position. Both are
+        // expected because the bake mask is no longer carving ramps
+        // (that was the previous approach, replaced by warp sampling).
         const r1Pass = litRampHi.a > 10 && litRoadHi.a > 10;
-        record('R1', 'rampLitCanvas at ramp position + L=hi lit canvas at adjacent road both have alpha',
+        record('R1', 'lit canvas has alpha at BOTH ramp and adjacent road samples (warp source available)',
             { litRampAlpha: litRampHi.a, litRoadAlpha: litRoadHi.a, litRamp: litRampHi, litRoad: litRoadHi },
             { minAlpha: 10 }, r1Pass);
 

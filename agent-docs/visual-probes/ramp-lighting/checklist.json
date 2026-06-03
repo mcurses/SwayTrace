@@ -1,7 +1,7 @@
 [
   {
     "id": "R1",
-    "description": "rampLitCanvas at ramp position + L=hi lit canvas at adjacent road both have alpha",
+    "description": "lit canvas has alpha at BOTH ramp and adjacent road samples (warp source available)",
     "measured": {
       "litRampAlpha": 63,
       "litRoadAlpha": 79,
