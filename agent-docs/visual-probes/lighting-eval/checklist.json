@@ -162,8 +162,8 @@
     "id": "C7",
     "description": "rotating the car changes the on-car window pattern",
     "measured": {
-      "totalDiff": 199,
-      "perPixelDiffAvg": 2.45679012345679,
+      "totalDiff": 3911,
+      "perPixelDiffAvg": 48.28395061728395,
       "samples": 81
     },
     "threshold": {
@@ -175,10 +175,10 @@
     "id": "C10",
     "description": "shadow extends past car body (attached pixel has bake cut)",
     "measured": {
-      "drop": 516,
+      "drop": 526,
       "attachLitLum": 625,
-      "attachCompLum": 239,
-      "attachEffective": 109,
+      "attachCompLum": 229,
+      "attachEffective": 99,
       "attach": {
         "x": 1409.320810715912,
         "y": 1495.5588952274234
@@ -237,15 +237,15 @@
           "a": 255
         },
         {
-          "r": 98,
-          "g": 106,
-          "b": 139,
+          "r": 2,
+          "g": 2,
+          "b": 3,
           "a": 255
         },
         {
           "r": 1,
           "g": 1,
-          "b": 2,
+          "b": 3,
           "a": 255
         }
       ]
@@ -300,17 +300,17 @@
     "id": "C5",
     "description": "bridge z-order (ramp-eval has no true crossing — DEFERRED)",
     "measured": {
-      "delta": 15,
+      "delta": 3,
       "onL2": {
-        "r": 40,
-        "g": 42,
-        "b": 55,
+        "r": 87,
+        "g": 80,
+        "b": 72,
         "a": 255
       },
       "onL0": {
-        "r": 45,
-        "g": 47,
-        "b": 60,
+        "r": 86,
+        "g": 79,
+        "b": 71,
         "a": 255
       },
       "lamp": {

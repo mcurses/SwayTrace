@@ -57,6 +57,109 @@ function pointInPolygon(x: number, y: number, ring: number[][]): boolean {
 }
 
 describe('chunkByLayer', () => {
+    // E41.4 — shared-vertex invariant on a CURVED centerline. E40
+    // shipped the invariant against a straight x-axis fixture which
+    // doesn't exercise the curvature error: straight-line
+    // extrapolation `samplePoint + tangent × seamDepth` puts the
+    // ramp's seam-edge XY OFF the centerline arc, and the chunk's
+    // ribbon offset normal at that XY differs from the ramp's normal
+    // by ~`seamDepth × κ` radians. This test is the curved counterpart.
+    describe('E41.4 — shared-vertex invariant on a CURVED centerline', () => {
+        // S-shape centerline: two opposite-curvature arcs joined at
+        // the inflection. Layer transition placed mid-curve (= ON a
+        // sample with non-zero local curvature), not at the inflection
+        // (which has κ=0 locally), to maximise the error against the
+        // straight-line extrapolation.
+        const R = 200;   // arc radius
+        const N = 60;    // samples per half-S
+        const arcSpan = Math.PI * 0.6; // 108° of each arc
+        const sShape: { x: number; y: number; t: number; sFrac: number }[] = [];
+        // First arc: centre at (0, R), arcs from theta = -π/2 + small to
+        // -π/2 + arcSpan. Goes from (0, 0) curving toward (+x, +y).
+        for (let i = 0; i < N; i++) {
+            const theta = -Math.PI / 2 + (i / N) * arcSpan;
+            sShape.push({
+                x: R * Math.cos(theta),
+                y: R + R * Math.sin(theta),
+                t: 0,
+                sFrac: 0,
+            });
+        }
+        // Inflection at the end of arc 1, start of arc 2.
+        // Second arc: centre at (sShape[N-1].x*2, R), opposite curvature.
+        const inflX = sShape[sShape.length - 1].x;
+        const inflY = sShape[sShape.length - 1].y;
+        const cx2 = 2 * inflX;
+        const cy2 = inflY - R;
+        // Start theta for arc 2 such that it begins at the inflection point.
+        const startTheta2 = Math.atan2(inflY - cy2, inflX - cx2);
+        for (let i = 1; i < N; i++) {
+            const theta = startTheta2 - (i / N) * arcSpan;
+            sShape.push({
+                x: cx2 + R * Math.cos(theta),
+                y: cy2 + R * Math.sin(theta),
+                t: 0,
+                sFrac: 0,
+            });
+        }
+        // Fill in sFrac uniformly across the array length.
+        sShape.forEach((s, i) => { s.sFrac = i / sShape.length; });
+        const sWidths = sShape.map(() => 1);
+        // Layer transitions at i=20 (mid-arc-1) and i=80 (mid-arc-2),
+        // both well inside a curved region. centerPath nodes mirror
+        // the sample layering: samples i=0..19 → L=0, i=20..79 → L=1,
+        // i=80..end → L=0. Use the sample positions as centerPath nodes
+        // for sampleToNodeIndex.
+        const sCenterPath: BezierNode[] = sShape.map((s, i) => {
+            let layer = 0;
+            if (i >= 20 && i < 80) layer = 1;
+            return { id: `c${i}`, x: s.x, y: s.y, type: 'corner', layer };
+        });
+        // Update sFrac so each sample maps to its own centerPath node
+        sShape.forEach((s, i) => { s.sFrac = i / sCenterPath.length; });
+
+        it('no chunk polygon vertex lies strictly inside any ramp polygon (curved)', () => {
+            const { extraRegions, autoTransitions } = chunkByLayer({
+                centerPath: sCenterPath, samples: sShape,
+                defaultWidth: 100, widthProfile: sWidths,
+            });
+            const tol = 0.5;
+            const nearAnyCorner = (v: number[], ring: number[][]): boolean => {
+                for (const c of ring) {
+                    if (Math.hypot(v[0] - c[0], v[1] - c[1]) < tol) return true;
+                }
+                return false;
+            };
+            const violations: { layer: number; vertex: number[]; rampIdx: number; depth: number }[] = [];
+            for (let ri = 0; ri < autoTransitions.length; ri++) {
+                const ramp = autoTransitions[ri].polygon;
+                for (const chunk of extraRegions) {
+                    for (const ring of chunk.boundaries) {
+                        for (const v of ring) {
+                            if (pointInPolygon(v[0], v[1], ramp) && !nearAnyCorner(v, ramp)) {
+                                // Distance from vertex to nearest ramp corner =
+                                // a rough measure of how far inside the ramp it is.
+                                let minDist = Infinity;
+                                for (const c of ramp) {
+                                    const d = Math.hypot(v[0] - c[0], v[1] - c[1]);
+                                    if (d < minDist) minDist = d;
+                                }
+                                violations.push({ layer: chunk.layer, vertex: v, rampIdx: ri, depth: +minDist.toFixed(2) });
+                            }
+                        }
+                    }
+                }
+            }
+            if (violations.length > 0) {
+                const sample = violations.slice(0, 3).map(v =>
+                    `L=${v.layer} vert (${v.vertex[0].toFixed(1)},${v.vertex[1].toFixed(1)}) inside ramp ${v.rampIdx} (depth=${v.depth})`,
+                ).join('; ');
+                throw new Error(`${violations.length} chunk vertex/vertices strictly inside ramp polygon on CURVED fixture. e.g. ${sample}`);
+            }
+            expect(violations).toEqual([]);
+        });
+    });
+
     // E40.5 — shared-vertex invariant. The chunker's emitted chunk
     // polygons must NOT extend past the seam into any ramp polygon's
     // footprint. After E40 the chunk ends exactly at `seam_point ±

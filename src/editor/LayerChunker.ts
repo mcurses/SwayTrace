@@ -158,6 +158,8 @@ function generateOpenRibbon(
     points: { x: number; y: number }[],
     halfWidth: number,
     perPointScale: number[],
+    startTangent?: { tx: number; ty: number },
+    endTangent?: { tx: number; ty: number },
 ): { closed: number[][]; outer: number[][]; inner: number[][] } {
     const outer: number[][] = [];
     const inner: number[][] = [];
@@ -165,11 +167,26 @@ function generateOpenRibbon(
     for (let i = 0; i < points.length; i++) {
         const p = points[i];
         const w = halfWidth * (perPointScale[i] ?? 1);
-        const prev = points[Math.max(0, i - 1)];
-        const next = points[Math.min(points.length - 1, i + 1)];
-
-        let tx = next.x - prev.x;
-        let ty = next.y - prev.y;
+        let tx: number;
+        let ty: number;
+        // E41.3 — at the FIRST or LAST point the caller may pass an
+        // explicit tangent so the ribbon's offset normal at the seam-
+        // edge matches the ramp polygon's normal at the same XY.
+        // Without overrides the tangent is centered-finite-difference;
+        // at endpoints the clamped neighbour degenerates to backward /
+        // forward difference (= old behaviour preserved).
+        if (i === 0 && startTangent) {
+            tx = startTangent.tx;
+            ty = startTangent.ty;
+        } else if (i === points.length - 1 && endTangent) {
+            tx = endTangent.tx;
+            ty = endTangent.ty;
+        } else {
+            const prev = points[Math.max(0, i - 1)];
+            const next = points[Math.min(points.length - 1, i + 1)];
+            tx = next.x - prev.x;
+            ty = next.y - prev.y;
+        }
         const tLen = Math.hypot(tx, ty);
         if (tLen > 0) {
             tx /= tLen;
@@ -267,27 +284,42 @@ export function generateCheckpointsFromCenterline(
     return checkpoints;
 }
 
-function buildSeamPolygon(
-    point: { x: number; y: number },
-    prev: { x: number; y: number },
-    next: { x: number; y: number },
+/**
+ * E41.2 — build a 4-vertex parallelogram ramp polygon with the LOW
+ * and HIGH ends potentially using DIFFERENT tangent-derived normals.
+ * Replaces the old `buildSeamPolygon` that used a single tangent
+ * (which broke on curves — see E41 NOTES.md).
+ *
+ * Vertex order matches buildSeamPolygon (v0/v3 = lo-side, v1/v2 =
+ * hi-side) so every downstream consumer (RampRenderer, RampTrailGL,
+ * LayerTransitionController, ramp warp shader) keeps working
+ * unchanged.
+ *
+ *     v0 = loXY + normal(loTangent) * halfWidth
+ *     v1 = hiXY + normal(hiTangent) * halfWidth
+ *     v2 = hiXY - normal(hiTangent) * halfWidth
+ *     v3 = loXY - normal(loTangent) * halfWidth
+ *
+ * Tangents are expected normalised. Normal = (-ty, +tx) (90° CCW).
+ * On a straight centerline loTangent == hiTangent and the result is
+ * a rectangle identical to the old buildSeamPolygon output.
+ */
+function buildSeamParallelogram(
+    loXY: { x: number; y: number },
+    loTangent: { tx: number; ty: number },
+    hiXY: { x: number; y: number },
+    hiTangent: { tx: number; ty: number },
     halfWidth: number,
-    seamDepth: number,
 ): number[][] {
-    let tx = next.x - prev.x;
-    let ty = next.y - prev.y;
-    const tLen = Math.hypot(tx, ty);
-    if (tLen > 0) {
-        tx /= tLen;
-        ty /= tLen;
-    }
-    const nx = -ty;
-    const ny = tx;
+    const loNx = -loTangent.ty;
+    const loNy = loTangent.tx;
+    const hiNx = -hiTangent.ty;
+    const hiNy = hiTangent.tx;
     return [
-        [point.x - tx * seamDepth + nx * halfWidth, point.y - ty * seamDepth + ny * halfWidth],
-        [point.x + tx * seamDepth + nx * halfWidth, point.y + ty * seamDepth + ny * halfWidth],
-        [point.x + tx * seamDepth - nx * halfWidth, point.y + ty * seamDepth - ny * halfWidth],
-        [point.x - tx * seamDepth - nx * halfWidth, point.y - ty * seamDepth - ny * halfWidth],
+        [loXY.x + loNx * halfWidth, loXY.y + loNy * halfWidth], // v0
+        [hiXY.x + hiNx * halfWidth, hiXY.y + hiNy * halfWidth], // v1
+        [hiXY.x - hiNx * halfWidth, hiXY.y - hiNy * halfWidth], // v2
+        [loXY.x - loNx * halfWidth, loXY.y - loNy * halfWidth], // v3
     ];
 }
 
@@ -346,23 +378,40 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
     const N = perSampleLayer.length;
     const isSingleFullLoop = runs.length === 1 && runs[0].indices.length === N;
 
-    // E40.1 — pre-compute seam metadata for every layer change. Each
-    // entry owns the ramp polygon AND the world-space seam-edge XYs
-    // (`samplePoint ± tangent * seamDepth`) used to trim adjacent
-    // chunk ribbons. Result: chunk ribbon endpoints sit EXACTLY at
-    // the ramp polygon's adjacent edge (shared vertices), no overlap.
+    // E41 — pre-compute seam metadata. Seam-edge XYs are obtained by
+    // walking the centerline arc by ±seamDepth from samples[i] (not
+    // a straight-line extrapolation), AND the tangent at each
+    // seam-edge XY is the centerline tangent at that on-curve XY.
+    // The ramp polygon is a parallelogram built from those two
+    // independent (XY, tangent) pairs. Both ramp and chunk ribbon
+    // use the same formula at the same XY → shared-vertex invariant
+    // holds on any curvature. See E41 NOTES.md.
     const defaultRampLength = halfWidth * 0.8;
+    // Average sample spacing for the arc-walk math. Samples are
+    // arc-length uniform via EditorPath.resampleWithParams. For a
+    // closed centerline all N adjacent distances (including the
+    // wrap edge) are equal, so dividing by (N − 1) with the wrap
+    // excluded gives the same value as dividing by N with it
+    // included. We deliberately exclude the wrap edge so unit-test
+    // fixtures with non-closed sample arrays (e.g. a linear x-axis
+    // run) don't poison sampleSpacing with a huge bogus jump.
+    let totalArcLen = 0;
+    for (let i = 1; i < samples.length; i++) {
+        totalArcLen += Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y);
+    }
+    const sampleSpacing = samples.length > 1 ? totalArcLen / (samples.length - 1) : 1;
     interface SeamMeta {
         i: number;
         samplePoint: { x: number; y: number };
-        tangent: { tx: number; ty: number };
         seamDepth: number;
         rampLength: number;
         fromLayer: number;
         toLayer: number;
         polygon: number[][];
         fromSideEdgeXY: { x: number; y: number };
+        fromSideTangent: { tx: number; ty: number };
         toSideEdgeXY: { x: number; y: number };
+        toSideTangent: { tx: number; ty: number };
         override: SeamOverride | undefined;
     }
     const seamsByIdx = new Map<number, SeamMeta>();
@@ -371,28 +420,30 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         const curLayer = perSampleLayer[i];
         if (prevLayer === curLayer) continue;
         const samplePoint = samples[i];
-        const tp = samples[Math.max(0, i - 1)];
-        const tn = samples[Math.min(samples.length - 1, i + 1)];
-        let tx = tn.x - tp.x;
-        let ty = tn.y - tp.y;
-        const tLen = Math.hypot(tx, ty);
-        if (tLen > 0) { tx /= tLen; ty /= tLen; }
         const seamNodeIdx = sampleToNodeIndex(samples[i].sFrac, centerPath.length, nodeArcLengthFractions);
         const seamNodeId = centerPath[seamNodeIdx]?.id ?? '';
         const override = overrideByNode.get(seamNodeId);
         const rampLength = override?.rampLength
             ?? (override?.rampLengthFraction !== undefined ? halfWidth * 1.6 * override.rampLengthFraction : defaultRampLength);
         const seamDepth = rampLength / 2;
-        const polygon = buildSeamPolygon(samplePoint, tp, tn, halfWidth, seamDepth);
+        // E41 — arc-walk to the on-centerline seam-edge XYs.
+        const lo = arcWalkFromSample(samples, i, -seamDepth, sampleSpacing);
+        const hi = arcWalkFromSample(samples, i, +seamDepth, sampleSpacing);
+        const polygon = buildSeamParallelogram(
+            { x: lo.x, y: lo.y }, lo.tangent,
+            { x: hi.x, y: hi.y }, hi.tangent,
+            halfWidth,
+        );
         seamsByIdx.set(i, {
             i,
             samplePoint: { x: samplePoint.x, y: samplePoint.y },
-            tangent: { tx, ty },
             seamDepth, rampLength,
             fromLayer: prevLayer, toLayer: curLayer,
             polygon,
-            fromSideEdgeXY: { x: samplePoint.x - tx * seamDepth, y: samplePoint.y - ty * seamDepth },
-            toSideEdgeXY:   { x: samplePoint.x + tx * seamDepth, y: samplePoint.y + ty * seamDepth },
+            fromSideEdgeXY: { x: lo.x, y: lo.y },
+            fromSideTangent: lo.tangent,
+            toSideEdgeXY:   { x: hi.x, y: hi.y },
+            toSideTangent:  hi.tangent,
             override,
         });
     }
@@ -438,9 +489,18 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
             widths.push(widthProfile[lastIdx] ?? 1);
         }
         if (points.length < 2) return;
+        // E41.3 — pass the seam tangents into generateOpenRibbon so
+        // the ribbon's first/last offset normal matches the ramp
+        // polygon's normal at the same XY exactly. Without these
+        // overrides the endpoint tangent degenerates to the
+        // direction (firstPoint → secondInteriorPoint), which on a
+        // curve is slightly off the centerline tangent and shifts
+        // the chunk's offset away from the ramp's v1/v2 corner.
+        const startTangent = incomingSeam?.toSideTangent;
+        const endTangent = outgoingSeam?.fromSideTangent;
         const ribbon = isSingleFullLoop
             ? generateClosedRibbon(points, halfWidth, widths)
-            : generateOpenRibbon(points, halfWidth, widths);
+            : generateOpenRibbon(points, halfWidth, widths, startTangent, endTangent);
         extraRegions.push({
             id: `auto_region_L${run.layer}_${idx}`,
             layer: run.layer,

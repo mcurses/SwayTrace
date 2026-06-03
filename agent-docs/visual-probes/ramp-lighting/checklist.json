@@ -3,19 +3,19 @@
     "id": "R1",
     "description": "rampLitCanvas at ramp position + L=hi lit canvas at adjacent road both have alpha",
     "measured": {
-      "litRampAlpha": 45,
-      "litRoadAlpha": 79,
+      "litRampAlpha": 44,
+      "litRoadAlpha": 83,
       "litRamp": {
         "r": 255,
-        "g": 221,
-        "b": 147,
-        "a": 45
+        "g": 220,
+        "b": 151,
+        "a": 44
       },
       "litRoad": {
         "r": 255,
-        "g": 219,
-        "b": 152,
-        "a": 79
+        "g": 218,
+        "b": 151,
+        "a": 83
       }
     },
     "threshold": {
@@ -27,31 +27,31 @@
     "id": "R2",
     "description": "composite at ramp pixel is brighter than unlit-road baseline (warp sample active)",
     "measured": {
-      "compRampLum": 162,
+      "compRampLum": 161,
       "compRamp": {
         "r": 49,
-        "g": 51,
+        "g": 50,
         "b": 62,
         "a": 255
       },
       "compRoad": {
         "r": 59,
-        "g": 59,
+        "g": 60,
         "b": 71,
         "a": 255
       },
       "sample": {
-        "sxRampW": 4247.123410890905,
-        "syRampW": 1198.9598032008405,
+        "sxRampW": 4235.050313239,
+        "syRampW": 1193.8978436151453,
         "rampScreen": {
-          "sx": 1164.818307655501,
-          "sy": 382.5336830316036
+          "sx": 1130.084132836174,
+          "sy": 388.37778929541054
         },
-        "sxRoadW": 4423.013508027872,
-        "syRoadW": 1192.7409826416192,
+        "sxRoadW": 4408.789895041166,
+        "syRoadW": 1186.8185849483395,
         "roadScreen": {
-          "sx": 1295.7587133019103,
-          "sy": 377.9041166152944
+          "sx": 1259.4235992888975,
+          "sy": 383.1076745101218
         }
       }
     },
@@ -67,9 +67,9 @@
       "inReach": true,
       "lampCount": 12,
       "distances": [
-        2824,
-        1547,
-        723
+        2813,
+        1534,
+        715
       ]
     },
     "threshold": {
