@@ -89,6 +89,67 @@ function sampleLayers(
 }
 
 /**
+ * E41.1 — centered-finite-difference tangent at sample `i` on a
+ * closed-loop sample array. Wrap-aware: neighbours are taken via
+ * modular arithmetic so the tangent at sample 0 uses samples[N-1]
+ * as its predecessor.
+ *
+ * For arc-length-uniform samples this is the cheapest reasonable
+ * tangent estimate. The returned vector is NOT pre-normalised — the
+ * caller normalises if needed.
+ */
+function centerlineTangentAt(samples: { x: number; y: number }[], i: number): { tx: number; ty: number } {
+    const N = samples.length;
+    if (N < 2) return { tx: 1, ty: 0 };
+    const prev = samples[((i - 1) % N + N) % N];
+    const next = samples[(i + 1) % N];
+    return { tx: next.x - prev.x, ty: next.y - prev.y };
+}
+
+/**
+ * E41.1 — Walk along an arc-length-uniform closed sample array,
+ * starting at `samples[fromIdx]`, by `deltaArc` world units (positive
+ * forward, negative backward). Returns the on-centerline XY plus a
+ * normalised centered-finite-difference tangent at that XY.
+ *
+ * Linear interpolation between the bracketing samples — good enough
+ * for tracks where `sampleSpacing << seamDepth` (which is the case
+ * for every real SwayTrace track, since resampleN is high).
+ *
+ * Used by `chunkByLayer` to compute the on-centerline seam-edge XY
+ * (replacing E40's straight-line extrapolation that broke the
+ * shared-vertex invariant on curves — see E41 NOTES.md).
+ */
+export function arcWalkFromSample(
+    samples: { x: number; y: number }[],
+    fromIdx: number,
+    deltaArc: number,
+    sampleSpacing: number,
+): { x: number; y: number; tangent: { tx: number; ty: number } } {
+    const N = samples.length;
+    if (N < 2 || sampleSpacing <= 0) {
+        const s = samples[((fromIdx % N) + N) % N] ?? samples[0];
+        return { x: s.x, y: s.y, tangent: { tx: 1, ty: 0 } };
+    }
+    const targetIdxFloat = fromIdx + deltaArc / sampleSpacing;
+    const lowerF = Math.floor(targetIdxFloat);
+    const frac = targetIdxFloat - lowerF;
+    const loIdx = ((lowerF % N) + N) % N;
+    const hiIdx = ((lowerF + 1) % N + N) % N;
+    const lo = samples[loIdx];
+    const hi = samples[hiIdx];
+    const x = lo.x + (hi.x - lo.x) * frac;
+    const y = lo.y + (hi.y - lo.y) * frac;
+    // Tangent at the bracketing samples, linearly interpolated.
+    const tLo = centerlineTangentAt(samples, loIdx);
+    const tHi = centerlineTangentAt(samples, hiIdx);
+    const tx = tLo.tx + (tHi.tx - tLo.tx) * frac;
+    const ty = tLo.ty + (tHi.ty - tLo.ty) * frac;
+    const tLen = Math.hypot(tx, ty) || 1;
+    return { x, y, tangent: { tx: tx / tLen, ty: ty / tLen } };
+}
+
+/**
  * Open polyline → single closed ribbon polygon (outer offsets forward +
  * inner offsets reversed). Non-wrapping indices at the endpoints, so the
  * ribbon has flat caps at the start and end of the segment.
