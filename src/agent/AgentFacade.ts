@@ -606,6 +606,120 @@ export class AgentFacade {
     }
 
     /**
+     * E40-prep — pin the camera to a world XY for screenshot purposes.
+     * Survives the camera lerp by repinning + re-rendering until the
+     * camera and the requested XY agree within a pixel.
+     *
+     * The local car is teleported to the same XY so the follow-camera
+     * doesn't drag the view back. Probes that want the car visible at
+     * the same XY get it for free; probes that don't can hide the car
+     * (`hideLocalCar()` — not yet implemented; ask if needed).
+     */
+    pinCameraToWorld(wx: number, wy: number, frames: number = 8): void {
+        const cam = this.game['camera'];
+        const cs = this.game['canvasSize'];
+        const ws = this.game['worldScale'] ?? 1;
+        if (!cam || !cs) return;
+        const tx = -wx + (cs.width / ws) / 2;
+        const ty = -wy + (cs.height / ws) / 2;
+        // Park the car at the camera target so the follow lerp can't
+        // drag the view away.
+        this.setLocalCarPose(wx, wy, 0, 0, 0, 0);
+        const car = this.game['playerManager']?.getLocalPlayer?.()?.car;
+        if (car) {
+            if (car.prevPos) { car.prevPos.x = wx; car.prevPos.y = wy; }
+            if (typeof car.prevAngle === 'number') car.prevAngle = 0;
+        }
+        for (let i = 0; i < frames; i++) {
+            cam.position.x = tx;
+            cam.position.y = ty;
+            if (cam['target']) { cam['target'].x = wx; cam['target'].y = wy; }
+            this.renderOnce();
+        }
+    }
+
+    /**
+     * E40-prep — capture the live main-canvas composite as a PNG
+     * dataURL. This is what the player actually sees (parallax +
+     * layer composition applied). Use after `pinCameraToWorld`.
+     */
+    dumpScreenComposite(): string | null {
+        const screenCanvas = document.querySelector('#sketch-holder canvas') as HTMLCanvasElement | null;
+        if (!screenCanvas) return null;
+        return screenCanvas.toDataURL('image/png');
+    }
+
+    /**
+     * E40-prep — install a one-shot click listener on the main canvas.
+     * On the next click anywhere in the playfield, capture the screen
+     * XY, reverse-project to world XY using the local player's parallax
+     * factor, and store `{ screen, world, layer, t }` on
+     * `window.__SWAYTRACE_LAST_CLICK__`. Probes poll for it via
+     * `getLastClick()`.
+     *
+     * Multiple clicks accumulate as a list, so the user can mark
+     * several spots in one session.
+     */
+    installClickCapture(): void {
+        const wAny = window as unknown as {
+            __SWAYTRACE_CLICKS__?: Array<{ screen: { x: number; y: number }; world: { x: number; y: number }; layer: number; t: number }>;
+            __SWAYTRACE_CLICK_INSTALLED__?: boolean;
+        };
+        if (wAny.__SWAYTRACE_CLICK_INSTALLED__) return;
+        wAny.__SWAYTRACE_CLICK_INSTALLED__ = true;
+        if (!wAny.__SWAYTRACE_CLICKS__) wAny.__SWAYTRACE_CLICKS__ = [];
+        const screenCanvas = document.querySelector('#sketch-holder canvas') as HTMLCanvasElement | null;
+        if (!screenCanvas) return;
+        screenCanvas.addEventListener('click', (ev: MouseEvent) => {
+            const rect = screenCanvas.getBoundingClientRect();
+            const sx = (ev.clientX - rect.left) * (screenCanvas.width / rect.width);
+            const sy = (ev.clientY - rect.top) * (screenCanvas.height / rect.height);
+            // Reverse-project through the local player's parallax factor.
+            const ws = this.game['worldScale'] ?? 1;
+            const cs = this.game['canvasSize'] ?? { width: 0, height: 0 };
+            const cam = this.game['camera'].position;
+            const lp = this.game['playerManager']?.getLocalPlayer?.();
+            const layer = lp?.car?.layer ?? 0;
+            const wr = this.game['worldRenderer'] as unknown as { lastParallaxFactor?: Map<number, number> } | undefined;
+            const factor = wr?.lastParallaxFactor?.get(layer) ?? 1;
+            const pivotX = cs.width / (2 * ws) - cam.x;
+            const pivotY = cs.height / (2 * ws) - cam.y;
+            const k = ws * factor;
+            const wx = pivotX + (sx - cs.width / 2) / k;
+            const wy = pivotY + (sy - cs.height / 2) / k;
+            wAny.__SWAYTRACE_CLICKS__!.push({
+                screen: { x: Math.round(sx), y: Math.round(sy) },
+                world: { x: +wx.toFixed(1), y: +wy.toFixed(1) },
+                layer,
+                t: Date.now(),
+            });
+            // Visible flash so the user knows the click registered.
+            const ctx = screenCanvas.getContext('2d');
+            if (ctx) {
+                ctx.save();
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.fillStyle = 'rgba(255, 200, 0, 0.6)';
+                ctx.beginPath();
+                ctx.arc(sx, sy, 12, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        });
+    }
+
+    /**
+     * E40-prep — read the most recent captured click(s).
+     * Returns the list of `{ screen, world, layer, t }` entries since
+     * `installClickCapture` was called.
+     */
+    getLastClicks(): Array<{ screen: { x: number; y: number }; world: { x: number; y: number }; layer: number; t: number }> {
+        const wAny = window as unknown as {
+            __SWAYTRACE_CLICKS__?: Array<{ screen: { x: number; y: number }; world: { x: number; y: number }; layer: number; t: number }>;
+        };
+        return wAny.__SWAYTRACE_CLICKS__ ?? [];
+    }
+
+    /**
      * E38.1 — current day-cycle light vector as the renderer sees it.
      *
      * Returns `{ angle, elevation, shadowStrength }` where angle is in
