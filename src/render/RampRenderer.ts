@@ -274,15 +274,18 @@ export class RampRenderer {
                 ctx.drawImage(gl.getOutputCanvas(), 0, 0);
                 ctx.globalAlpha = prevAlpha;
             }
-            // P084 — lit-canvas warp pixels blitted ADDITIVELY (lighter)
-            // so the lamp halos brighten the ramp surface like 'screen'
-            // blend does on flat road, instead of overwriting it as a
-            // colored opaque patch.
+            // P103 — match the FLAT road's lit composite (CompositeRenderer
+            // ~509): 'screen' blend modulated by nightStrength. The old
+            // 'lighter' (additive) overshot whenever multiple lamps' halos
+            // overlapped on the ramp polygon, producing the brightest spot
+            // on the entire map for no physical reason. 'screen' rolls off
+            // toward white so overlapping halos still saturate gracefully,
+            // matching what the road right next to the ramp does.
             if (litGLTouched) {
                 const prevAlpha = ctx.globalAlpha;
                 const prevOp = ctx.globalCompositeOperation;
-                ctx.globalAlpha = 1;
-                ctx.globalCompositeOperation = 'lighter';
+                ctx.globalAlpha = nightStrength;
+                ctx.globalCompositeOperation = 'screen';
                 ctx.drawImage(litGL.getOutputCanvas(), 0, 0);
                 ctx.globalCompositeOperation = prevOp;
                 ctx.globalAlpha = prevAlpha;
