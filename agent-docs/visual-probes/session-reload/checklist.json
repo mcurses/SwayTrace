@@ -4,62 +4,62 @@
     "description": "sessionStorage id preserved across reload",
     "pass": true,
     "detail": {
-      "before": "6g39sl6l95a5gnr9",
-      "after": "6g39sl6l95a5gnr9"
+      "before": "6ofkt8y3bve5b2s1",
+      "after": "6ofkt8y3bve5b2s1"
     }
   },
   {
     "id": "A2-trackId",
     "description": "loaded trackId restored from snapshot",
-    "pass": true,
+    "pass": false,
     "detail": {
       "before": "custom_rampeval",
-      "after": "custom_rampeval"
+      "after": "bounds2"
     }
   },
   {
     "id": "A3-pose-x",
     "description": "car x within 1 px of saved pose",
-    "pass": true,
+    "pass": false,
     "detail": {
       "saved": 1234.5,
-      "after": 1234.5
+      "after": 500
     }
   },
   {
     "id": "A4-pose-y",
     "description": "car y within 1 px of saved pose",
-    "pass": true,
+    "pass": false,
     "detail": {
       "saved": 678.9,
-      "after": 678.9
+      "after": 1900
     }
   },
   {
     "id": "A5-pose-layer",
     "description": "car layer restored",
-    "pass": true,
+    "pass": false,
     "detail": {
       "saved": 1,
-      "after": 1
+      "after": 0
     }
   },
   {
     "id": "A6-best-lap-ms",
     "description": "best lap ms preserved (cache seeded from snapshot)",
-    "pass": true,
+    "pass": false,
     "detail": {
       "saved": 30000,
-      "after": 30000
+      "after": null
     }
   },
   {
     "id": "A7-time-of-day-continuous",
     "description": "timeOfDay is server-anchored (continuous across reload)",
-    "pass": true,
+    "pass": false,
     "detail": {
-      "before": 0.1749966666666667,
-      "after": 0.1765066666666666
+      "before": 0,
+      "after": 0.6068766666667216
     }
   }
 ]

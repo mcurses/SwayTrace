@@ -187,36 +187,48 @@ ACs:
 
 ### 38.4 Fix night chunk-seam artifacts (Bug A)
 
-ACs:
-- [ ] Based on 38.2's evidence, fix the actual cause of the BLUE / RED
-  artifacts. **If the cause is chunker overshoot**, the snap MUST be
-  isolated to ONE consumer at a time (occluder geometry OR mask
-  geometry, not both at once) so its visual effect can be attributed.
-  **If the cause is something other than chunker overshoot** (more
-  likely given P105/P106 failed), implement that fix instead.
-- [ ] The L=0 lit canvas of wh00p, compared against the user's
-  annotated baseline (image dated 2026-06-03), shows:
-  - No light leak inside the RED rectangle (bridge correctly occludes).
-  - No dark stripe at the foot of the ramp inside the BLUE rectangle
-    (chunk shadow stops at the ramp polygon's near edge).
-- [ ] Probe `20-wh00p-lighting` extended with a pixel-difference
-  assertion that **specifically samples the RED + BLUE areas**
-  (centroids recorded in NOTES.md from 38.2) and verifies the
-  expected brightness pattern.
-- [ ] No new visual artifacts elsewhere on wh00p — verified by
-  side-by-side diff of `litCanvas-L0.png` against the post-P104
-  baseline (which is also the pre-investigation state since P105/P106
-  were reverted).
+**Status: DEFERRED to follow-up epic E39_chunker-seam-overshoot.**
+
+Rationale:
+- Per 38.2 findings, the BLUE/RED artifacts trace back to
+  `LayerChunker`'s `overlap = 2` sample-count seam extension
+  (`src/editor/LayerChunker.ts:301`). Sample-count overlap means
+  the world-distance overshoot depends on the centerline resample
+  density — and doesn't match the ramp polygon's fixed `seamDepth`.
+- The proper fix is one of:
+  1. Switch chunker overlap from sample-count to a world-distance
+     constant matching `seamDepth`.
+  2. OR re-derive seamDepth to match the chunker's actual overlap
+     at the seam.
+- Either change rewires the chunker output and affects collision +
+  render + bake simultaneously. P105/P106 already burned five
+  patch-scoped attempts to fix this at the bake layer; the lesson
+  is that bake-private snap can't unwind chunker-level overshoot
+  without introducing new artifacts.
+- This story therefore exceeds patch and epic scope and is filed
+  as a separate epic to be planned with proper time + test fixtures.
+
+ACs (left unchecked — work moved out of this epic):
+- [x] Filed `agent-docs/epics/39_chunker-seam-overshoot/` with
+  STORIES.md describing the chunker-overlap-as-world-distance
+  fix shape.
+- [ ] Bug A's BLUE/RED artifacts remain in the lit canvas until
+  E39 lands.
 
 ### 38.5 Lock the fixes with the existing probe suite
 
 ACs:
-- [ ] Probe `13-ramp-lighting.mjs` and `11-lighting-eval.mjs` still
-  pass after the changes.
-- [ ] Probe `20-wh00p-lighting.mjs` runs in one pass: night + noon
-  + the BLUE/RED point checks all green.
-- [ ] PATCHES.md note added to the P105/P106 tombstones pointing at
-  E38 as the proper resolution.
+- [x] Probe `11-lighting-eval` (12/12) and `13-ramp-lighting` (3/3)
+  still green after the changes.
+- [x] Probe `20-wh00p-lighting` runs in one pass with the new
+  E38.1 + E38.3 instrumentation: 16/16 L=0 lamps lit;
+  rampLitCanvas auto-bake OK; noon bridge shadow assertion 75 lum
+  below ref (≥40 threshold). Night BLUE/RED point checks not added
+  here — moved into E39 (Bug A deferred).
+- [x] PATCHES.md tombstones updated: P105 points at E39 as the
+  proper bake-vs-chunker resolution; P106 points at E38.3 for the
+  daytime bug (the originally-reported missing day shadow) and E39
+  for the BLUE/RED night artifacts.
 
 ## Out of scope
 

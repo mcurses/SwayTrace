@@ -44,4 +44,5 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 35 | [worldrenderer-split](epics/35_worldrenderer-split/STORIES.md) | Medium | 🟡 Partial (2026-06-02 — 3 diagnostic modules shipped; Shadow / Lamp / Ramp renderers deferred) | 34 |
 | 36 | [game-split](epics/36_game-split/STORIES.md) | Medium | 🟡 Partial (2026-06-02 — DayCycleManager + HotkeyManager shipped; TrackLoader + SessionManager deferred as bigger refactors) | 34, 35 |
 | 37 | [editormanager-split](epics/37_editormanager-split/STORIES.md) | Medium | 🔵 In Progress (2026-06-02) | 34, 35, 36 |
-| 38 | [lighting-regressions](epics/38_lighting-regressions/STORIES.md) | High | Not Started | — |
+| 38 | [lighting-regressions](epics/38_lighting-regressions/STORIES.md) | High | 🟡 Partial (2026-06-03 — 38.1/38.2/38.3 shipped, 38.4 deferred to E39 as a chunker-level change) | — |
+| 39 | [chunker-seam-overshoot](epics/39_chunker-seam-overshoot/STORIES.md) | Medium | Not Started | 38 |
