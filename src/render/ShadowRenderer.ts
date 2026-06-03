@@ -60,11 +60,9 @@ export class ShadowRenderer {
             }
         }
         if (!hasStaticCaster) {
-            const extraLayersEarly = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
-            if (extraLayersEarly) {
-                for (const cLayer of extraLayersEarly) {
-                    if (cLayer > L) { hasStaticCaster = true; break; }
-                }
+            const extraLayersEarly = track.getExtraLayerForRender();
+            for (const cLayer of extraLayersEarly) {
+                if (cLayer > L) { hasStaticCaster = true; break; }
             }
         }
         let hasDynamicCaster = false;
@@ -218,9 +216,9 @@ export class ShadowRenderer {
         // Bridge chunks at layer > L → polygons. Per-ring AABB cull
         // (computed inline so we don't iterate the ring twice).
         const extras = track.getExtraBoundariesForRender();
-        const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
+        const extraLayers = track.getExtraLayerForRender();
         for (let i = 0; i < extras.length; i++) {
-            const cLayer = extraLayers?.[i] ?? 0;
+            const cLayer = extraLayers[i] ?? 0;
             if (cLayer <= L) continue;
             const offX = sx * (cLayer - L) * HEIGHT_PER_LAYER;
             const offY = sy * (cLayer - L) * HEIGHT_PER_LAYER;
@@ -780,11 +778,11 @@ export class ShadowRenderer {
         // of the ramp. Per-vertex projection sheers the silhouette to
         // match the warp's tilt without strip seams.
         const extras = track.getExtraBoundariesForRender();
-        const extraLayers = (track as unknown as { extraLayerForRender: number[] }).extraLayerForRender;
+        const extraLayers = track.getExtraLayerForRender();
         const minRampLayer = Math.min(fromLayer, toLayer);
         const maxRampLayer = Math.max(fromLayer, toLayer);
         for (let ci = 0; ci < extras.length; ci++) {
-            const cLayer = extraLayers?.[ci] ?? 0;
+            const cLayer = extraLayers[ci] ?? 0;
             // Skip any chunk at or below the ramp's HIGH end. The ramp's
             // own from/to chunks visually sit ON the warp's surface and
             // would otherwise project back onto themselves, making the

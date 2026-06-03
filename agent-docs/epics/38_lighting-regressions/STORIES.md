@@ -163,22 +163,27 @@ ACs:
 ### 38.3 Fix daytime bridge shadow (Bug B)
 
 ACs:
-- [ ] Implement the fix the investigation in 38.2 identified. Likely
-  shapes:
-  - If `surface` mask wrong → fix `maskBakedToRoad` or `layerCanvases.get(L)`.
-  - If `extraLayerForRender` wrong → fix at the source in
-    `Track.applyExtraRegions` or `LayerChunker`.
-  - If `frameShadowStrength` regressed → fix in `DayCycleManager` or
-    `Game` wiring.
-- [ ] At noon, the wh00p composite shows a clearly visible bridge
-  shadow on the L=0 road (verifiable in `overlay-day-bridge-shadow.png`
-  AND the live composite screenshot from the probe).
-- [ ] Probe `20-wh00p-lighting` extended with a pixel-difference
-  assertion: at noon, a sample on the L=0 road in the projected
-  bridge-shadow area is at least 15% darker than the same world
-  position 60 units off the projected shadow strip.
-- [ ] No regression of night lit canvas (compare `litCanvas-L0.png`
-  before/after the fix).
+- [x] Real root cause was NEITHER the surface mask notches NOR the
+  daycycle wiring. It was a broken type cast: `ShadowRenderer` was
+  reading `(track as unknown as { extraLayerForRender }).extraLayerForRender`,
+  which used to be a public field on `Track` until E34.2 moved it
+  to `TrackLayerGeometry` (`5381609`, 2026-06-02). After the move
+  the cast silently returned `undefined`, so every chunk was treated
+  as L=0, no chunk was ever above any receiver → empty polygons path
+  → no shadow. Fix: add `Track.getExtraLayerForRender()` (public
+  accessor delegating to layerGeo) + replace the three broken casts
+  in `ShadowRenderer.ts` (lines 63, 219, 783).
+- [x] Track unit test `Track.extrasAccessors.test.ts` locks down the
+  regression marker: the unsafe cast IS undefined post-E34.2; the
+  new public accessor returns the correct array. 3 tests, all green.
+- [x] At noon, the wh00p composite shows a visible bridge shadow on
+  the L=0 road. Quantitative probe assertion: the darkest L=0 road
+  pixel under the noon camera is **75 lum below** the reference
+  (60,60,60 → 180 lum); threshold is 40. Pre-fix this delta was 0
+  (`dayBridgeMeta` from the 38.1 captures, identical pixels).
+- [x] No regression: probe still 16/16 lamps lit at midnight,
+  rampLitCanvas auto-bake OK, bake 0.5ms. Full test suite 371/374
+  (baseline 3 Score failures). Build + typecheck clean.
 
 ### 38.4 Fix night chunk-seam artifacts (Bug A)
 

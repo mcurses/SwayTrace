@@ -849,33 +849,33 @@
       "h": 900
     },
     "center": {
-      "r": 104,
-      "g": 105,
-      "b": 112,
+      "r": 72,
+      "g": 71,
+      "b": 81,
       "a": 255
     },
     "up100": {
-      "r": 87,
-      "g": 86,
-      "b": 94,
+      "r": 67,
+      "g": 67,
+      "b": 78,
       "a": 255
     },
     "down100": {
-      "r": 98,
-      "g": 97,
-      "b": 104,
+      "r": 64,
+      "g": 65,
+      "b": 76,
       "a": 255
     },
     "left100": {
-      "r": 87,
-      "g": 93,
-      "b": 101,
+      "r": 103,
+      "g": 101,
+      "b": 108,
       "a": 255
     },
     "right100": {
-      "r": 78,
-      "g": 77,
-      "b": 86,
+      "r": 47,
+      "g": 49,
+      "b": 61,
       "a": 255
     }
   },
@@ -1120,14 +1120,157 @@
       "x": 5426.014506262299,
       "y": 2198.90872756923
     },
-    "sampleAtBridgeShadow": {
+    "bridgeBBox": {
+      "minX": 4558.930238822523,
+      "minY": 734.5941230253404,
+      "maxX": 6300.88608366606,
+      "maxY": 3577.3515452911947,
+      "w": 1742,
+      "h": 2842.8
+    },
+    "samplesAlongProjection": [
+      {
+        "stepFactor": 0,
+        "worldOffset": 0,
+        "inBridgePoly": true,
+        "world": {
+          "x": 5426,
+          "y": 2198.9
+        },
+        "screen": {
+          "sx": 799,
+          "sy": 447
+        },
+        "pixel": {
+          "r": 60,
+          "g": 60,
+          "b": 60,
+          "a": 255
+        }
+      },
+      {
+        "stepFactor": 0.5,
+        "worldOffset": 40.3,
+        "inBridgePoly": true,
+        "world": {
+          "x": 5385.7,
+          "y": 2198.9
+        },
+        "screen": {
+          "sx": 772,
+          "sy": 447
+        },
+        "pixel": {
+          "r": 60,
+          "g": 60,
+          "b": 60,
+          "a": 255
+        }
+      },
+      {
+        "stepFactor": 1,
+        "worldOffset": 80.6,
+        "inBridgePoly": true,
+        "world": {
+          "x": 5345.4,
+          "y": 2198.9
+        },
+        "screen": {
+          "sx": 745,
+          "sy": 447
+        },
+        "pixel": {
+          "r": 60,
+          "g": 60,
+          "b": 60,
+          "a": 255
+        }
+      },
+      {
+        "stepFactor": 1.5,
+        "worldOffset": 121,
+        "inBridgePoly": true,
+        "world": {
+          "x": 5305,
+          "y": 2198.9
+        },
+        "screen": {
+          "sx": 718,
+          "sy": 447
+        },
+        "pixel": {
+          "r": 60,
+          "g": 60,
+          "b": 60,
+          "a": 255
+        }
+      },
+      {
+        "stepFactor": 2,
+        "worldOffset": 161.3,
+        "inBridgePoly": true,
+        "world": {
+          "x": 5264.7,
+          "y": 2198.9
+        },
+        "screen": {
+          "sx": 691,
+          "sy": 447
+        },
+        "pixel": {
+          "r": 60,
+          "g": 60,
+          "b": 60,
+          "a": 255
+        }
+      },
+      {
+        "stepFactor": 2.5,
+        "worldOffset": 201.6,
+        "inBridgePoly": true,
+        "world": {
+          "x": 5224.4,
+          "y": 2198.9
+        },
+        "screen": {
+          "sx": 664,
+          "sy": 447
+        },
+        "pixel": {
+          "r": 60,
+          "g": 60,
+          "b": 60,
+          "a": 255
+        }
+      },
+      {
+        "stepFactor": 3,
+        "worldOffset": 241.9,
+        "inBridgePoly": true,
+        "world": {
+          "x": 5184.1,
+          "y": 2198.9
+        },
+        "screen": {
+          "sx": 637,
+          "sy": 447
+        },
+        "pixel": {
+          "r": 60,
+          "g": 60,
+          "b": 60,
+          "a": 255
+        }
+      }
+    ],
+    "sampleAtRoadOffAxis": {
       "world": {
-        "x": 5345.369344971976,
-        "y": 2198.90872756923
+        "x": 5426.014506262299,
+        "y": 2398.90872756923
       },
       "screen": {
-        "sx": 745.2484094183204,
-        "sy": 447.94144093604154
+        "sx": 799.2806674828367,
+        "sy": 581.9414409360415
       },
       "pixel": {
         "r": 60,
@@ -1136,21 +1279,38 @@
         "a": 255
       }
     },
-    "sampleAtRoad": {
-      "world": {
-        "x": 5426.014506262299,
-        "y": 2521.4893727305202
-      },
-      "screen": {
-        "sx": 799.2806674828367,
-        "sy": 664.070473194106
-      },
-      "pixel": {
-        "r": 60,
-        "g": 60,
-        "b": 60,
+    "roadScanSummary": {
+      "pixelsScanned": 18194,
+      "avgLum": 179.6,
+      "darkestRoadPixel": {
+        "r": 35,
+        "g": 35,
+        "b": 35,
         "a": 255
-      }
+      },
+      "darkestAt": {
+        "x": 496,
+        "y": 408
+      },
+      "darkestVsRefDelta": 75
     }
-  }
+  },
+  "noonShadowStats": [
+    {
+      "L": 0,
+      "skipped": false,
+      "hasStaticCaster": true,
+      "hasDynamicCaster": true,
+      "added": true,
+      "alpha": 0.45
+    },
+    {
+      "L": 1,
+      "skipped": false,
+      "hasStaticCaster": true,
+      "hasDynamicCaster": false,
+      "added": false,
+      "alpha": 0.45
+    }
+  ]
 }

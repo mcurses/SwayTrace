@@ -173,6 +173,25 @@ class Track {
     }
 
     /**
+     * Per-chunk layer index (parallel to extraBoundariesForRender).
+     * Required by ShadowRenderer to decide which chunks are casters at
+     * receiver layer L. Before E34.2 this was a public field on Track;
+     * the field moved to TrackLayerGeometry but callers using
+     * `(track as any).extraLayerForRender` silently received undefined,
+     * which made daytime bridge shadows disappear (every chunk got
+     * treated as layer 0 → no chunk above any receiver → empty shadow
+     * polygons path). See E38.3 NOTES.
+     */
+    public getExtraLayerForRender(): number[] {
+        return this.layerGeo.getLayerForRender();
+    }
+
+    /** Per-chunk bridgeOver flag (parallel to extraBoundariesForRender). Same E34.2 regression risk as getExtraLayerForRender. */
+    public getExtraBridgeOverForRender(): boolean[] {
+        return this.layerGeo.getBridgeOverForRender();
+    }
+
+    /**
      * P018 — Which chunked layer geometrically contains (x, y)? When
      * multiple chunks contain it (overlap zones between layers), the
      * HIGHEST layer wins so bridges take priority over the surface

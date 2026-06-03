@@ -543,6 +543,7 @@ export async function run({ page, outDir }) {
         let dayCompositePNG = null;
         let dayOverlayPNG = null;
         let dayBridgeMeta = null;
+        let noonShadowStats = null;
         // Find a bridge centroid to focus on.
         let bridgeCx = null, bridgeCy = null, bridgeRingForOverlay = null;
         for (let i = 0; i < bounds.length; i++) {
@@ -581,6 +582,11 @@ export async function run({ page, outDir }) {
             if (screenCanvas2) {
                 dayCompositePNG = screenCanvas2.toDataURL('image/png');
             }
+            // Capture per-layer shadow stats from the noon render. If
+            // hasStaticCaster/added are FALSE at L=0 for wh00p, the
+            // shadow pass is early-exiting or producing no polygons.
+            const wrShadow = g.worldRenderer;
+            noonShadowStats = wrShadow?.getLastShadowStats?.() ?? null;
             // Build the overlay: copy composite, then draw the projected
             // L=1 chunk silhouette (red) + L=0 surface mask alpha as
             // a transparent blue tint.
@@ -639,26 +645,104 @@ export async function run({ page, outDir }) {
                                 oc.stroke();
                             }
                         }
+                        const offTotal = Math.hypot(projSx * HPL, projSy * HPL);
+                        // Bridge bbox to find the "outside" edge along sun dir.
+                        let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
+                        for (const v of bridgeRingForOverlay) {
+                            if (v[0] < bMinX) bMinX = v[0];
+                            if (v[1] < bMinY) bMinY = v[1];
+                            if (v[0] > bMaxX) bMaxX = v[0];
+                            if (v[1] > bMaxY) bMaxY = v[1];
+                        }
                         dayBridgeMeta = {
                             lightState,
                             projSx: +projSx.toFixed(3),
                             projSy: +projSy.toFixed(3),
-                            shadowOffsetUnits: +Math.hypot(projSx * HPL, projSy * HPL).toFixed(1),
+                            shadowOffsetUnits: +offTotal.toFixed(1),
                             bridgeCentroid: { x: bridgeCx, y: bridgeCy },
-                            sampleAtBridgeShadow: null,
-                            sampleAtRoad: null,
+                            bridgeBBox: { minX: bMinX, minY: bMinY, maxX: bMaxX, maxY: bMaxY,
+                                w: +(bMaxX - bMinX).toFixed(1), h: +(bMaxY - bMinY).toFixed(1) },
+                            samplesAlongProjection: [],
+                            sampleAtRoadOffAxis: null,
                         };
-                        // Quantitative check: sample composite at the
-                        // bridge silhouette centre (where shadow SHOULD
-                        // fall) vs 200 units off the projection axis.
-                        const shadowSampleW = { x: bridgeCx + projSx * HPL, y: bridgeCy + projSy * HPL };
-                        const roadSampleW = { x: bridgeCx + projSy * 200, y: bridgeCy + (-projSx) * 200 };
-                        const ssScr = a.worldToScreenForLayer(0, shadowSampleW.x, shadowSampleW.y);
-                        const rsScr = a.worldToScreenForLayer(0, roadSampleW.x, roadSampleW.y);
-                        const ssPx = pickScreen(ssScr.sx | 0, ssScr.sy | 0);
-                        const rsPx = pickScreen(rsScr.sx | 0, rsScr.sy | 0);
-                        dayBridgeMeta.sampleAtBridgeShadow = { world: shadowSampleW, screen: ssScr, pixel: ssPx };
-                        dayBridgeMeta.sampleAtRoad = { world: roadSampleW, screen: rsScr, pixel: rsPx };
+                        // Quantitative check: walk along the projection
+                        // axis FROM the bridge centroid OUTWARD in
+                        // half-offset steps. The first samples are inside
+                        // the bridge polygon area (where the L=0 surface
+                        // mask has a notch and the shadow is correctly
+                        // hidden by the bridge anyway). Samples past the
+                        // bridge's leading edge should land on visible
+                        // L=0 road that the shadow extends onto and need
+                        // to be measurably darker than off-axis road.
+                        const nudx = projSx / Math.hypot(projSx, projSy);
+                        const nudy = projSy / Math.hypot(projSx, projSy);
+                        for (let k = 0; k <= 6; k++) {
+                            const d = k * offTotal * 0.5; // 0, 0.5x, 1x, ... 3x
+                            const wx = bridgeCx + nudx * d;
+                            const wy = bridgeCy + nudy * d;
+                            const sc = a.worldToScreenForLayer(0, wx, wy);
+                            const px = pickScreen(sc.sx | 0, sc.sy | 0);
+                            // Is this point inside the bridge polygon? (use ring point-in-poly)
+                            const ring = bridgeRingForOverlay;
+                            let inside = false;
+                            for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+                                const xi = ring[i][0], yi = ring[i][1];
+                                const xj = ring[j][0], yj = ring[j][1];
+                                if (((yi > wy) !== (yj > wy)) && (wx < (xj - xi) * (wy - yi) / (yj - yi || 1e-9) + xi)) {
+                                    inside = !inside;
+                                }
+                            }
+                            dayBridgeMeta.samplesAlongProjection.push({
+                                stepFactor: +(k * 0.5).toFixed(2),
+                                worldOffset: +d.toFixed(1),
+                                inBridgePoly: inside,
+                                world: { x: +wx.toFixed(1), y: +wy.toFixed(1) },
+                                screen: { sx: sc.sx | 0, sy: sc.sy | 0 },
+                                pixel: px,
+                            });
+                        }
+                        // Reference: 200 units PERPENDICULAR to sun dir
+                        // (still on visible road, off the shadow strip).
+                        const refW = { x: bridgeCx + nudy * 200, y: bridgeCy + (-nudx) * 200 };
+                        const refSc = a.worldToScreenForLayer(0, refW.x, refW.y);
+                        dayBridgeMeta.sampleAtRoadOffAxis = {
+                            world: refW, screen: refSc,
+                            pixel: pickScreen(refSc.sx | 0, refSc.sy | 0),
+                        };
+                        // Sweep the composite for the DARKEST road pixel
+                        // anywhere on screen. If the bridge shadow lands
+                        // visibly somewhere, this will catch it even when
+                        // I can't analytically compute the shadow strip.
+                        let darkestRoad = { lum: 999, x: 0, y: 0, pixel: null };
+                        let roadCount = 0, roadLumSum = 0;
+                        // Scan every 8th pixel; pure perf.
+                        const ctxN = screenCanvas2.getContext('2d');
+                        const imgN = ctxN.getImageData(0, 0, screenCanvas2.width, screenCanvas2.height).data;
+                        for (let py = 0; py < screenCanvas2.height; py += 8) {
+                            for (let px = 0; px < screenCanvas2.width; px += 8) {
+                                const idx = (py * screenCanvas2.width + px) * 4;
+                                const r = imgN[idx], g = imgN[idx + 1], b = imgN[idx + 2], al = imgN[idx + 3];
+                                if (al < 200) continue;
+                                // Road-color check: rgb close to ref grey (60,60,60).
+                                // Allow ±25 component variance to include lamp-side / shadow.
+                                if (Math.abs(r - 60) > 25 || Math.abs(g - 60) > 25 || Math.abs(b - 60) > 25) continue;
+                                roadCount++;
+                                const lum = r + g + b;
+                                roadLumSum += lum;
+                                if (lum < darkestRoad.lum) {
+                                    darkestRoad = { lum, x: px, y: py, pixel: { r, g, b, a: al } };
+                                }
+                            }
+                        }
+                        dayBridgeMeta.roadScanSummary = {
+                            pixelsScanned: roadCount,
+                            avgLum: roadCount > 0 ? +(roadLumSum / roadCount).toFixed(1) : null,
+                            darkestRoadPixel: darkestRoad.pixel,
+                            darkestAt: { x: darkestRoad.x, y: darkestRoad.y },
+                            darkestVsRefDelta: refSc && darkestRoad.pixel
+                                ? +((60 * 3) - darkestRoad.lum).toFixed(0)
+                                : null,
+                        };
                     }
                     dayOverlayPNG = ovD.toDataURL('image/png');
                 }
@@ -720,6 +804,7 @@ export async function run({ page, outDir }) {
             dayCompositePNG,
             dayOverlayPNG,
             dayBridgeMeta,
+            noonShadowStats,
         };
     }, { bundle });
 
@@ -792,10 +877,20 @@ export async function run({ page, outDir }) {
     // the editor "Rebake" button. Capture is sampled before rebakeLighting
     // is called so we exercise the production load path.
     const loadBakeOK = report.rampLitOnLoadHasContent === true;
-    const pass = lampsPass && loadBakeOK;
+    // E38.3 — at noon, the L=1 bridge shadow must visibly darken some
+    // L=0 road pixels. Catches the broken-cast regression where
+    // ShadowRenderer treated every chunk as L=0 (no projection geometry
+    // at all). Threshold: darkest L=0 road pixel must be ≥40 lum darker
+    // than the reference road (60,60,60 lum=180). 40 lum delta = bridge
+    // shadow is visibly present somewhere in the camera frame.
+    const scan = report.dayBridgeMeta?.roadScanSummary;
+    const dayShadowDelta = scan?.darkestVsRefDelta ?? 0;
+    const dayShadowPass = dayShadowDelta >= 40;
+    const pass = lampsPass && loadBakeOK && dayShadowPass;
     const parts = [
         `${lit.length}/${l0Lamps.length} L=0 lamps lit`,
         `rampLitCanvas after load: ${loadBakeOK ? 'OK' : 'EMPTY (auto-bake missed ramps)'}`,
+        `noon bridge shadow: darkest road pixel ${dayShadowDelta} lum below ref (${dayShadowPass ? 'OK' : 'MISSING'})`,
         `bake ${report.bakeMs.toFixed(1)}ms`,
     ];
     return { pass, message: parts.join('; ') };

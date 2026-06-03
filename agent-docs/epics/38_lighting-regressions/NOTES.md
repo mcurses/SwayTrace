@@ -67,6 +67,18 @@ are how we identify which link.
 - 2026-06-03: epic opened after P105/P106 reverted.
 - 2026-06-03: 38.1 instrumentation shipped (commit `f7404b8`).
 - 2026-06-03: 38.2 findings recorded below.
+- 2026-06-03: 38.2 follow-up — surface-mask hypothesis was WRONG.
+  Actual Bug B root cause: `ShadowRenderer` read
+  `(track as unknown as { extraLayerForRender }).extraLayerForRender`,
+  which silently became `undefined` after E34.2 (`5381609`) moved
+  the field from Track to TrackLayerGeometry. Three call sites
+  (lines 63, 219, 783) all read `undefined`, so every chunk was
+  treated as L=0 and no projected silhouettes ever entered
+  `polygonsPath`. Surface-mask notches are real but not load-
+  bearing — they would have started mattering once shadows
+  actually existed. 38.3 fix is the broken-cast repair; surface
+  mask deferred unless a future probe shows visible artifacts at
+  the notch boundary.
 
 ## 38.2 — Findings from the 38.1 overlays
 
