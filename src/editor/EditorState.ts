@@ -189,14 +189,22 @@ export interface SeamOverride {
     kind?: 'ramp' | 'portal';
     launchZVelocity?: number;
     /**
-     * E18.2 — fraction of the default ramp polygon length applied to
-     * THIS seam. `0.5` matches today's behaviour (the chunker's
-     * `halfWidth * 0.4` baseline maps to fraction=0.5). Higher = the
-     * ramp polygon extends farther on each side of the seam, so the
-     * smooth-scale lerp from 18.1 plays out over more world distance
-     * = gradual climb. Lower = punchier transition. Range `[0, 1]`.
+     * @deprecated E40.2 retires the fraction form. Use `rampLength`
+     * (world units). Bundle migrator computes `rampLength = halfWidth
+     * * 0.8 * rampLengthFraction` on load when only the legacy field
+     * is present. Range `[0, 1]`. Removed in a follow-up release.
      */
     rampLengthFraction?: number;
+    /**
+     * E40.2 — full world-space length of the ramp polygon along the
+     * centerline tangent. The polygon spans from `seamPoint -
+     * tangent * (rampLength/2)` to `seamPoint + tangent * (rampLength/2)`.
+     * E40's chunker rewrite (40.1) makes the adjacent layer's chunk
+     * polygons end exactly at `seamPoint ± rampLength/2`, so the chunk
+     * and ramp share seam-edge vertices. Default = `halfWidth * 0.8`
+     * (= previous default `rampLengthFraction = 0.5` × seamDepthBaseline).
+     */
+    rampLength?: number;
 }
 
 export interface TrackBundle {
@@ -361,8 +369,24 @@ export class EditorState {
         this.transitions = bundle.transitions
             ? bundle.transitions.map(t => ({ ...t, polygon: t.polygon.map(p => [...p]) }))
             : [];
+        // E40.2 — migrate legacy `rampLengthFraction` to `rampLength`
+        // (world units = full polygon length along the centerline
+        // tangent). Old code defined `seamDepth = halfWidth * 0.8 *
+        // fraction`, polygon length = 2 * seamDepth. To preserve old
+        // visual behaviour exactly: rampLength = 2 * halfWidth * 0.8 *
+        // fraction = halfWidth * 1.6 * fraction. (Default 0.5 → 0.8 ×
+        // halfWidth = the new defaultRampLength.)
+        const halfWidth = bundle.defaultWidth / 2;
         this.seamOverrides = bundle.seamOverrides
-            ? bundle.seamOverrides.map(o => ({ ...o }))
+            ? bundle.seamOverrides.map(o => {
+                const migrated = { ...o };
+                if (migrated.rampLength === undefined && migrated.rampLengthFraction !== undefined) {
+                    migrated.rampLength = halfWidth * 1.6 * migrated.rampLengthFraction;
+                }
+                // Drop the legacy field so future saves don't carry both.
+                delete migrated.rampLengthFraction;
+                return migrated;
+            })
             : [];
         this.deepBackground = bundle.deepBackground ? { ...bundle.deepBackground } : undefined;
         this.terrainFeatures = bundle.terrainFeatures ? bundle.terrainFeatures.map(t => ({ ...t })) : [];
@@ -519,12 +543,16 @@ export class EditorState {
         if (changed) this.markDirty();
     }
 
-    public setSeamOverride(nodeId: string, patch: { kind?: 'ramp' | 'portal'; launchZVelocity?: number; rampLengthFraction?: number }): void {
+    public setSeamOverride(
+        nodeId: string,
+        patch: { kind?: 'ramp' | 'portal'; launchZVelocity?: number; rampLengthFraction?: number; rampLength?: number },
+    ): void {
         const existing = this.seamOverrides.find(o => o.nodeId === nodeId);
         if (existing) {
             if (patch.kind !== undefined) existing.kind = patch.kind;
             if (patch.launchZVelocity !== undefined) existing.launchZVelocity = patch.launchZVelocity;
             if (patch.rampLengthFraction !== undefined) existing.rampLengthFraction = patch.rampLengthFraction;
+            if (patch.rampLength !== undefined) existing.rampLength = patch.rampLength;
         } else {
             this.seamOverrides.push({ nodeId, ...patch });
         }

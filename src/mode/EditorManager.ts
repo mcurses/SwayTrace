@@ -287,7 +287,14 @@ export class EditorManager {
             },
             onSeamRampLengthChange: (value) => {
                 if (this.selectedNodeId && this.editorState) {
-                    this.editorState.setSeamOverride(this.selectedNodeId, { rampLengthFraction: value });
+                    // E40.2 — slider stays 0..1 for designer ergonomics
+                    // but commits rampLength in world units. Multiplier
+                    // matches the bundle migrator so value 0.5 produces
+                    // the same world distance as the old fraction 0.5
+                    // default (= halfWidth * 0.8).
+                    const halfWidth = this.editorState.defaultWidth / 2;
+                    const rampLength = halfWidth * 1.6 * value;
+                    this.editorState.setSeamOverride(this.selectedNodeId, { rampLength });
                     this.commitHistory('seam-ramp-length');
                     this.refreshSeamOverrideUI();
                     // Chunker re-runs on next Play → applyExtraRegions
@@ -654,11 +661,20 @@ export class EditorManager {
             return;
         }
         const override = this.editorState.getSeamOverride(this.selectedNodeId);
+        // E40.2 — convert stored rampLength back to a 0..1 slider value
+        // for display. Inverse of `halfWidth * 1.6 * fraction`.
+        // Falls back to the legacy field if the bundle hasn't been
+        // migrated yet.
+        const halfWidth = this.editorState.defaultWidth / 2;
+        const sliderBase = halfWidth * 1.6;
+        const sliderValue = override?.rampLength !== undefined
+            ? (sliderBase > 0 ? override.rampLength / sliderBase : 0.5)
+            : (override?.rampLengthFraction ?? 0.5);
         this.editorUI.setSeamOverrideUI(
             true,
             override?.kind ?? 'portal',
             override?.launchZVelocity ?? 0,
-            override?.rampLengthFraction ?? 0.5,
+            sliderValue,
         );
     }
 

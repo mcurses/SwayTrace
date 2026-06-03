@@ -31,17 +31,6 @@
       "lampCount": 18,
       "rampCount": 2,
       "chunkCount": 2
-    },
-    {
-      "idx": 1,
-      "label": null,
-      "worldXY": {
-        "x": 5400,
-        "y": 2200
-      },
-      "lampCount": 18,
-      "rampCount": 2,
-      "chunkCount": 2
     }
   ]
 }

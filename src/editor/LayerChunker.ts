@@ -370,10 +370,15 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
     // array; wrap seams between samples[N-1] → samples[0] are intentionally
     // ignored — the chunker merges those runs above).
     const autoTransitions: LayerTransition[] = [];
-    // E18.2 — per-seam rampLengthFraction multiplies the baseline seam
-    // depth. Default fraction = 0.5 reproduces today's `halfWidth * 0.4`
-    // (so baseline = halfWidth * 0.8; depth = baseline * fraction).
-    const seamDepthBaseline = halfWidth * 0.8;
+    // E40.2 — `rampLength` (world units) is the seam polygon's total
+    // length along the centerline tangent (= 2 * seamDepth in the old
+    // form). Default = `halfWidth * 0.8` matches the previous
+    // `rampLengthFraction = 0.5` default exactly (old seamDepth =
+    // halfWidth * 0.8 * 0.5 = halfWidth * 0.4 → polygon length =
+    // 2 * 0.4 * halfWidth = halfWidth * 0.8). Legacy bundles are
+    // migrated in EditorState.fromBundle using `rampLength =
+    // halfWidth * 1.6 * rampLengthFraction`.
+    const defaultRampLength = halfWidth * 0.8;
     for (let i = 1; i < perSampleLayer.length; i++) {
         const prevLayer = perSampleLayer[i - 1];
         const curLayer = perSampleLayer[i];
@@ -386,8 +391,13 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         const seamNodeIdx = sampleToNodeIndex(samples[i].sFrac, centerPath.length, nodeArcLengthFractions);
         const seamNodeId = centerPath[seamNodeIdx]?.id ?? '';
         const override = overrideByNode.get(seamNodeId);
-        const fraction = override?.rampLengthFraction ?? 0.5;
-        const seamDepth = seamDepthBaseline * fraction;
+        // Prefer the new world-distance field; fall back to the
+        // fraction form for callers that bypass fromBundle (existing
+        // unit tests). Same formula as the bundle migrator:
+        // rampLength = halfWidth * 1.6 * fraction.
+        const rampLength = override?.rampLength
+            ?? (override?.rampLengthFraction !== undefined ? halfWidth * 1.6 * override.rampLengthFraction : defaultRampLength);
+        const seamDepth = rampLength / 2;
         const polygon = buildSeamPolygon(samplePoint, tangentPrev, tangentNext, halfWidth, seamDepth);
 
         // E18.4 — how far the per-canvas carve must reach past the seam
