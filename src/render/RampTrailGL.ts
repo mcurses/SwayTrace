@@ -201,15 +201,6 @@ export class RampTrailGL {
         const gl = this.gl;
         gl.bindTexture(gl.TEXTURE_2D, this.tex);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-        // P101 — flip Y on upload so canvas (Y-down) and GL texture (Y-up)
-        // align: a UV (u, v) computed from canvas/world coords reads the
-        // matching source pixel. Without this the texture sampled in the
-        // fragment shader is vertically mirrored; the ramp lit overlay
-        // ends up sampling the WRONG row of the rampLitCanvas, so the
-        // lamp halos baked at one Y-position appear projected at a
-        // different Y on the warp polygon (and most of the polygon
-        // samples empty source pixels — visible as "warp surface dark").
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         gl.texImage2D(
             gl.TEXTURE_2D,
             0,
@@ -218,7 +209,6 @@ export class RampTrailGL {
             gl.UNSIGNED_BYTE,
             srcCanvas as TexImageSource,
         );
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.bindTexture(gl.TEXTURE_2D, null);
     }
 

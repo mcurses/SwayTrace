@@ -173,48 +173,15 @@ export async function run({ page, outDir }) {
         const litL1PNG = litL1 ? litL1.toDataURL('image/png') : null;
         const rampLitPNG = rampLit ? rampLit.toDataURL('image/png') : null;
 
-        // ISOLATED GL TEST: render a known-lit input into litGL and
-        // immediately read pixels back via readPixels (works even when
-        // preserveDrawingBuffer is false because we read BEFORE swap).
+        // NOTE: previously had an "isolated GL test" here that re-drew the
+        // whole rampLit source to the whole output and called readPixels.
+        // That CORRUPTS the GL output buffer (overwrites whatever the real
+        // composite painted), so it can't be used to diagnose whether the
+        // real composite produced visible lit content. We now capture the
+        // GL output AFTER the real composite, below.
         const wr2 = g['worldRenderer'];
         const rampLightGL = wr2 && wr2['rampLightGL'];
-        let isoTest = null;
-        if (rampLightGL && rampLit) {
-            try {
-                rampLightGL.beginFrame();
-                rampLightGL.setSourceFromCanvas(rampLit);
-                // Quad covering the whole canvas, sampling the whole source.
-                const cwGL = rampLightGL.getOutputCanvas().width;
-                const chGL = rampLightGL.getOutputCanvas().height;
-                rampLightGL.drawWarpQuad(
-                    [[0, 0], [cwGL, 0], [cwGL, chGL], [0, chGL]],
-                    [[0, 0], [1, 0], [1, 1], [0, 1]],
-                    1.0,
-                );
-                // readPixels at the centroid of the rampLit halo we know
-                // about (ramp 0 vertex 2 had a=191 in the source).
-                // In the rampLit canvas, that's at UV (0.63, 0.45).
-                // Map to litGL output canvas pixel at the same UV (since
-                // we drew the whole source to the whole output).
-                const gl2 = rampLightGL['gl'];
-                if (gl2) {
-                    const px = (0.63 * cwGL) | 0;
-                    const py = (chGL - 0.45 * chGL) | 0; // flip Y for GL
-                    const buf = new Uint8Array(4);
-                    gl2.readPixels(px, py, 1, 1, gl2.RGBA, gl2.UNSIGNED_BYTE, buf);
-                    isoTest = {
-                        pxRead: { x: px, y: py },
-                        canvasSize: { w: cwGL, h: chGL },
-                        pixel: { r: buf[0], g: buf[1], b: buf[2], a: buf[3] },
-                    };
-                }
-            } catch (e) {
-                isoTest = { error: e.message };
-            }
-        }
-        const rampLightGLCanvas = rampLightGL?.getOutputCanvas?.() ?? null;
-        const rampLightGLPNG = rampLightGLCanvas ? rampLightGLCanvas.toDataURL('image/png') : null;
-        const rampLightGLNonZero = -1;
+        const isoTest = null;
 
         // Read screen pixels from the live game canvas.
         // The main canvas is appended to #sketch-holder.
@@ -259,77 +226,89 @@ export async function run({ page, outDir }) {
         // moveTowards but converges to the same point (since car.position
         // and target are aligned).
 
-        // FORCE camera to ramp 0 centroid + render.
+        // FORCE camera to ramp 0 centroid + render. Use the renderer's
+        // OWN worldToScreenForLayer for the final samples (the broken
+        // local maths above was off-canvas, which gave us bogus zeros).
         const cam = g.camera;
         const ws = g.worldScale;
-        function worldToScreen(wx, wy) {
-            return [(wx - cam.position.x) * ws + cw / 2, (wy - cam.position.y) * ws + ch / 2];
-        }
         const warpSamples = [];
         let litRoadLampScreen = null;
+        let rampLightGLPNG = null;
         if (ramps.length > 0) {
             const r0 = ramps[0];
             const cx0 = (r0.polygon[0][0] + r0.polygon[1][0] + r0.polygon[2][0] + r0.polygon[3][0]) / 4;
             const cy0 = (r0.polygon[0][1] + r0.polygon[1][1] + r0.polygon[2][1] + r0.polygon[3][1]) / 4;
-            cam.position.x = cx0;
-            cam.position.y = cy0;
             a.setLocalCarPose(cx0, cy0, r0.fromLayer, 0, 0, 0);
-            // Also override prevPos so render-time interp doesn't lerp from
-            // a stale value.
             const car = g.playerManager.getLocalPlayer()?.car;
             if (car) {
                 if (car.prevPos) { car.prevPos.x = cx0; car.prevPos.y = cy0; }
                 if (typeof car.prevAngle === 'number') car.prevAngle = 0;
             }
-            // Set camera position to the math that puts (cx0, cy0) at canvas center.
             cam.position.x = -cx0 + (cw / ws) / 2;
             cam.position.y = -cy0 + (ch / ws) / 2;
-            // Render TWICE to let any one-frame lerp converge.
             a.renderOnce();
+            // Re-pin after first render so any lerp doesn't drift us.
             cam.position.x = -cx0 + (cw / ws) / 2;
             cam.position.y = -cy0 + (ch / ws) / 2;
-            // Clear draws from the first warm-up render
             delete window.__SWAYTRACE_RAMP_DRAWS__;
             a.renderOnce();
-            // Sample warp centroids (using current camera state).
+
+            // NOW dump the rampLightGL output canvas. It contains the
+            // warp result from the real composite that just happened.
+            // (Doing this BEFORE any other GL draw avoids the iso-test
+            // corruption that previously zeroed this image out.)
+            const rampLightGLCanvas = rampLightGL?.getOutputCanvas?.();
+            rampLightGLPNG = rampLightGLCanvas ? rampLightGLCanvas.toDataURL('image/png') : null;
+
+            // Sample warp polygon vertices using the RENDERER's own
+            // worldToScreenForLayer (matches what the composite actually
+            // used). For vertices v0/v3 use the fromLayer factor; v1/v2
+            // use toLayer factor. We assume the renderer's high side =
+            // max(from,to).
             for (let i = 0; i < ramps.length; i++) {
                 const r = ramps[i];
                 const p = r.polygon;
+                const lo = Math.min(r.fromLayer, r.toLayer);
+                const hi = Math.max(r.fromLayer, r.toLayer);
+                const fromIsLo = r.fromLayer === lo;
+                const kFor = (vi) => {
+                    const isFromSide = vi === 0 || vi === 3;
+                    const onLowSide = isFromSide ? fromIsLo : !fromIsLo;
+                    return onLowSide ? lo : hi;
+                };
                 const cx = (p[0][0] + p[1][0] + p[2][0] + p[3][0]) / 4;
                 const cy = (p[0][1] + p[1][1] + p[2][1] + p[3][1]) / 4;
-                const [scx, scy] = worldToScreen(cx, cy);
+                const sc = a.worldToScreenForLayer(hi, cx, cy);
                 warpSamples.push({
                     rampIdx: i,
+                    label: 'centroid',
                     world: { x: cx, y: cy },
-                    cameraPos: { x: cam.position.x, y: cam.position.y },
-                    worldScale: ws,
-                    screen: { x: scx | 0, y: scy | 0 },
-                    pixel: pickScreen(scx | 0, scy | 0),
-                    insideCanvas: scx >= 0 && scx < cw && scy >= 0 && scy < ch,
+                    screen: { x: sc.sx | 0, y: sc.sy | 0 },
+                    pixel: pickScreen(sc.sx | 0, sc.sy | 0),
+                    insideCanvas: sc.sx >= 0 && sc.sx < cw && sc.sy >= 0 && sc.sy < ch,
                 });
-                // Also sample several points across the polygon to see the
-                // full distribution.
                 for (let vi = 0; vi < 4; vi++) {
-                    const [vx, vy] = worldToScreen(p[vi][0], p[vi][1]);
+                    const sv = a.worldToScreenForLayer(kFor(vi), p[vi][0], p[vi][1]);
                     warpSamples.push({
                         rampIdx: i,
                         vertex: vi,
                         world: { x: p[vi][0], y: p[vi][1] },
-                        screen: { x: vx | 0, y: vy | 0 },
-                        pixel: pickScreen(vx | 0, vy | 0),
-                        insideCanvas: vx >= 0 && vx < cw && vy >= 0 && vy < ch,
+                        layer: kFor(vi),
+                        screen: { x: sv.sx | 0, y: sv.sy | 0 },
+                        pixel: pickScreen(sv.sx | 0, sv.sy | 0),
+                        insideCanvas: sv.sx >= 0 && sv.sx < cw && sv.sy >= 0 && sv.sy < ch,
                     });
                 }
             }
             // Sample at a known-lit L=0 lamp for comparison.
             const litRoadLamp = lamps.find((l) => l.roadLayer === 0);
             if (litRoadLamp) {
-                const [lsx, lsy] = worldToScreen(litRoadLamp.x, litRoadLamp.y);
+                const sl = a.worldToScreenForLayer(0, litRoadLamp.x, litRoadLamp.y);
                 litRoadLampScreen = {
                     lamp: { x: litRoadLamp.x, y: litRoadLamp.y },
-                    screen: { x: lsx | 0, y: lsy | 0 },
-                    pixel: pickScreen(lsx | 0, lsy | 0),
-                    insideCanvas: lsx >= 0 && lsx < cw && lsy >= 0 && lsy < ch,
+                    screen: { x: sl.sx | 0, y: sl.sy | 0 },
+                    pixel: pickScreen(sl.sx | 0, sl.sy | 0),
+                    insideCanvas: sl.sx >= 0 && sl.sx < cw && sl.sy >= 0 && sl.sy < ch,
                 };
             }
         }
@@ -368,8 +347,7 @@ export async function run({ page, outDir }) {
             rampTotal,
             rampNonZeroPct: rampTotal > 0 ? (rampNonZero / rampTotal * 100).toFixed(2) : null,
             rampLightGLPNG,
-            rampLightGLNonZero,
-            rampLightGLSize: rampLightGLCanvas ? { w: rampLightGLCanvas.width, h: rampLightGLCanvas.height } : null,
+            rampLightGLSize: rampLightGL?.getOutputCanvas?.() ? { w: rampLightGL.getOutputCanvas().width, h: rampLightGL.getOutputCanvas().height } : null,
             screenSamples,
             warpSamples,
             litRoadLampScreen,

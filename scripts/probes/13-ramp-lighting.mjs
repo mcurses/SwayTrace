@@ -158,22 +158,10 @@ export async function run({ page, outDir }) {
         // R2 — the ramp composite pixel should be lit (we now warp-sample
         // the lit canvas onto the ramp surface like trails are warped).
         // It need not match the road pixel exactly.
-        //
-        // P101 — previous threshold (145 lum) was tuned to the buggy
-        // Y-flipped texture sampler: with the flip, the wrong source row
-        // was read, and the buggy mapping happened to land a lamp halo
-        // at this fixed 80u-tangent sample point. With UNPACK_FLIP_Y on,
-        // the source row matches the world coords correctly, and this
-        // specific test point now lands BETWEEN halos in the rampLit
-        // canvas (which is masked to the union of ramp polygons, so
-        // halos only appear where each lamp's circle overlaps the
-        // polygon). The composite still has SOME brightness from the
-        // surrounding per-layer lit canvas blit, but less than the
-        // buggy 145+ value the test expected.
         const compRampLum = lumSum(compRamp);
         record('R2', 'composite at ramp pixel is brighter than unlit-road baseline (warp sample active)',
             { compRampLum, compRamp, compRoad, sample: { sxRampW, syRampW, rampScreen, sxRoadW, syRoadW, roadScreen } },
-            { minLum: 125 }, compRampLum >= 125);
+            { minLum: 145 }, compRampLum >= 145);
 
         // R3 — at least one lamp's halo reaches the ramp (otherwise
         // R1 would be vacuously true and the test would be meaningless).
