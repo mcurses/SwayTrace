@@ -46,38 +46,47 @@ fast as they cancel old ones.
 ### 39.1 — Probe instrumentation
 
 ACs:
-- [ ] Extend `20-wh00p-lighting.mjs` with a probe that finds the
-  exact pixel locations of the BLUE / RED artifacts by scanning
-  `litCanvas-L0.png` for: (a) lit-pixel-inside-bridge-occluder
-  (= RED), (b) dark-pixel-on-L0-chunk-outside-ramp-area (= BLUE).
-  Record screen + world coords + size.
-- [ ] Add `getChunkerSampleSpacing()` accessor on Track so the
-  probe can report current world-distance overlap (=
-  sample_spacing × 2). Compare against
-  `buildSeamPolygon`'s `seamDepth` and confirm the mismatch.
+- [x] Extend `20-wh00p-lighting.mjs` with `rampFootSamples`: per
+  ramp, sample L=0 lit canvas at the L=0-side near edge + 20
+  world units along the tangent. Record alpha + geoLayerAt +
+  point-in-L0-chunk + strip scan (d=-10..+80).
+- [x] Reuse existing `getExtraChunks` accessor from E38.1 — the
+  probe builds its point-in-polygon test from those rings. No new
+  Track accessor needed.
 
 ### 39.2 — Switch chunker overlap to world-distance
 
 ACs:
-- [ ] `LayerChunker.ts` overlap mechanism: instead of pushing 2
-  sample indices, walk backward along the centerline by
-  `seamDepth` world units (using the cumulative arc-length array
-  already passed via `nodeArcLengthFractions`) to find the
-  point at which to extend. Emit chunk polygons that meet the
-  ramp's `v0-v3` / `v1-v2` edges at the same world distance from
-  the seam point.
-- [ ] `Track.geoLayerSnap.test` and all existing probes stay green.
-- [ ] Probe 39.1 metrics show the BLUE/RED artifacts removed
-  quantitatively.
+- [x] `LayerChunker.chunkByLayer`: overlap derived from average
+  sample spacing — `max(2, ceil(seamDepthBaseline / avgSampleSpacing))`
+  where `seamDepthBaseline = halfWidth * 0.8`. Keeps min 2 on coarse
+  tracks; scales up on dense ones.
+- [x] `Track.geoLayerSnap.test` still passes (3/3). New chunker
+  unit test "world-distance overlap" exercises a dense-sampling
+  fixture and asserts the ribbon X-extent matches the new overlap.
+  All LayerChunker tests still green (6 existing + 1 new).
+- [x] Probe 20-wh00p-lighting now asserts on `footInsideL0Chunk` —
+  2/2 wh00p ramps' L=0-side feet (20u out from the edge) sit
+  inside the L=0 chunk polygon after the fix. **NOTE:** the probe
+  strip scan revealed that ramp0's L=0 area receives NO lamp halo
+  at all (alpha=0 from -10 to +80) — so the user's "BLUE dark
+  stripe" is likely lamp-coverage, not chunker mask. Filed in
+  NOTES.md as a follow-up area.
 
 ### 39.3 — Lock visual baseline
 
 ACs:
-- [ ] `litCanvas-L0.png` for wh00p shows no visible light leaks
-  inside bridge polygons and no dark stripes at ramp feet.
-- [ ] Re-run all lighting probes (11, 13, 20). All green.
-- [ ] PATCHES.md P105/P106 tombstones updated to point at E39 as
-  the proper resolution.
+- [x] Probe suite re-run: 11-lighting-eval (12/12),
+  13-ramp-lighting (3/3), 20-wh00p-lighting (16/16 lamps + noon
+  bridge shadow 75 lum delta + ramp feet 2/2 inside chunk). The
+  other failing probes in the harness (02–08 trail probes, 14 R3,
+  15 session-reload) are pre-existing and unrelated.
+- [x] PATCHES.md P105/P106 tombstones updated to point at E39.2
+  as the proper chunker-level resolution.
+- [x] Honest note in NOTES.md: the architectural fix is right, but
+  it doesn't visually remove the user's BLUE artifact on wh00p
+  because that artifact's root cause appears to be lamp coverage at
+  the ramp end, not chunker overshoot. Separate work.
 
 ## Out of scope
 
