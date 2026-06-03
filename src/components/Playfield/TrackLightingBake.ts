@@ -14,6 +14,7 @@
  * has no direct reference to Track itself — only the pure data shape
  * defined by `LightingBakeInput`.
  */
+import polygonClipping from 'polygon-clipping';
 import { TrackBakeBoundaries } from './trackTypes';
 import { StreetLamp } from '../../decor/streetLamps';
 import { PointLightGL, OccluderPolygon, PointLight } from '../../render/PointLightGL';
@@ -102,6 +103,30 @@ export class TrackLightingBake {
         this.canvasesForFlat.clear();
         this.rampLitCanvas = null;
 
+        // P105 — snap each chunk polygon's seam-end edges to the matching
+        // ramp polygon's near edge. The chunker emits chunks with a 2-
+        // sample ribbon overlap so rendered chunks meet at seams, but
+        // that sample-count extension does NOT match the ramp polygon's
+        // seamDepth-based v0-v3 / v1-v2 edges. Visible on wh00p as
+        // simultaneous "dark stripe at the foot of a ramp" (chunk
+        // overshoots into the other layer's territory and casts a
+        // spurious shadow) and "gap in the bridge shadow" (chunk
+        // undershoots at a different seam, so the lit canvas has a
+        // notch where the bridge should occlude).
+        //
+        // Fix lives here, not in the chunker, because the chunker's
+        // polygons are also used for collision and per-layer rendering
+        // where the visible overlap is intentional. The bake gets a
+        // PRIVATELY-CORRECTED copy: for each chunk at layer L, UNION
+        // with the ramp's chunk-side half + DIFFERENCE the ramp's far
+        // half. The result snaps the chunk's seam edges exactly to the
+        // ramp's near edges.
+        const correctedExtraBoundaries = this.snapChunksToRampEdges(
+            input.extraBoundariesForRender,
+            input.extraLayerForRender,
+            input.rampPolygons,
+        );
+
         // E27 — bake worldRect from the ACTUAL extent of lamps + their
         // radii instead of trusting mapSize. For chunked tracks the
         // bundle's mapSize is in EDITOR units (a tiny number like
@@ -147,13 +172,15 @@ export class TrackLightingBake {
         }
 
         // All-occluder bridge polygons keyed by layer, gathered once.
+        // Uses P105's snap-corrected boundaries so the occluder's seam
+        // edge exactly matches the ramp's near edge.
         const occludersByLayer = new Map<number, { vertices: [number, number][]; topZ: number }[]>();
-        for (let i = 0; i < input.extraBoundariesForRender.length; i++) {
+        for (let i = 0; i < correctedExtraBoundaries.length; i++) {
             if (!input.extraBridgeOverForRender[i]) continue;
             const L = input.extraLayerForRender[i];
             const topZ = L * HEIGHT_PER_LAYER;
             const list = occludersByLayer.get(L) ?? [];
-            for (const ring of input.extraBoundariesForRender[i]) {
+            for (const ring of correctedExtraBoundaries[i]) {
                 if (ring.length < 3) continue;
                 list.push({ vertices: ring.map(v => [v[0], v[1]] as [number, number]), topZ });
             }
@@ -199,7 +226,7 @@ export class TrackLightingBake {
                 { width: bakeW, height: bakeH },
             );
             if (baked) {
-                this.maskBakedToRoad(baked, receiverLayer, bakeW, bakeH, worldRect, input);
+                this.maskBakedToRoad(baked, receiverLayer, bakeW, bakeH, worldRect, input, correctedExtraBoundaries);
                 this.canvases.set(receiverLayer, baked);
                 // P086 — flat-composite copy with all ramps stamped out so
                 // the per-layer pass can't paint inside the ramp area.
@@ -263,6 +290,7 @@ export class TrackLightingBake {
         bakeH: number,
         worldRect: { x: number; y: number; w: number; h: number },
         input: LightingBakeInput,
+        correctedExtraBoundaries: readonly TrackBakeBoundaries[],
     ): void {
         const ctx = baked.getContext('2d');
         if (!ctx) return;
@@ -283,9 +311,9 @@ export class TrackLightingBake {
                 any = true;
             }
         }
-        for (let i = 0; i < input.extraBoundariesForRender.length; i++) {
+        for (let i = 0; i < correctedExtraBoundaries.length; i++) {
             if (input.extraLayerForRender[i] !== layer) continue;
-            for (const ring of input.extraBoundariesForRender[i]) {
+            for (const ring of correctedExtraBoundaries[i]) {
                 if (ring.length < 3) continue;
                 path.moveTo((ring[0][0] - ox) * sx, (ring[0][1] - oy) * sy);
                 for (let j = 1; j < ring.length; j++) {
@@ -408,5 +436,86 @@ export class TrackLightingBake {
         this.rampLitCanvas = null;
         this.lastBakeMs = null;
         this.worldRect = null;
+    }
+
+    /**
+     * P105 — return a snap-corrected copy of `extraBoundariesForRender`
+     * where each chunk polygon's seam-end edges line up exactly with
+     * the matching ramp polygon's near edge (v0-v3 for fromLayer-side
+     * chunks, v1-v2 for toLayer-side chunks). The chunker's 2-sample
+     * ribbon overlap is otherwise close-but-not-equal to the ramp's
+     * seamDepth-based edge, producing simultaneous "dark stripe at the
+     * foot of a ramp" (overshoot) + "gap in the bridge shadow"
+     * (undershoot) artifacts visible on wh00p.
+     *
+     * Only used internally by the bake; render and collision still see
+     * the original (overlap-friendly) polygons emitted by the chunker.
+     */
+    private snapChunksToRampEdges(
+        extraBoundaries: readonly TrackBakeBoundaries[],
+        extraLayer: readonly number[],
+        ramps: readonly RampPolygonInput[],
+    ): TrackBakeBoundaries[] {
+        if (ramps.length === 0) return extraBoundaries.map((b) => b.map((r) => r.map((p) => [p[0], p[1]])));
+        type Pair = [number, number];
+        const toPair = (p: number[] | readonly number[]): Pair => [p[0], p[1]];
+        const result: TrackBakeBoundaries[] = [];
+        for (let chunkIdx = 0; chunkIdx < extraBoundaries.length; chunkIdx++) {
+            const L = extraLayer[chunkIdx];
+            const rings = extraBoundaries[chunkIdx];
+            if (rings.length === 0) { result.push([]); continue; }
+            const ring0 = rings[0];
+            let workingChunk: Pair[][][] = [[ring0.map(toPair)]];
+            for (const ramp of ramps) {
+                if (ramp.fromLayer === ramp.toLayer) continue;
+                if (ramp.fromLayer !== L && ramp.toLayer !== L) continue;
+                const p = ramp.polygon;
+                if (p.length < 4) continue;
+                const v0 = p[0], v1 = p[1], v2 = p[2], v3 = p[3];
+                const mid01: Pair = [(v0[0] + v1[0]) / 2, (v0[1] + v1[1]) / 2];
+                const mid32: Pair = [(v3[0] + v2[0]) / 2, (v3[1] + v2[1]) / 2];
+                let nearHalf: Pair[]; let farHalf: Pair[];
+                if (ramp.toLayer === L) {
+                    nearHalf = [mid01, toPair(v1), toPair(v2), mid32];
+                    farHalf = [toPair(v0), mid01, mid32, toPair(v3)];
+                } else {
+                    nearHalf = [toPair(v0), mid01, mid32, toPair(v3)];
+                    farHalf = [mid01, toPair(v1), toPair(v2), mid32];
+                }
+                try {
+                    workingChunk = polygonClipping.union(workingChunk, [[nearHalf]]) as Pair[][][];
+                    workingChunk = polygonClipping.difference(workingChunk, [[farHalf]]) as Pair[][][];
+                } catch {
+                    workingChunk = [[ring0.map(toPair)]];
+                    break;
+                }
+                if (workingChunk.length === 0) {
+                    // Clipped to nothing — restore the original polygon
+                    // rather than mask out the chunk's entire lighting.
+                    workingChunk = [[ring0.map(toPair)]];
+                    break;
+                }
+            }
+            // Pick the largest outer ring (chunks should remain one piece).
+            let bestRing: Pair[] | null = null;
+            let bestArea = 0;
+            for (const poly of workingChunk) {
+                if (poly.length === 0) continue;
+                const ring = poly[0];
+                let signedArea = 0;
+                for (let i = 0; i < ring.length - 1; i++) {
+                    signedArea += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
+                }
+                const area = Math.abs(signedArea) / 2;
+                if (area > bestArea) { bestArea = area; bestRing = ring; }
+            }
+            if (bestRing && bestRing.length >= 4) {
+                const open: number[][] = bestRing.slice(0, -1).map((pt) => [pt[0], pt[1]]);
+                result.push([open, ...rings.slice(1).map((r) => r.map((p) => [p[0], p[1]]))]);
+            } else {
+                result.push(rings.map((r) => r.map((p) => [p[0], p[1]])));
+            }
+        }
+        return result;
     }
 }
