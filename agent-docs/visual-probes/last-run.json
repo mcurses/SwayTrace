@@ -1,11 +1,23 @@
 {
-  "at": "2026-06-03T06:41:09.543Z",
+  "at": "2026-06-03T08:04:04.110Z",
   "results": [
     {
       "name": "11-lighting-eval",
       "pass": true,
       "message": "12/12 assertions passed",
-      "durationMs": 490
+      "durationMs": 724
+    },
+    {
+      "name": "13-ramp-lighting",
+      "pass": true,
+      "message": "3/3 assertions passed",
+      "durationMs": 471
+    },
+    {
+      "name": "20-wh00p-lighting",
+      "pass": true,
+      "message": "16/16 L=0 lamps lit; rampLitCanvas after load: OK; bake 0.4ms",
+      "durationMs": 526
     }
   ]
 }

@@ -40,7 +40,26 @@ export async function run({ page, outDir }) {
         g.loadTrack(args.bundle.id);
         a.enterPlayMode();
 
-        // Settle + force midnight + force a bake.
+        // P104 — capture rampLitCanvas state RIGHT AFTER load, BEFORE any
+        // manual rebake. If load-time bake doesn't run after
+        // setRampPolygons, this is null and the warp surfaces stay dark
+        // until manual rebake.
+        const rampLitOnLoad = g.track.getRampLitCanvas?.() ?? null;
+        const rampLitOnLoadHasContent = (() => {
+            if (!rampLitOnLoad) return false;
+            try {
+                const c = rampLitOnLoad.getContext('2d');
+                const d = c.getImageData(0, 0, rampLitOnLoad.width, rampLitOnLoad.height).data;
+                for (let i = 3; i < d.length; i += 4) {
+                    if (d[i] > 0) return true;
+                }
+            } catch { /* ignore */ }
+            return false;
+        })();
+
+        // Settle + force midnight + force a bake (the bake here is what
+        // historically happens via the editor "Rebake" button — we still
+        // exercise it to verify it doesn't regress).
         for (let i = 0; i < 30; i++) a.renderOnce();
         a.setTimeOfDay(0.0); // midnight
         const bakeMs = a.rebakeLighting();
@@ -330,6 +349,7 @@ export async function run({ page, outDir }) {
 
         return {
             bakeMs,
+            rampLitOnLoadHasContent,
             wr,
             trackInfo,
             lampCount: lamps.length,
@@ -400,9 +420,16 @@ export async function run({ page, outDir }) {
     const l0Lamps = report.lampReport.filter((l) => l.roadLayer === 0);
     const lit = l0Lamps.filter((l) => (l.pixelInward50_L0?.a ?? 0) > 0);
     const ratio = l0Lamps.length > 0 ? lit.length / l0Lamps.length : 0;
-    const pass = ratio >= 0.9; // tolerate 1-2 edge cases (lamps with weird centerline alignment)
-    return {
-        pass,
-        message: `${lit.length}/${l0Lamps.length} L=0 lamps lit (need ≥90%); bake ${report.bakeMs.toFixed(1)}ms`,
-    };
+    const lampsPass = ratio >= 0.9; // tolerate 1-2 edge cases (lamps with weird centerline alignment)
+    // P104 — auto-bake on load must populate rampLitCanvas, NOT wait for
+    // the editor "Rebake" button. Capture is sampled before rebakeLighting
+    // is called so we exercise the production load path.
+    const loadBakeOK = report.rampLitOnLoadHasContent === true;
+    const pass = lampsPass && loadBakeOK;
+    const parts = [
+        `${lit.length}/${l0Lamps.length} L=0 lamps lit`,
+        `rampLitCanvas after load: ${loadBakeOK ? 'OK' : 'EMPTY (auto-bake missed ramps)'}`,
+        `bake ${report.bakeMs.toFixed(1)}ms`,
+    ];
+    return { pass, message: parts.join('; ') };
 }

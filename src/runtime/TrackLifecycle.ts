@@ -141,6 +141,15 @@ export class TrackLifecycle {
                 this.g.miniMap.initBackground(this.g.miniMapCtx);
             }
             this.applyLayerTransitions(name);
+            // P104 — bake AFTER applyLayerTransitions so setRampPolygons has
+            // already run; otherwise the bake sees zero ramp polygons and
+            // skips the rampLitCanvas pass entirely (visible bug: reload a
+            // ramp track and the warp surface is unlit until manual rebake).
+            this.g.track.setLightingTrackName(this.g.session.trackName || 'unknown');
+            const lightBakeMs = this.g.track.bakeLighting(true);
+            if (lightBakeMs > 0) {
+                console.log(`[lighting] baked in ${lightBakeMs.toFixed(1)}ms`);
+            }
             this.g.deepBackgroundConfig = loadDeepBackgroundForTrack(name);
             this.g.dayCycle.setLight(this.g.dayCycle.loadLightForTrack(name));
             this.g.currentBackgroundLayers = loadBackgroundLayersForTrack(name);
@@ -339,14 +348,8 @@ export class TrackLifecycle {
         }));
         this.g.track.setTerrainFeatures(terrain);
 
-        // E24.4 — kick the lighting bake (perf-gated).
-        this.g.track.setLightingTrackName(this.g.session.trackName || 'unknown');
-        const lightBakeMs = this.g.track.bakeLighting(false);
-        if (lightBakeMs > 0) {
-            console.log(`[lighting] baked in ${lightBakeMs.toFixed(1)}ms`);
-        } else if (lightBakeMs === -1 && this.g.track.getStreetLamps().length > 0) {
-            console.log('[lighting] auto-bake skipped (use editor Rebake button)');
-        }
+        // P104 — lighting bake moved to loadTrack (post-applyLayerTransitions)
+        // so ramp polygons are installed before the rampLitCanvas pass runs.
 
         this.rerenderTrack();
     }
