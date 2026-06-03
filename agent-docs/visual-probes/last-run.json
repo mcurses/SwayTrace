@@ -1,11 +1,11 @@
 {
-  "at": "2026-06-03T20:24:28.015Z",
+  "at": "2026-06-03T20:44:31.052Z",
   "results": [
     {
       "name": "21-screenspace-bug-inspector",
       "pass": true,
       "message": "1 capture(s) at (5847,3559) — see /Users/max/code/SwayTrace/agent-docs/visual-probes/screenspace-bug-inspector",
-      "durationMs": 410
+      "durationMs": 433
     }
   ]
 }

@@ -42,12 +42,115 @@ function ribbonXExtent(poly: number[][]): { minX: number; maxX: number } {
     return { minX, maxX };
 }
 
+// Even-odd ray cast for point-in-polygon (closed ring).
+function pointInPolygon(x: number, y: number, ring: number[][]): boolean {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const xi = ring[i][0], yi = ring[i][1];
+        const xj = ring[j][0], yj = ring[j][1];
+        const denom = (yj - yi) || 1e-12;
+        if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / denom + xi)) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
 describe('chunkByLayer', () => {
-    // E39.2 — chunker overlap must be measured in WORLD DISTANCE
-    // (>= seamDepthBaseline = halfWidth * 0.8), not a fixed sample
-    // count. Otherwise dense-sampling tracks underfill the seam area
-    // (BLUE bug — dark stripe at ramp foot in the L=0 lit canvas).
-    describe('E39.2 — world-distance overlap', () => {
+    // E40.5 — shared-vertex invariant. The chunker's emitted chunk
+    // polygons must NOT extend past the seam into any ramp polygon's
+    // footprint. After E40 the chunk ends exactly at `seam_point ±
+    // rampLength/2`, sharing seam-edge vertices with the ramp polygon.
+    // The test asserts the structural condition: no chunk polygon
+    // vertex lies STRICTLY inside any ramp polygon. (Vertices on the
+    // ramp boundary are fine — that's literally the shared edge.)
+    describe('E40.5 — shared-vertex invariant', () => {
+        // Build a 50-sample dense fixture along x-axis with one
+        // L=0 → L=1 → L=0 transition. seamDepth varies with rampLength.
+        const denseCenter = [
+            node('n0', 0,   0, 0),
+            node('n1', 50,  0, 0),
+            node('n2', 100, 0, 1),
+            node('n3', 200, 0, 1),
+            node('n4', 250, 0, 0),
+            node('n5', 500, 0, 0),
+        ];
+        const dense: { x: number; y: number; t: number; sFrac: number }[] = [];
+        for (let i = 0; i < 50; i++) {
+            dense.push({ x: i * 10, y: 0, t: 0, sFrac: i / 50 });
+        }
+        const denseW = dense.map(() => 1);
+
+        it('no chunk polygon vertex lies strictly inside any ramp polygon', () => {
+            const { extraRegions, autoTransitions } = chunkByLayer({
+                centerPath: denseCenter, samples: dense,
+                defaultWidth: 100, widthProfile: denseW,
+            });
+            // A chunk vertex coincident with a ramp corner (shared
+            // vertex — the GOAL of E40) is OK. A chunk vertex more
+            // than `tol` inside the ramp is a violation.
+            const tol = 0.5;
+            const nearAnyCorner = (v: number[], ring: number[][]): boolean => {
+                for (const c of ring) {
+                    if (Math.hypot(v[0] - c[0], v[1] - c[1]) < tol) return true;
+                }
+                return false;
+            };
+            const violations: { layer: number; vertex: number[]; rampIdx: number }[] = [];
+            for (let ri = 0; ri < autoTransitions.length; ri++) {
+                const ramp = autoTransitions[ri].polygon;
+                for (const chunk of extraRegions) {
+                    for (const ring of chunk.boundaries) {
+                        for (const v of ring) {
+                            if (pointInPolygon(v[0], v[1], ramp) && !nearAnyCorner(v, ramp)) {
+                                violations.push({ layer: chunk.layer, vertex: v, rampIdx: ri });
+                            }
+                        }
+                    }
+                }
+            }
+            if (violations.length > 0) {
+                const sample = violations.slice(0, 3).map(v =>
+                    `L=${v.layer} vert (${v.vertex[0].toFixed(1)},${v.vertex[1].toFixed(1)}) inside ramp ${v.rampIdx}`,
+                ).join('; ');
+                throw new Error(`${violations.length} chunk vertex/vertices strictly inside ramp polygon. e.g. ${sample}`);
+            }
+            expect(violations).toEqual([]);
+        });
+
+        it('chunk seam-end midpoint matches the adjacent ramp edge midpoint (within 0.5 unit)', () => {
+            const { extraRegions, autoTransitions } = chunkByLayer({
+                centerPath: denseCenter, samples: dense,
+                defaultWidth: 100, widthProfile: denseW,
+            });
+            // For each ramp, both adjacent layer chunks' ribbon
+            // boundary must have an X extreme near the ramp's seam
+            // edge X. ramp 0 (0→1 at samples[17], samplePoint x=170,
+            // seamDepth=20 → low edge x=150, high edge x=190).
+            // L=0 chunk's high-X extreme should be ≈ 150 (low side
+            // of ramp); L=1 chunk's low-X extreme should be ≈ 190.
+            // For ramp 1 (1→0 at samples[34], samplePoint x=340,
+            // seamDepth=20 → low edge x=320, high edge x=360).
+            // L=1 chunk's high-X extreme ≈ 320; L=0 chunk's low-X
+            // (across the wrap-merged ribbon) reachable ≈ 360.
+            const l0 = extraRegions.find(r => r.layer === 0);
+            const l1 = extraRegions.find(r => r.layer === 1);
+            expect(l0).toBeDefined();
+            expect(l1).toBeDefined();
+            const l1ext = ribbonXExtent(l1!.boundaries[0]);
+            // L=1 ribbon spans seam-edge to seam-edge along x.
+            expect(Math.abs(l1ext.minX - 190)).toBeLessThan(0.5);
+            expect(Math.abs(l1ext.maxX - 320)).toBeLessThan(0.5);
+        });
+    });
+
+    // E39.2 → SUPERSEDED BY E40. The old E39.2 invariant ("chunk
+    // extends past seam by world-distance overlap") is now replaced
+    // by E40's stronger invariant ("chunk ends EXACTLY at the seam
+    // edge, sharing vertices with the ramp polygon"). The L=1 chunk's
+    // ribbon X-extent on the dense fixture is [190, 320], matching
+    // the seam edges exactly — NOT extending past them.
+    describe('E39.2 → E40 superseded — chunk ends at seam edge', () => {
         // Tight sampling: 5 world units between samples along x=[0..500].
         // halfWidth = 50 → seamDepthBaseline = 40. Default overlap = 2
         // samples = 10 world units — too short to cover seamDepth.
@@ -71,23 +174,23 @@ describe('chunkByLayer', () => {
         }
         const tightWidths = tightSamples.map(() => 1);
 
-        it('chunk polygon extends past the seam by at least seamDepthBaseline in world distance', () => {
+        it('L=1 ribbon ends exactly at the seam edges (no overshoot, no undershoot)', () => {
             const { extraRegions } = chunkByLayer({
                 centerPath: tightPath, samples: tightSamples,
                 defaultWidth: 100, widthProfile: tightWidths,
             });
-            // With 50 samples × sFrac=i/50 and the centerPath above,
-            // sampleToNodeIndex maps L=1 nodes to samples i=17..33,
-            // which sit at x=[170..330] (sampleSpacing=10). Pre-fix
-            // overlap=2 samples = 20 world units → ribbon
-            // x ∈ [150, 350]. Post-fix (overlap = ceil(40/10) = 4
-            // samples = 40 world units) → ribbon x ∈ [130, 370].
+            // With 50 samples × sFrac=i/50 the sampleToNodeIndex map
+            // puts L=1 nodes at samples 17..33. The seams sit at
+            // samplePoint x=170 (incoming, edge x=190) and x=340
+            // (outgoing, edge x=320). After E40 the L=1 ribbon's X
+            // extent is exactly [190, 320] — matching ramp edges, not
+            // overshooting like E39 (would have been [130, 370]) nor
+            // undershooting like pre-E39 (would have been [150, 350]).
             const l1 = extraRegions.find(r => r.layer === 1);
             expect(l1).toBeDefined();
-            const ribbon = l1!.boundaries[0];
-            const { minX, maxX } = ribbonXExtent(ribbon);
-            expect(minX).toBeLessThanOrEqual(140); // pre-fix: 150
-            expect(maxX).toBeGreaterThanOrEqual(340); // pre-fix: 330
+            const { minX, maxX } = ribbonXExtent(l1!.boundaries[0]);
+            expect(Math.abs(minX - 190)).toBeLessThan(0.5);
+            expect(Math.abs(maxX - 320)).toBeLessThan(0.5);
         });
     });
 

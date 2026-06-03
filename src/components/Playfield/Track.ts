@@ -203,7 +203,27 @@ class Track {
      * the layer swap when the car entered another chunk via the overlap.
      */
     public geoLayerAt(x: number, y: number): number | null {
-        return this.layerGeo.geoLayerAt(x, y);
+        // First: chunk lookup (highest containing layer wins).
+        const chunkLayer = this.layerGeo.geoLayerAt(x, y);
+        if (chunkLayer !== null) return chunkLayer;
+        // E40 fallback: chunks no longer overlap into the ramp area, so
+        // a point in a ramp polygon's footprint isn't in any chunk.
+        // Return max(fromLayer, toLayer) — the higher layer "owns" the
+        // ramp's airspace for snap purposes (consistent with the old
+        // P018 "highest containing layer wins" semantic).
+        for (const ramp of this.renderState.rampPolygons) {
+            if (ramp.polygon.length < 3) continue;
+            let inside = false;
+            const ring = ramp.polygon;
+            for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+                const xi = ring[i][0], yi = ring[i][1];
+                const xj = ring[j][0], yj = ring[j][1];
+                const denom = (yj - yi) || 1e-12;
+                if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / denom + xi)) inside = !inside;
+            }
+            if (inside) return Math.max(ramp.fromLayer, ramp.toLayer);
+        }
+        return null;
     }
 
     /**

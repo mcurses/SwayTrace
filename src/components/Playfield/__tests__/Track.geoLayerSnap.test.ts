@@ -44,7 +44,7 @@ function buildNT1337TrackInWorldUnits(): Track {
     const widthSeries = editorSamples.map((_: any, i: number) =>
         (bundle.widthProfile as number[])[Math.min(bundle.widthProfile.length - 1, i)] ?? 1
     );
-    const { extraRegions } = chunkByLayer({
+    const { extraRegions, autoTransitions } = chunkByLayer({
         centerPath,
         samples: editorSamples,
         defaultWidth: bundle.defaultWidth,
@@ -66,6 +66,16 @@ function buildNT1337TrackInWorldUnits(): Track {
     }, [[]]);
     track.setSuppressPrimary(true);
     track.setExtraRegions(scaled);
+    // E40 — chunks no longer overlap ramps. Track.geoLayerAt now
+    // falls back to ramp polygons for points in the seam area; the
+    // fixture must install them so the fallback can find a layer.
+    const scaledRamps = autoTransitions.map((t: any) => ({
+        polygon: t.polygon.map((p: any) => [p[0] * EDITOR_TO_WORLD_SCALE, p[1] * EDITOR_TO_WORLD_SCALE]) as number[][],
+        fromLayer: t.fromLayer,
+        toLayer: t.toLayer,
+        renderExtension: t.renderExtension * EDITOR_TO_WORLD_SCALE,
+    }));
+    track.setRampPolygons(scaledRamps);
     return track;
 }
 

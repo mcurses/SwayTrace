@@ -279,67 +279,107 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
     const halfWidth = defaultWidth / 2;
     const perSampleLayer = sampleLayers(centerPath, samples, nodeArcLengthFractions);
 
-    // P017 — always chunk, even for flat (no layered nodes) tracks. The
-    // legacy single-loop BoundsGenerator path mangles self-crossing closed
-    // loops via sanitizeRing (same root cause as P008). Emitting one
-    // layer-0 ribbon through the chunker pipeline gives us the open-
-    // polyline collision walls which handle self-crossings correctly.
+    // P017 — always chunk, even for flat (no layered nodes) tracks.
     const runs = buildRuns(perSampleLayer);
 
-    // Extend each chunk by `overlap` samples at each end so adjacent
-    // ribbons overlap at seams instead of leaving cap-to-cap gaps. The
-    // overlap also pushes each chunk's flat end-cap *inside* the next
-    // chunk's region — when the renderer paints higher layers on top of
-    // lower ones, the bridge ribbons cover the layer-0 caps and the
-    // visible result is one continuous track surface.
-    //
-    // SKIP overlap for a single full-loop run (flat track): that case
-    // wants a closed ribbon, not duplicated wrap samples.
     const N = perSampleLayer.length;
     const isSingleFullLoop = runs.length === 1 && runs[0].indices.length === N;
-    if (!isSingleFullLoop) {
-        // E39.2 — overlap is now measured in WORLD DISTANCE, not sample
-        // count. Old behaviour was `overlap = 2` samples — fine on coarse
-        // tracks (sampleSpacing ≈ 50 units → 100 units of overlap covers
-        // the ramp's seamDepthBaseline = halfWidth * 0.8 = 40 easily), but
-        // on dense tracks (sampleSpacing ≈ 10 units → 20 units of overlap)
-        // the chunk's lit-canvas mask ends BEFORE the ramp polygon's near
-        // edge, leaving a dark stripe at the ramp foot (Bug A "BLUE" in
-        // E38/E39). The fix: scale overlap by sample density so the chunk
-        // always reaches the worst-case ramp seam depth (seamDepthBaseline,
-        // which equals the maximum possible seamDepth at fraction=1.0).
-        let totalDist = 0;
-        for (let i = 1; i < samples.length; i++) {
-            totalDist += Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y);
-        }
-        const avgSampleSpacing = samples.length > 1 ? totalDist / (samples.length - 1) : 1;
-        const seamDepthBaseline = halfWidth * 0.8;
-        const overlap = Math.max(2, Math.ceil(seamDepthBaseline / avgSampleSpacing));
-        const wrapIdx = (i: number) => ((i % N) + N) % N;
-        for (const run of runs) {
-            const first = run.indices[0];
-            const last = run.indices[run.indices.length - 1];
-            const before: number[] = [];
-            for (let k = overlap; k >= 1; k--) before.push(wrapIdx(first - k));
-            const after: number[] = [];
-            for (let k = 1; k <= overlap; k++) after.push(wrapIdx(last + k));
-            run.indices = [...before, ...run.indices, ...after];
-        }
+
+    // E40.1 — pre-compute seam metadata for every layer change. Each
+    // entry owns the ramp polygon AND the world-space seam-edge XYs
+    // (`samplePoint ± tangent * seamDepth`) used to trim adjacent
+    // chunk ribbons. Result: chunk ribbon endpoints sit EXACTLY at
+    // the ramp polygon's adjacent edge (shared vertices), no overlap.
+    const defaultRampLength = halfWidth * 0.8;
+    interface SeamMeta {
+        i: number;
+        samplePoint: { x: number; y: number };
+        tangent: { tx: number; ty: number };
+        seamDepth: number;
+        rampLength: number;
+        fromLayer: number;
+        toLayer: number;
+        polygon: number[][];
+        fromSideEdgeXY: { x: number; y: number };
+        toSideEdgeXY: { x: number; y: number };
+        override: SeamOverride | undefined;
+    }
+    const seamsByIdx = new Map<number, SeamMeta>();
+    for (let i = 1; i < perSampleLayer.length; i++) {
+        const prevLayer = perSampleLayer[i - 1];
+        const curLayer = perSampleLayer[i];
+        if (prevLayer === curLayer) continue;
+        const samplePoint = samples[i];
+        const tp = samples[Math.max(0, i - 1)];
+        const tn = samples[Math.min(samples.length - 1, i + 1)];
+        let tx = tn.x - tp.x;
+        let ty = tn.y - tp.y;
+        const tLen = Math.hypot(tx, ty);
+        if (tLen > 0) { tx /= tLen; ty /= tLen; }
+        const seamNodeIdx = sampleToNodeIndex(samples[i].sFrac, centerPath.length, nodeArcLengthFractions);
+        const seamNodeId = centerPath[seamNodeIdx]?.id ?? '';
+        const override = overrideByNode.get(seamNodeId);
+        const rampLength = override?.rampLength
+            ?? (override?.rampLengthFraction !== undefined ? halfWidth * 1.6 * override.rampLengthFraction : defaultRampLength);
+        const seamDepth = rampLength / 2;
+        const polygon = buildSeamPolygon(samplePoint, tp, tn, halfWidth, seamDepth);
+        seamsByIdx.set(i, {
+            i,
+            samplePoint: { x: samplePoint.x, y: samplePoint.y },
+            tangent: { tx, ty },
+            seamDepth, rampLength,
+            fromLayer: prevLayer, toLayer: curLayer,
+            polygon,
+            fromSideEdgeXY: { x: samplePoint.x - tx * seamDepth, y: samplePoint.y - ty * seamDepth },
+            toSideEdgeXY:   { x: samplePoint.x + tx * seamDepth, y: samplePoint.y + ty * seamDepth },
+            override,
+        });
     }
 
     const extraRegions: TrackRegion[] = [];
     runs.forEach((run, idx) => {
-        if (run.indices.length < 2) {
-            // Degenerate single-sample chunk — can't form a ribbon.
-            // Skip; the caller will see a missing layer and that's a useful
-            // signal that the author needs more nodes in that stretch.
-            return;
+        if (run.indices.length < 1) return;
+        const firstIdx = run.indices[0];
+        const lastIdx = run.indices[run.indices.length - 1];
+
+        // Incoming seam = the transition INTO this run's layer (at
+        // sample index = run's first). Outgoing seam = transition OUT
+        // of this run's layer (at sample index = run's last + 1, with
+        // wrap). For a single-loop flat track, both are undefined.
+        const incomingSeam = isSingleFullLoop ? undefined : seamsByIdx.get(firstIdx);
+        const outgoingSeam = isSingleFullLoop ? undefined : seamsByIdx.get((lastIdx + 1) % N);
+
+        // Build the run's polyline points. The first and last points
+        // are SYNTHESIZED at the seam-edge XYs so the ribbon's offset
+        // computation lands its outer/inner vertices exactly on the
+        // ramp polygon's adjacent edge (= shared vertices with v1/v2
+        // or v0/v3). Interior samples that fall inside either ramp
+        // polygon are skipped — they'd otherwise produce chunk
+        // vertices inside the ramp area (violating E40.5).
+        const points: { x: number; y: number }[] = [];
+        const widths: number[] = [];
+        if (incomingSeam) {
+            // This run is on the TO-layer side of the incoming seam.
+            points.push(incomingSeam.toSideEdgeXY);
+            widths.push(widthProfile[firstIdx] ?? 1);
         }
-        const slice = run.indices.map(i => samples[i]);
-        const widthSlice = run.indices.map(i => widthProfile[i] ?? 1);
+        for (const i of run.indices) {
+            const s = samples[i];
+            const insideIn = incomingSeam && pointInPolygonChunker(s.x, s.y, incomingSeam.polygon);
+            const insideOut = outgoingSeam && pointInPolygonChunker(s.x, s.y, outgoingSeam.polygon);
+            if (insideIn || insideOut) continue;
+            points.push({ x: s.x, y: s.y });
+            widths.push(widthProfile[i] ?? 1);
+        }
+        if (outgoingSeam) {
+            // This run is on the FROM-layer side of the outgoing seam.
+            points.push(outgoingSeam.fromSideEdgeXY);
+            widths.push(widthProfile[lastIdx] ?? 1);
+        }
+        if (points.length < 2) return;
         const ribbon = isSingleFullLoop
-            ? generateClosedRibbon(slice, halfWidth, widthSlice)
-            : generateOpenRibbon(slice, halfWidth, widthSlice);
+            ? generateClosedRibbon(points, halfWidth, widths)
+            : generateOpenRibbon(points, halfWidth, widths);
         extraRegions.push({
             id: `auto_region_L${run.layer}_${idx}`,
             layer: run.layer,
@@ -366,60 +406,22 @@ export function chunkByLayer(input: ChunkInput): ChunkResult {
         region.bridgeOver = bridgeOver;
     }
 
-    // Seam transitions at every layer change (still walks the linear sample
-    // array; wrap seams between samples[N-1] → samples[0] are intentionally
-    // ignored — the chunker merges those runs above).
+    // E40.1 — autoTransitions reuse the pre-computed seamsByIdx so
+    // there's exactly ONE seam polygon per transition AND the chunk
+    // ribbons (above) align with it via shared seam-edge XYs.
+    // `renderExtension = 0` because chunks no longer extend past the
+    // seam — the per-layer carve in `drawLayer` is now a no-op
+    // (deleted entirely in E40.4).
     const autoTransitions: LayerTransition[] = [];
-    // E40.2 — `rampLength` (world units) is the seam polygon's total
-    // length along the centerline tangent (= 2 * seamDepth in the old
-    // form). Default = `halfWidth * 0.8` matches the previous
-    // `rampLengthFraction = 0.5` default exactly (old seamDepth =
-    // halfWidth * 0.8 * 0.5 = halfWidth * 0.4 → polygon length =
-    // 2 * 0.4 * halfWidth = halfWidth * 0.8). Legacy bundles are
-    // migrated in EditorState.fromBundle using `rampLength =
-    // halfWidth * 1.6 * rampLengthFraction`.
-    const defaultRampLength = halfWidth * 0.8;
-    for (let i = 1; i < perSampleLayer.length; i++) {
-        const prevLayer = perSampleLayer[i - 1];
-        const curLayer = perSampleLayer[i];
-        if (prevLayer === curLayer) continue;
-
-        const samplePoint = samples[i];
-        const tangentPrev = samples[Math.max(0, i - 1)];
-        const tangentNext = samples[Math.min(samples.length - 1, i + 1)];
-
-        const seamNodeIdx = sampleToNodeIndex(samples[i].sFrac, centerPath.length, nodeArcLengthFractions);
-        const seamNodeId = centerPath[seamNodeIdx]?.id ?? '';
-        const override = overrideByNode.get(seamNodeId);
-        // Prefer the new world-distance field; fall back to the
-        // fraction form for callers that bypass fromBundle (existing
-        // unit tests). Same formula as the bundle migrator:
-        // rampLength = halfWidth * 1.6 * fraction.
-        const rampLength = override?.rampLength
-            ?? (override?.rampLengthFraction !== undefined ? halfWidth * 1.6 * override.rampLengthFraction : defaultRampLength);
-        const seamDepth = rampLength / 2;
-        const polygon = buildSeamPolygon(samplePoint, tangentPrev, tangentNext, halfWidth, seamDepth);
-
-        // E18.4 — how far the per-canvas carve must reach past the seam
-        // to subsume the chunker's 2-sample ribbon overlap. Track applies
-        // this asymmetrically (extend into the *other* layer's side
-        // only) so the visible warp stays inside the gameplay polygon.
-        const sx0 = samples[Math.max(0, i - 1)];
-        const sx1 = samples[Math.min(samples.length - 1, i + 1)];
-        const sampleSpacing = Math.hypot(sx1.x - sx0.x, sx1.y - sx0.y) * 0.5;
-        const renderExtension = sampleSpacing * 2.2;
-
+    for (const seam of seamsByIdx.values()) {
         autoTransitions.push({
-            id: `auto_seam_${i}_${prevLayer}_to_${curLayer}`,
-            polygon,
-            renderExtension,
-            fromLayer: prevLayer,
-            toLayer: curLayer,
-            // E18.3 — every transition is a ramp now. `kind` is kept on
-            // the type for one release so existing bundle data round-
-            // trips; the runtime ignores it.
-            kind: override?.kind ?? 'ramp',
-            launchZVelocity: override?.launchZVelocity ?? 0,
+            id: `auto_seam_${seam.i}_${seam.fromLayer}_to_${seam.toLayer}`,
+            polygon: seam.polygon,
+            renderExtension: 0,
+            fromLayer: seam.fromLayer,
+            toLayer: seam.toLayer,
+            kind: seam.override?.kind ?? 'ramp',
+            launchZVelocity: seam.override?.launchZVelocity ?? 0,
         });
     }
 
