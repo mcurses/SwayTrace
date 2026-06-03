@@ -562,6 +562,73 @@ export class AgentFacade {
     }
 
     /**
+     * E38.1 — extras chunk geometry exposed for diagnostics.
+     *
+     * Returns one entry per chunk (matching `extraBoundariesForRender`
+     * index): the layer it paints on, its bridgeOver flag, and its
+     * polygons (one or more closed rings). Used by the wh00p probe to
+     * (a) draw bake-time occluder overlays and (b) reproduce the
+     * runtime shadow projection math.
+     */
+    getExtraChunks(): Array<{ layer: number; bridgeOver: boolean; rings: number[][][] }> {
+        const track: any = this.game['track'];
+        if (!track) return [];
+        const boundaries = track.getExtraBoundariesForRender?.() ?? [];
+        const layerGeo = track['layerGeo'];
+        const layers: number[] = layerGeo?.getLayerForRender?.() ?? [];
+        const bridgeOvers: boolean[] = layerGeo?.getBridgeOverForRender?.() ?? [];
+        const out: Array<{ layer: number; bridgeOver: boolean; rings: number[][][] }> = [];
+        for (let i = 0; i < boundaries.length; i++) {
+            out.push({
+                layer: layers[i] ?? 0,
+                bridgeOver: !!bridgeOvers[i],
+                rings: boundaries[i] ?? [],
+            });
+        }
+        return out;
+    }
+
+    /**
+     * E38.1 — return a PNG dataURL of the per-layer surface canvas
+     * `WorldRenderer.layerCanvases.get(layer)`. This is the very canvas
+     * that `ShadowRenderer.drawShadowsForReceiver` clips its projected
+     * shadow polygons against via `destination-in surface`. If a region
+     * is alpha=0 here, the runtime shadow pass cannot paint into it.
+     * Returns null when the layer has no road canvas (terrain-only
+     * layer, or composite hasn't run yet).
+     */
+    dumpLayerSurfaceCanvas(layer: number): string | null {
+        const wr: any = this.game['worldRenderer'];
+        const map: Map<number, HTMLCanvasElement> | null = wr?.['layerCanvases'] ?? null;
+        const canvas = map?.get(layer) ?? null;
+        if (!canvas) return null;
+        return canvas.toDataURL('image/png');
+    }
+
+    /**
+     * E38.1 — current day-cycle light vector as the renderer sees it.
+     *
+     * Returns `{ angle, elevation, shadowStrength }` where angle is in
+     * degrees (0 = +y direction, increases CW) and shadowStrength is
+     * `frameShadowStrength` (the 0..1 multiplier applied to the 0.45
+     * baseline shadow alpha). The probe reproduces the runtime
+     * `(sx, sy) = (sin a / elev, -cos a / elev)` projection from this
+     * for the day-shadow overlay.
+     */
+    getLightState(): { angle: number; elevation: number; shadowStrength: number } | null {
+        const dc: any = this.game['dayCycle'];
+        if (!dc) return null;
+        const light = dc.getCurrentLight?.();
+        const ss = dc.getCurrentShadowStrength?.();
+        if (!light) return null;
+        return {
+            angle: light.angle,
+            elevation: light.elevation,
+            shadowStrength: typeof ss === 'number' ? ss : 1.0,
+        };
+    }
+
+    /**
      * E15 follow-up — parallax-aware composite sample for a specific
      * layer. Layer canvases are rendered with a per-layer parallax
      * transform (factor depends on layer-distance from player); a naive

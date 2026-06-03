@@ -417,6 +417,259 @@ export async function run({ page, outDir }) {
         // (camera + warp sampling moved below, AFTER the camera is forced
         // to the ramp centroid and a render has happened)
 
+        // ---------- E38.1 diagnostic overlays ----------
+
+        // (A) overlay-night-shadows.png — over the L=0 lit canvas, draw
+        // the BAKE-time per-lamp shadow projection for each L=1 bridgeOver
+        // occluder. PointLightGL.projectShadowVertex projects each
+        // caster vertex along the lamp → caster ray onto the receiver
+        // plane:
+        //     t = (lamp.z - recvZ) / (lamp.z - caster.z)
+        //     proj = lamp + t * (caster - lamp)
+        // Receiver = L=0 (Z=0). Lamp Z = lamp.roadLayer*50 + lamp.bulbHeight.
+        // Caster Z = occluder layer * 50. One projected polygon PER lamp
+        // PER occluder. Colour-coded per lamp.
+        let nightShadowsOverlayPNG = null;
+        if (litL0 && wr) {
+            const ov = document.createElement('canvas');
+            ov.width = litL0.width; ov.height = litL0.height;
+            const oc = ov.getContext('2d');
+            if (oc) {
+                oc.fillStyle = 'rgb(20, 20, 30)';
+                oc.fillRect(0, 0, ov.width, ov.height);
+                oc.drawImage(litL0, 0, 0);
+                const sxScale = ov.width / wr.w;
+                const syScale = ov.height / wr.h;
+                const W2S = (wx, wy) => [(wx - wr.x) * sxScale, (wy - wr.y) * syScale];
+                // L=0 chunk outlines (light yellow, thin) for orientation
+                oc.lineWidth = 1;
+                oc.strokeStyle = 'rgba(255, 255, 120, 0.45)';
+                for (let i = 0; i < bounds.length; i++) {
+                    if (chunkLayers[i] !== 0) continue;
+                    for (const ring of bounds[i]) {
+                        if (ring.length < 3) continue;
+                        oc.beginPath();
+                        const [x0, y0] = W2S(ring[0][0], ring[0][1]);
+                        oc.moveTo(x0, y0);
+                        for (let j = 1; j < ring.length; j++) {
+                            const [x, y] = W2S(ring[j][0], ring[j][1]);
+                            oc.lineTo(x, y);
+                        }
+                        oc.closePath();
+                        oc.stroke();
+                    }
+                }
+                // Build occluder list = L=1 bridgeOver chunks.
+                const occluders = [];
+                for (let i = 0; i < bounds.length; i++) {
+                    const L = chunkLayers[i];
+                    if (L <= 0) continue;
+                    if (!bridgeOver[i]) continue;
+                    for (const ring of bounds[i]) {
+                        if (ring.length < 3) continue;
+                        occluders.push({ L, ring });
+                    }
+                }
+                // For each lamp at receiverLayer <= 0 that can illuminate
+                // L=0, project each occluder onto L=0 plane.
+                const palette = ['#ff5050', '#50d0ff', '#ffd050', '#a0ff70', '#ff80f0', '#80ffd0', '#ffaa60', '#a0a0ff'];
+                for (let li = 0; li < lamps.length; li++) {
+                    const l = lamps[li];
+                    // Only lamps whose roadLayer is at or above receiver L=0 contribute
+                    if (l.roadLayer < 0) continue;
+                    const lampZ = l.roadLayer * 50 + l.bulbHeight;
+                    const color = palette[li % palette.length];
+                    oc.fillStyle = color + '40'; // semi-transparent fill
+                    oc.strokeStyle = color + 'ff';
+                    oc.lineWidth = 1.5;
+                    // Mark lamp position with a small disc
+                    const [lsx, lsy] = W2S(l.x, l.y);
+                    oc.beginPath();
+                    oc.arc(lsx, lsy, 3, 0, Math.PI * 2);
+                    oc.fill();
+                    oc.beginPath();
+                    oc.arc(lsx, lsy, 3, 0, Math.PI * 2);
+                    oc.stroke();
+                    for (const occ of occluders) {
+                        const casterZ = occ.L * 50;
+                        if (casterZ >= lampZ) continue; // can't shadow if caster at/above lamp
+                        if (casterZ <= 0) continue;     // receiver is at 0; need caster above 0
+                        const denom = lampZ - casterZ;
+                        // Distance check — lamp halo shouldn't even reach
+                        // this occluder if the bbox is fully outside radius.
+                        let inRange = false;
+                        for (const v of occ.ring) {
+                            if (Math.hypot(v[0] - l.x, v[1] - l.y) <= l.radius + 200) { inRange = true; break; }
+                        }
+                        if (!inRange) continue;
+                        // Project each caster vertex onto Z=0 plane.
+                        const proj = occ.ring.map(v => {
+                            const t = lampZ / denom; // recvZ=0
+                            return [
+                                l.x + t * (v[0] - l.x),
+                                l.y + t * (v[1] - l.y),
+                            ];
+                        });
+                        oc.beginPath();
+                        const [px0, py0] = W2S(proj[0][0], proj[0][1]);
+                        oc.moveTo(px0, py0);
+                        for (let j = 1; j < proj.length; j++) {
+                            const [px, py] = W2S(proj[j][0], proj[j][1]);
+                            oc.lineTo(px, py);
+                        }
+                        oc.closePath();
+                        oc.fill();
+                        oc.stroke();
+                    }
+                }
+                nightShadowsOverlayPNG = ov.toDataURL('image/png');
+            }
+        }
+
+        // (B) surface-mask-L0.png — alpha channel of the L=0 surface
+        // canvas (WorldRenderer.layerCanvases.get(0)). This is what
+        // drawShadowsForReceiver clips its projected polygons against
+        // via `destination-in`. If a region is alpha=0 here, daylight
+        // bridge shadow CANNOT paint into it regardless of how big the
+        // projected polygon is.
+        const surfaceL0DataURL = a.dumpLayerSurfaceCanvas?.(0) ?? null;
+
+        // (C) overlay-day-bridge-shadow.png — switch to noon, place the
+        // camera over an L=1 bridge crossing, capture a composite shot,
+        // then reproduce ShadowRenderer.drawShadowsForReceiver's
+        // projection math (sx=sin a/elev, sy=-cos a/elev, offset =
+        // (cLayer-L)*HEIGHT_PER_LAYER) for each L=1 chunk and overlay
+        // the projected silhouette over the composite.
+        let dayCompositePNG = null;
+        let dayOverlayPNG = null;
+        let dayBridgeMeta = null;
+        // Find a bridge centroid to focus on.
+        let bridgeCx = null, bridgeCy = null, bridgeRingForOverlay = null;
+        for (let i = 0; i < bounds.length; i++) {
+            if (chunkLayers[i] !== 1 || !bridgeOver[i]) continue;
+            const ring = bounds[i][0];
+            if (!ring || ring.length < 3) continue;
+            let mx = 0, my = 0;
+            for (const v of ring) { mx += v[0]; my += v[1]; }
+            bridgeCx = mx / ring.length;
+            bridgeCy = my / ring.length;
+            bridgeRingForOverlay = ring;
+            break;
+        }
+        if (bridgeCx !== null && bridgeCy !== null) {
+            a.setTimeOfDay(0.5); // noon
+            // Park the local car on a sane L=0 spot for the camera, but
+            // override cam.position so the bridge is centred regardless
+            // of where the car sits.
+            const cwN = screenCanvas?.width ?? 0;
+            const chN = screenCanvas?.height ?? 0;
+            const wsN = g.worldScale;
+            const camN = g.camera;
+            // Eight settle frames so day-cycle / fade EMAs converge.
+            for (let i = 0; i < 8; i++) a.renderOnce();
+            camN.position.x = -bridgeCx + (cwN / wsN) / 2;
+            camN.position.y = -bridgeCy + (chN / wsN) / 2;
+            // Repin a few times to defeat any camera lerp.
+            for (let i = 0; i < 4; i++) {
+                a.renderOnce();
+                camN.position.x = -bridgeCx + (cwN / wsN) / 2;
+                camN.position.y = -bridgeCy + (chN / wsN) / 2;
+            }
+            a.renderOnce();
+            // Composite screenshot via main canvas readback.
+            const screenCanvas2 = document.querySelector('#sketch-holder canvas');
+            if (screenCanvas2) {
+                dayCompositePNG = screenCanvas2.toDataURL('image/png');
+            }
+            // Build the overlay: copy composite, then draw the projected
+            // L=1 chunk silhouette (red) + L=0 surface mask alpha as
+            // a transparent blue tint.
+            if (screenCanvas2 && bridgeRingForOverlay) {
+                const ovD = document.createElement('canvas');
+                ovD.width = screenCanvas2.width;
+                ovD.height = screenCanvas2.height;
+                const oc = ovD.getContext('2d');
+                if (oc) {
+                    oc.drawImage(screenCanvas2, 0, 0);
+                    // Recreate the runtime projection math.
+                    const lightState = a.getLightState?.();
+                    if (lightState) {
+                        const lightAngleRad = lightState.angle * Math.PI / 180;
+                        const elev = Math.max(0.1, Math.min(1, lightState.elevation));
+                        const projSx = Math.sin(lightAngleRad) / elev;
+                        const projSy = -Math.cos(lightAngleRad) / elev;
+                        // HEIGHT_PER_LAYER hard-coded to match
+                        // `src/render/geometry.ts:13` — bumping it there
+                        // means bumping the constant here too.
+                        const HPL = 50;
+                        // Project each L=1 chunk by (1-0)*HPL = 50 units
+                        // along sun dir. Draw red stroke for the projected
+                        // silhouette, dark red for the base footprint.
+                        for (let i = 0; i < bounds.length; i++) {
+                            if (chunkLayers[i] !== 1) continue;
+                            const offX = projSx * 1 * HPL;
+                            const offY = projSy * 1 * HPL;
+                            for (const ring of bounds[i]) {
+                                if (ring.length < 3) continue;
+                                // Base footprint (where the bridge actually sits at L=1)
+                                oc.lineWidth = 1.5;
+                                oc.strokeStyle = 'rgba(80, 0, 0, 0.9)';
+                                oc.beginPath();
+                                const s0 = a.worldToScreenForLayer(0, ring[0][0], ring[0][1]);
+                                oc.moveTo(s0.sx, s0.sy);
+                                for (let j = 1; j < ring.length; j++) {
+                                    const sj = a.worldToScreenForLayer(0, ring[j][0], ring[j][1]);
+                                    oc.lineTo(sj.sx, sj.sy);
+                                }
+                                oc.closePath();
+                                oc.stroke();
+                                // Projected silhouette
+                                oc.lineWidth = 2;
+                                oc.strokeStyle = 'rgba(255, 60, 60, 1.0)';
+                                oc.fillStyle = 'rgba(255, 60, 60, 0.25)';
+                                oc.beginPath();
+                                const p0 = a.worldToScreenForLayer(0, ring[0][0] + offX, ring[0][1] + offY);
+                                oc.moveTo(p0.sx, p0.sy);
+                                for (let j = 1; j < ring.length; j++) {
+                                    const pj = a.worldToScreenForLayer(0, ring[j][0] + offX, ring[j][1] + offY);
+                                    oc.lineTo(pj.sx, pj.sy);
+                                }
+                                oc.closePath();
+                                oc.fill();
+                                oc.stroke();
+                            }
+                        }
+                        dayBridgeMeta = {
+                            lightState,
+                            projSx: +projSx.toFixed(3),
+                            projSy: +projSy.toFixed(3),
+                            shadowOffsetUnits: +Math.hypot(projSx * HPL, projSy * HPL).toFixed(1),
+                            bridgeCentroid: { x: bridgeCx, y: bridgeCy },
+                            sampleAtBridgeShadow: null,
+                            sampleAtRoad: null,
+                        };
+                        // Quantitative check: sample composite at the
+                        // bridge silhouette centre (where shadow SHOULD
+                        // fall) vs 200 units off the projection axis.
+                        const shadowSampleW = { x: bridgeCx + projSx * HPL, y: bridgeCy + projSy * HPL };
+                        const roadSampleW = { x: bridgeCx + projSy * 200, y: bridgeCy + (-projSx) * 200 };
+                        const ssScr = a.worldToScreenForLayer(0, shadowSampleW.x, shadowSampleW.y);
+                        const rsScr = a.worldToScreenForLayer(0, roadSampleW.x, roadSampleW.y);
+                        const ssPx = pickScreen(ssScr.sx | 0, ssScr.sy | 0);
+                        const rsPx = pickScreen(rsScr.sx | 0, rsScr.sy | 0);
+                        dayBridgeMeta.sampleAtBridgeShadow = { world: shadowSampleW, screen: ssScr, pixel: ssPx };
+                        dayBridgeMeta.sampleAtRoad = { world: roadSampleW, screen: rsScr, pixel: rsPx };
+                    }
+                    dayOverlayPNG = ovD.toDataURL('image/png');
+                }
+            }
+            // Restore midnight for the rest of the probe.
+            a.setTimeOfDay(0.0);
+            a.rebakeLighting();
+            for (let i = 0; i < 8; i++) a.renderOnce();
+        }
+
+
         // Track basic stats
         const trackInfo = {
             trackId: g.session.trackName,
@@ -461,6 +714,12 @@ export async function run({ page, outDir }) {
                 draws: window.__SWAYTRACE_RAMP_DRAWS__ ?? [],
                 composited: window.__SWAYTRACE_RAMP_COMPOSITED__ ?? false,
             },
+            // E38.1 diagnostic captures
+            nightShadowsOverlayPNG,
+            surfaceL0DataURL,
+            dayCompositePNG,
+            dayOverlayPNG,
+            dayBridgeMeta,
         };
     }, { bundle });
 
@@ -485,9 +744,30 @@ export async function run({ page, outDir }) {
         const buf = Buffer.from(report.overlayPNG.split(',')[1], 'base64');
         await writeFile(path.join(subdir, 'overlay-L0-with-chunks-and-ramps.png'), buf);
     }
+    // E38.1 — diagnostic overlays
+    if (report.nightShadowsOverlayPNG) {
+        const buf = Buffer.from(report.nightShadowsOverlayPNG.split(',')[1], 'base64');
+        await writeFile(path.join(subdir, 'overlay-night-shadows.png'), buf);
+    }
+    if (report.surfaceL0DataURL) {
+        const buf = Buffer.from(report.surfaceL0DataURL.split(',')[1], 'base64');
+        await writeFile(path.join(subdir, 'surface-mask-L0.png'), buf);
+    }
+    if (report.dayCompositePNG) {
+        const buf = Buffer.from(report.dayCompositePNG.split(',')[1], 'base64');
+        await writeFile(path.join(subdir, 'composite-noon-bridge.png'), buf);
+    }
+    if (report.dayOverlayPNG) {
+        const buf = Buffer.from(report.dayOverlayPNG.split(',')[1], 'base64');
+        await writeFile(path.join(subdir, 'overlay-day-bridge-shadow.png'), buf);
+    }
 
     // Drop the PNG payloads from the JSON dump for readability.
-    const { litL0PNG, litL1PNG, rampLitPNG, rampLightGLPNG, overlayPNG, ...slim } = report;
+    const {
+        litL0PNG, litL1PNG, rampLitPNG, rampLightGLPNG, overlayPNG,
+        nightShadowsOverlayPNG, surfaceL0DataURL, dayCompositePNG, dayOverlayPNG,
+        ...slim
+    } = report;
     await writeFile(
         path.join(subdir, 'report.json'),
         JSON.stringify(slim, null, 2),

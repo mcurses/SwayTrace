@@ -42,3 +42,4 @@ Last synced: 2026-05-29
 | 35 | worldrenderer-split | 3/7 | 🟡 Partial (2026-06-02 — JitterDiagnostics + PopupRenderer + PerfProfiler shipped; WorldRenderer 2983→2785 LOC. Shadow / Lamp / Ramp renderers deferred — coupled to compositeTrack closures.) |
 | 36 | game-split | 2/6 | 🟡 Partial (2026-06-02 — DayCycleManager + HotkeyManager shipped; Game 2040→1955 LOC. TrackLoader + SessionManager deferred — the big intertwined ones.) |
 | 37 | editormanager-split | 1/8 | 🟡 Partial (2026-06-02 — HistoryManager shipped; EditorManager 2528→2527 LOC. Per-tool extractions + RenderPipeline + Persistence deferred — they're the bulk but heavily coupled.) |
+| 38 | lighting-regressions | 0/5 | 🔵 In Progress (2026-06-03 — promoted from reverted P105/P106; covers night chunk-seam artifacts on L=0 lit canvas + missing daytime bridge shadows on the road below.) |

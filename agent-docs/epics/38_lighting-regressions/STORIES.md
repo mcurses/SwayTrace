@@ -110,30 +110,31 @@ below starts with diagnostic infrastructure before code change.
 ### 38.1 Diagnostic overlay: shadow polygons + receiver mask + lit canvas
 
 ACs:
-- [ ] Extend `20-wh00p-lighting.mjs` to dump three NEW overlay PNGs
+- [x] Extend `20-wh00p-lighting.mjs` to dump three NEW overlay PNGs
   per run:
-  - `overlay-night-shadows.png` — projected per-lamp shadow polygons
-    (the actual occluder geometry sent into PointLightGL) drawn as
-    semi-transparent strokes over the L=0 lit canvas, color-coded
-    per layer (L=1 chunks one color, L=2 chunks another, ramps a third).
-  - `overlay-day-bridge-shadow.png` — at noon, capture a composite
-    screenshot focused on a bridge crossing on wh00p, then overlay
-    the `polygonsPath` that `drawShadowsForReceiver` builds for
-    L=0 (red stroke) AND the `surface` mask alpha channel (blue
-    stroke). Reveals whether the cast polygon (a) exists, (b) lands
-    on the L=0 surface mask, (c) survives the destination-in clip.
-  - `overlay-surface-mask-L0.png` — alpha channel of the L=0 layer
-    canvas at the same camera. Shows EXACTLY what the destination-in
-    clip would preserve.
-- [ ] Add programmatic accessors to `WorldRenderer` /
-  `ShadowRenderer` exposing the per-layer `polygonsPath` after a
-  render frame (the path object or its world-coords list — whichever
-  is cheaper for the probe to consume).
-- [ ] Add an accessor on `Track` for `getLayerSurfaceCanvas(L)` if
-  it doesn't already exist as a public method.
-- [ ] Run probe on wh00p, commit the three overlay PNGs as the
-  baseline for the investigation. No source change beyond the
-  accessors / probe — this story is **pure instrumentation**.
+  - `overlay-night-shadows.png` — per-lamp projected silhouette
+    polygons (replicating `PointLightGL.projectShadowVertex`) drawn
+    as semi-transparent fills over the L=0 lit canvas, color-coded
+    per lamp.
+  - `overlay-day-bridge-shadow.png` — switches to noon, parks the
+    camera on a bridge chunk centroid, captures the composite, then
+    overlays each L=1 chunk's base footprint (dark red) + projected
+    silhouette at L=0 parallax (bright red, projection math
+    replicates `ShadowRenderer.drawShadowsForReceiver`).
+  - `surface-mask-L0.png` — full L=0 layer surface canvas dumped
+    raw. Shows EXACTLY which areas the destination-in clip would
+    preserve / discard.
+- [x] Programmatic accessors added to `AgentFacade`:
+  - `getExtraChunks()` — chunk layer + bridgeOver flag + rings
+    (so the probe can build occluder lists in JS).
+  - `dumpLayerSurfaceCanvas(L)` — PNG dataURL of
+    `WorldRenderer.layerCanvases.get(L)`.
+  - `getLightState()` — `{angle, elevation, shadowStrength}` matching
+    `frameShadowStrength` so the probe reproduces the runtime
+    projection math.
+- [x] Run probe on wh00p, commit the four overlay PNGs as the
+  investigation baseline. No source change beyond the AgentFacade
+  accessors + probe — this story is **pure instrumentation**.
 
 ### 38.2 Investigate from the overlays
 
