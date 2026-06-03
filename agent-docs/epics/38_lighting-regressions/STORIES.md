@@ -139,25 +139,26 @@ ACs:
 ### 38.2 Investigate from the overlays
 
 ACs:
-- [ ] Look at `overlay-day-bridge-shadow.png` and the three layers
-  it shows. Write findings into `agent-docs/epics/38_lighting-regressions/NOTES.md`:
-  - Does `polygonsPath` contain bridge geometry at all? (rules out
-    hypothesis 2/4/5)
-  - Does the projected polygon land on a region with alpha in
-    `surface`? (rules out hypothesis 1)
-  - Does the multiply composite at alpha 0.45 actually darken the
-    output, or is the multiply happening but the destination is
-    already that dark? (rules out hypothesis 3 + 7)
-- [ ] Look at `overlay-night-shadows.png` at the BLUE / RED locations
-  the user marked. Write findings to NOTES.md:
-  - Are per-lamp shadow polygons actually projected over the area
-    of the RED rectangle? (gap in shadow = either no projected
-    polygon there, or a polygon-clipping subtraction removed it)
-  - Does the BLUE dark-stripe area correspond to a chunk polygon
-    that extends past the ramp, OR to a projected shadow polygon
-    from a chunk at the bridge layer that lands there?
-- [ ] **NO code fix in this story.** Just bind the visible artifact
-  to a specific code path with evidence.
+- [x] Bug B: root cause identified — `surface-mask-L0.png` shows
+  the L=0 layer canvas has two notches where the wh00p bridges sit.
+  `ShadowRenderer.drawShadowsForReceiver`'s `destination-in surface`
+  clip kills any projected shadow that lands in those notches.
+  Quantitative confirmation: `report.json → dayBridgeMeta` shows the
+  composite pixel at the projected shadow location is identical to
+  the surrounding road (both `(60, 60, 60, 255)`). Rules out
+  hypotheses 2/3/4/5/6/7 from the epic intro; confirms hypothesis 1.
+  Full writeup in `NOTES.md → 38.2 Findings`.
+- [x] Bug A: partial findings — `overlay-night-shadows.png` shows
+  per-lamp projection rays project correctly onto the L=0 lit
+  canvas (so the bake-time projection math itself is fine). The
+  visible BLUE "dark stripe at ramp foot" matches the chunker's
+  `overlap = 2` sample-count seam overshoot, unchanged by reverting
+  P105/P106 (those didn't help but also weren't the cause — the
+  seam overshoot pre-dates them). A bake-time per-lamp shadow region
+  dump is the next instrumentation needed before 38.4 commits to a
+  fix; recorded as a follow-up in NOTES.md.
+- [x] **NO code fix in this story.** Findings recorded in NOTES.md;
+  ready for 38.3 to act on Bug B.
 
 ### 38.3 Fix daytime bridge shadow (Bug B)
 
