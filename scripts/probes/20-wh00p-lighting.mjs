@@ -135,6 +135,88 @@ export async function run({ page, outDir }) {
         const bounds = layerGeo?.getBoundariesForRender?.() ?? [];
         const chunkLayers = layerGeo?.getLayerForRender?.() ?? [];
         const bridgeOver = layerGeo?.getBridgeOverForRender?.() ?? [];
+
+        // P105 diag — render an OVERLAY canvas: L=0 lit canvas + L=1 chunk
+        // polygons (red strokes) + ramp polygons (cyan strokes). Lets us
+        // see exactly where the L=1 occluder polygon misaligns with the
+        // ramp's seam edge — which produces the user-reported "gap in
+        // shadow" + "dark stripe at ramp foot" pair.
+        let overlayPNG = null;
+        if (litL0 && wr) {
+            const overlay = document.createElement('canvas');
+            overlay.width = litL0.width;
+            overlay.height = litL0.height;
+            const oc = overlay.getContext('2d');
+            if (oc) {
+                oc.fillStyle = 'rgb(15, 15, 30)';
+                oc.fillRect(0, 0, overlay.width, overlay.height);
+                oc.drawImage(litL0, 0, 0);
+                const sxScale = overlay.width / wr.w;
+                const syScale = overlay.height / wr.h;
+                const W2S = (wx, wy) => [(wx - wr.x) * sxScale, (wy - wr.y) * syScale];
+                // L=0 chunk polygons in yellow, L=1 chunk polygons in red
+                for (let i = 0; i < bounds.length; i++) {
+                    const L = chunkLayers[i];
+                    if (L === 0) {
+                        oc.strokeStyle = 'rgba(255, 255, 80, 0.9)';
+                    } else if (L === 1) {
+                        oc.strokeStyle = bridgeOver[i] ? 'rgba(255, 60, 60, 0.95)' : 'rgba(255, 160, 0, 0.7)';
+                    } else {
+                        continue;
+                    }
+                    oc.lineWidth = 2;
+                    for (const ring of bounds[i]) {
+                        if (ring.length < 3) continue;
+                        oc.beginPath();
+                        const [x0, y0] = W2S(ring[0][0], ring[0][1]);
+                        oc.moveTo(x0, y0);
+                        for (let j = 1; j < ring.length; j++) {
+                            const [x, y] = W2S(ring[j][0], ring[j][1]);
+                            oc.lineTo(x, y);
+                        }
+                        oc.closePath();
+                        oc.stroke();
+                    }
+                }
+                // Ramp polygons in cyan
+                oc.strokeStyle = 'rgba(0, 220, 255, 0.95)';
+                oc.lineWidth = 2;
+                const ramps2 = track.getRampPolygons?.() ?? [];
+                for (const r of ramps2) {
+                    const p = r.polygon;
+                    if (p.length < 4) continue;
+                    oc.beginPath();
+                    const [x0, y0] = W2S(p[0][0], p[0][1]);
+                    oc.moveTo(x0, y0);
+                    for (let i = 1; i < p.length; i++) {
+                        const [x, y] = W2S(p[i][0], p[i][1]);
+                        oc.lineTo(x, y);
+                    }
+                    oc.closePath();
+                    oc.stroke();
+                    // Label v0/v1/v2/v3 corners
+                    oc.fillStyle = 'rgba(255, 255, 255, 0.95)';
+                    oc.font = '14px sans-serif';
+                    for (let i = 0; i < 4; i++) {
+                        const [x, y] = W2S(p[i][0], p[i][1]);
+                        oc.fillText(`v${i}`, x + 4, y - 4);
+                    }
+                    // Highlight v1-v2 edge (high side seam) in bright green
+                    oc.strokeStyle = 'rgba(0, 255, 80, 0.95)';
+                    oc.lineWidth = 3;
+                    oc.beginPath();
+                    const [v1x, v1y] = W2S(p[1][0], p[1][1]);
+                    const [v2x, v2y] = W2S(p[2][0], p[2][1]);
+                    oc.moveTo(v1x, v1y);
+                    oc.lineTo(v2x, v2y);
+                    oc.stroke();
+                    // Reset for next ramp
+                    oc.strokeStyle = 'rgba(0, 220, 255, 0.95)';
+                    oc.lineWidth = 2;
+                }
+                overlayPNG = overlay.toDataURL('image/png');
+            }
+        }
         const chunkInfo = bounds.map((rings, i) => ({
             i,
             layer: chunkLayers[i],
@@ -360,6 +442,7 @@ export async function run({ page, outDir }) {
             litL0PNG,
             litL1PNG,
             rampLitPNG,
+            overlayPNG,
             rampLitSize: rampLit ? { w: rampLit.width, h: rampLit.height } : null,
             rampPolygonCount: rampPolygons.length,
             rampInfo,
@@ -398,9 +481,13 @@ export async function run({ page, outDir }) {
         const buf = Buffer.from(report.rampLightGLPNG.split(',')[1], 'base64');
         await writeFile(path.join(subdir, 'rampLightGL-output.png'), buf);
     }
+    if (report.overlayPNG) {
+        const buf = Buffer.from(report.overlayPNG.split(',')[1], 'base64');
+        await writeFile(path.join(subdir, 'overlay-L0-with-chunks-and-ramps.png'), buf);
+    }
 
     // Drop the PNG payloads from the JSON dump for readability.
-    const { litL0PNG, litL1PNG, rampLitPNG, rampLightGLPNG, ...slim } = report;
+    const { litL0PNG, litL1PNG, rampLitPNG, rampLightGLPNG, overlayPNG, ...slim } = report;
     await writeFile(
         path.join(subdir, 'report.json'),
         JSON.stringify(slim, null, 2),
