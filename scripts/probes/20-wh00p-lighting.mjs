@@ -239,6 +239,60 @@ export async function run({ page, outDir }) {
         // Ramp lit canvas + ramp polygons
         const rampLit = track.getRampLitCanvas?.();
         const rampPolygons = track.getRampPolygons?.() ?? [];
+
+        // E39.1 — BLUE dark-stripe detector. For each ramp, walk 20
+        // world units past the ramp's L=0-side near edge along the
+        // tangent (into the L=0 area), and sample the L=0 lit canvas
+        // alpha. If alpha=0 there, the chunk's lit mask ends BEFORE
+        // the ramp polygon, creating a visible dark stripe = BLUE bug.
+        // Threshold: ANY ramp with alpha=0 at its L=0 foot = bug present.
+        const rampFootSamples = [];
+        for (let i = 0; i < rampPolygons.length; i++) {
+            const r = rampPolygons[i];
+            const p = r.polygon;
+            // L=0 side = the side whose layer is the smaller value
+            // (fromLayer goes up to toLayer for an "up" ramp; the L=0
+            // side is whichever side has the lower layer).
+            // buildSeamPolygon vertex order: v0/v3 = from-side (low),
+            // v1/v2 = to-side (high). For wh00p ramps fromLayer < toLayer
+            // so the from-side IS the L=0 side.
+            const isFromLow = r.fromLayer < r.toLayer;
+            const lowV0 = isFromLow ? p[0] : p[1];
+            const lowV3 = isFromLow ? p[3] : p[2];
+            const highV1 = isFromLow ? p[1] : p[0];
+            const highV2 = isFromLow ? p[2] : p[3];
+            const lowMidX = (lowV0[0] + lowV3[0]) * 0.5;
+            const lowMidY = (lowV0[1] + lowV3[1]) * 0.5;
+            const highMidX = (highV1[0] + highV2[0]) * 0.5;
+            const highMidY = (highV1[1] + highV2[1]) * 0.5;
+            // Tangent points FROM low side TO high side.
+            const tx = highMidX - lowMidX;
+            const ty = highMidY - lowMidY;
+            const tlen = Math.hypot(tx, ty) || 1;
+            const utx = tx / tlen;
+            const uty = ty / tlen;
+            // Walk 20 units PAST the low-side mid IN THE OPPOSITE
+            // direction (into the L=0 road area).
+            const sampleD = 20;
+            const footX = lowMidX - utx * sampleD;
+            const footY = lowMidY - uty * sampleD;
+            const litPixel = pickPixel(litL0, footX, footY);
+            // Layer at this point — if it's actually on L=0 road
+            // geometrically, the lit canvas should have alpha.
+            const layerHere = track.geoLayerAt?.(footX, footY);
+            rampFootSamples.push({
+                rampIdx: i,
+                fromLayer: r.fromLayer,
+                toLayer: r.toLayer,
+                lowSideMid: { x: +lowMidX.toFixed(1), y: +lowMidY.toFixed(1) },
+                footWorld: { x: +footX.toFixed(1), y: +footY.toFixed(1) },
+                sampleD,
+                layerAtFoot: layerHere,
+                litCanvasPixel: litPixel,
+                hasLitAlpha: (litPixel?.a ?? 0) > 0,
+            });
+        }
+
         const rampInfo = rampPolygons.map((r, i) => {
             const p = r.polygon;
             // sample ramp lit canvas at each vertex + centroid
@@ -805,6 +859,8 @@ export async function run({ page, outDir }) {
             dayOverlayPNG,
             dayBridgeMeta,
             noonShadowStats,
+            // E39.1 BLUE detector
+            rampFootSamples,
         };
     }, { bundle });
 
@@ -886,11 +942,19 @@ export async function run({ page, outDir }) {
     const scan = report.dayBridgeMeta?.roadScanSummary;
     const dayShadowDelta = scan?.darkestVsRefDelta ?? 0;
     const dayShadowPass = dayShadowDelta >= 40;
-    const pass = lampsPass && loadBakeOK && dayShadowPass;
+    // E39.1 — every ramp's L=0-side foot (20u past the near edge along
+    // tangent) must have alpha > 0 in the L=0 lit canvas. alpha=0 means
+    // the L=0 chunk's lit mask ends short of the ramp polygon → visible
+    // dark stripe at the ramp foot ("BLUE bug" in the user's annotation).
+    const feet = report.rampFootSamples ?? [];
+    const litFeet = feet.filter(f => f.hasLitAlpha).length;
+    const rampFootPass = feet.length === 0 || litFeet === feet.length;
+    const pass = lampsPass && loadBakeOK && dayShadowPass && rampFootPass;
     const parts = [
         `${lit.length}/${l0Lamps.length} L=0 lamps lit`,
         `rampLitCanvas after load: ${loadBakeOK ? 'OK' : 'EMPTY (auto-bake missed ramps)'}`,
         `noon bridge shadow: darkest road pixel ${dayShadowDelta} lum below ref (${dayShadowPass ? 'OK' : 'MISSING'})`,
+        `ramp feet (BLUE): ${litFeet}/${feet.length} have lit alpha (${rampFootPass ? 'OK' : 'DARK STRIPE'})`,
         `bake ${report.bakeMs.toFixed(1)}ms`,
     ];
     return { pass, message: parts.join('; ') };

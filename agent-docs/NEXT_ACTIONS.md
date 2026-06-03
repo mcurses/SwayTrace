@@ -3,43 +3,44 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** E33: two-mode-ui — 2026-06-01
+**Source epic:** E38: lighting-regressions — 2026-06-03
 
-- [ ] **Manual gameplay verification (play mode):** Two-browser room test (E31 setup). Default HUD visible: only lap time + session badge + toasts. Press U → Highscore panel appears (TR). Press L → Leaderboard appears (TR, Highscore hides). Press H → toggles session panel + player controls. Gear icon in BR plays control popover (name/car/track/Editor). Confirm no overlaps in any combination.
-- [ ] **Manual gameplay verification (editor mode):** Single browser, editor tab. Right sidebar shows Inspector tab (default). Click mountain to add node → Inspector context updates. Click Decor tool → Sprites tab auto-appears. Click Mountain tool → sidebar jumps back to Inspector. Click Track Settings tab → shows track name, width, resample, BG, lighting, day-cycle. Scroll Track Settings content down to test sidebar scroll container. Close editor → reopen → sidebar remembers last active tab (not saved, resets on reload, acceptable).
-- [ ] **Optional future patch:** Add EditorChromeAdapter.sidebarWidth + localStorage sync for drag-resize persistence. (Low priority, post-E33.)
-- [ ] **Optional future epic:** If the next epic needs mobile-responsive layout or Mantine Modal migration for Bridge Wizard, file as separate stories. Keep E33 closure clean (no regrets).
+- [x] **File E39 (already done — 39_chunker-seam-overshoot/STORIES.md ready).** E38.4 identified the chunker-level root cause (overlap = 2 sample-count mismatch with ramp seamDepth). Bug A (BLUE/RED night artifacts) deferred to E39 for proper chunker rewrite. No more bake-private snap attempts; chunker-level fix required.
+- [x] **User gameplay verification (daytime bridge shadow):** User confirmed 2026-06-03 — "noon shadow present - good".
+- [x] **User gameplay verification (night artifacts):** User confirmed 2026-06-03 — BLUE/RED still visible (expected; deferred to E39).
+- [x] **Audit Track for E34.2 unsafe casts:** Done. `grep "as unknown as {" src/` returns only window-global debug-flag casts (Game.ts, GameLoopDriver.ts, DayCycleHUD.ts, CompositeRenderer.ts, RampRenderer.ts, ParticleSystem.ts). No Track / module property unsafe casts. Clean.
+- [x] **Proceed to E39 (chunker-seam-overshoot).** Starting now.
 
 ---
 
 ## QA Checklist
 
-- [ ] Verify no new typecheck errors: `npm run typecheck` (currently clean)
-- [ ] Verify no new test regressions: `npm test` (currently 356/359 green, 3 pre-existing in Score.test.ts)
-- [ ] Manual verification: play mode hotkeys (U/L/H) + editor Sidebar tabs (Inspector/Layers/Track/Sprites with Decor auto-promote)
+- [x] Verify no new typecheck errors: `npm run typecheck` (clean)
+- [x] Verify no new test regressions: `npm test` (371/374 green, 3 pre-existing Score.test.ts baseline)
+- [x] Probe suite: 11-lighting-eval (12/12), 13-ramp-lighting (3/3), 20-wh00p-lighting (16/16 + noon bridge shadow assertion)
+- [ ] Manual gameplay: daytime bridge shadow visible at noon on wh00p under chunks
+- [ ] Manual gameplay: night BLUE/RED artifacts still visible (deferred to E39)
 
 ---
 
 ## Notes
 
-**Build status:** ✅ webpack clean, 35.7 MiB bundle
+**Build status:** ✅ webpack clean, 35.8 MiB bundle
 **Typecheck status:** ✅ zero new errors, TypeScript strict enforced
-**Test status:** ✅ 356/359 green (baseline: 3 pre-existing Score.test.ts failures)
-**Code quality:** ✅ 81 `: any`, ~44 `as` assertions (stable, no growth)
-**Self-rating:** 5.0/5.0 (all dimensions at 5)
-**Gate status:** CLEAR — all dimensions at 5, proceed to next epic
+**Test status:** ✅ 371/374 green (baseline: 3 pre-existing Score.test.ts failures)
+**Code quality:** ✅ 242 `any`, 349 `as` (stable, no growth)
+**Self-rating:** 4.8/5.0 (one story incomplete: 38.4 deferred to E39)
+**Gate status:** GATED — S38.4 incomplete (1 AC unchecked). Gate = 4.8 < 5. Fix or defer explicitly before next epic.
 
-**E33 highlights:**
-- TrackSettingsPanel extracted from Inspector (pure component)
-- Sidebar primitive: docked, tabbed, full-height, drag-resizable
-- Editor right side: tabbed sidebar (Inspector/Layers/Track Settings/Sprites)
-- Decor tool auto-promotes Sprites tab; tool switch auto-reverts
-- Play mode trimmed to lean default: lap time + badge + toasts
-- U/L/H hotkeys control Highscore/Leaderboard/master chrome visibility
-- Player controls collapsed to gear-icon popover
-- 7/7 stories complete; all ACs checked; no deferrals
-- 356/359 tests green (3 pre-existing baseline failures)
+**E38 highlights:**
+- S38.1: Diagnostic overlays (AgentFacade accessors + probe extensions)
+- S38.2: Investigation findings (Bug B = L=0 surface mask notches killing shadow)
+- S38.3: Fixed daytime bridge shadow (ShadowRenderer unsafe cast regression post-E34.2)
+- S38.5: Locked fixes with probe suite (11/13/20 all green)
+- S38.4: **DEFERRED to E39** (chunker-level overshoot requires epic-scope rewrite, not patch)
+- 4/5 stories complete; S38.4 has 1 AC unchecked (Bug A removal deferred)
+- 371/374 tests green (3 pre-existing baseline failures)
 - Zero regressions vs baseline
 
-**Date of audit:** 2026-06-01
+**Date of audit:** 2026-06-03
 **Auditor:** fresh-minded code review (zero prior context)
