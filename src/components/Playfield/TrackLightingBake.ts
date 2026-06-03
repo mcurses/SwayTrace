@@ -4,7 +4,6 @@
  * Owns:
  *  - The PointLightGL handle + its output canvas sizing
  *  - The per-receiver-layer baked canvas cache (`canvases`)
- *  - The flat-composite ramp-carved variant (`canvasesForFlat`)
  *  - The dedicated ramp lighting canvas (`rampLitCanvas`)
  *  - World-rect bounds of the most recent bake
  *  - Last bake duration in ms (for the auto-skip gate)
@@ -57,7 +56,6 @@ export interface RampPolygonInput {
 export class TrackLightingBake {
     private gl: PointLightGL | null = null;
     private canvases: Map<number, HTMLCanvasElement> = new Map();
-    private canvasesForFlat: Map<number, HTMLCanvasElement> = new Map();
     private rampLitCanvas: HTMLCanvasElement | null = null;
     private lastBakeMs: number | null = null;
     private worldRect: { x: number; y: number; w: number; h: number } | null = null;
@@ -69,7 +67,6 @@ export class TrackLightingBake {
     public bake(input: LightingBakeInput): number {
         if (input.streetLamps.length === 0) {
             this.canvases.clear();
-            this.canvasesForFlat.clear();
             this.rampLitCanvas = null;
             return -1;
         }
@@ -99,7 +96,6 @@ export class TrackLightingBake {
             ? performance.now()
             : Date.now();
         this.canvases.clear();
-        this.canvasesForFlat.clear();
         this.rampLitCanvas = null;
 
         // E27 — bake worldRect from the ACTUAL extent of lamps + their
@@ -201,10 +197,12 @@ export class TrackLightingBake {
             if (baked) {
                 this.maskBakedToRoad(baked, receiverLayer, bakeW, bakeH, worldRect, input);
                 this.canvases.set(receiverLayer, baked);
-                // P086 — flat-composite copy with all ramps stamped out so
-                // the per-layer pass can't paint inside the ramp area.
-                const carved = this.cloneAndCarveRamps(baked, worldRect, bakeW, bakeH, input.rampPolygons);
-                this.canvasesForFlat.set(receiverLayer, carved);
+                // E40.3 — no separate flat-composite copy any more.
+                // After E40.1 the chunk polygons end at the ramp's near
+                // edge, so `maskBakedToRoad` (which masks to chunk
+                // polygons) naturally excludes the ramp footprint. The
+                // P086 `cloneAndCarveRamps` pass was compensating for
+                // chunker overshoot; with overshoot gone, it's a no-op.
             }
         }
         this.worldRect = worldRect;
@@ -334,50 +332,19 @@ export class TrackLightingBake {
         ctx.restore();
     }
 
-    /** P086 — clone the road-masked bake and carve every ramp polygon out. */
-    private cloneAndCarveRamps(
-        src: HTMLCanvasElement,
-        worldRect: { x: number; y: number; w: number; h: number },
-        bakeW: number,
-        bakeH: number,
-        ramps: readonly RampPolygonInput[],
-    ): HTMLCanvasElement {
-        const dst = document.createElement('canvas');
-        dst.width = bakeW;
-        dst.height = bakeH;
-        const dctx = dst.getContext('2d');
-        if (!dctx) return src;
-        dctx.drawImage(src, 0, 0);
-        if (ramps.length === 0) return dst;
-        const sxScale = bakeW / worldRect.w;
-        const syScale = bakeH / worldRect.h;
-        const ox = worldRect.x;
-        const oy = worldRect.y;
-        const path = new Path2D();
-        for (const ramp of ramps) {
-            const p = ramp.polygon;
-            if (p.length < 4) continue;
-            path.moveTo((p[0][0] - ox) * sxScale, (p[0][1] - oy) * syScale);
-            for (let i = 1; i < p.length; i++) {
-                path.lineTo((p[i][0] - ox) * sxScale, (p[i][1] - oy) * syScale);
-            }
-            path.closePath();
-        }
-        dctx.save();
-        dctx.globalCompositeOperation = 'destination-out';
-        dctx.fillStyle = 'rgb(0,0,0)';
-        dctx.fill(path);
-        dctx.restore();
-        return dst;
-    }
-
     public getCanvasForLayer(layer: number): HTMLCanvasElement | null {
         return this.canvases.get(layer) ?? null;
     }
 
-    /** P086 — flat-composite copy with ramps carved out (no light inside ramp polygons). */
+    /**
+     * E40.3 — Kept as an alias for backwards compatibility with the
+     * CompositeRenderer flat-blit call. After E40.1 the chunk polygons
+     * end at the ramp's near edge so the per-layer mask naturally
+     * excludes the ramp footprint; this returns the same canvas as
+     * `getCanvasForLayer`.
+     */
     public getCanvasForFlatLayer(layer: number): HTMLCanvasElement | null {
-        return this.canvasesForFlat.get(layer) ?? this.canvases.get(layer) ?? null;
+        return this.canvases.get(layer) ?? null;
     }
 
     /** P087 — dedicated ramp lighting (lamps composited at avg-ramp Z, masked to ramp union). */
@@ -404,7 +371,6 @@ export class TrackLightingBake {
             this.gl = null;
         }
         this.canvases.clear();
-        this.canvasesForFlat.clear();
         this.rampLitCanvas = null;
         this.lastBakeMs = null;
         this.worldRect = null;

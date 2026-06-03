@@ -1,11 +1,11 @@
 {
-  "at": "2026-06-03T20:47:25.713Z",
+  "at": "2026-06-03T20:56:39.842Z",
   "results": [
     {
-      "name": "20-wh00p-lighting",
+      "name": "13-ramp-lighting",
       "pass": true,
-      "message": "16/16 L=0 lamps lit; rampLitCanvas after load: OK; noon bridge shadow: darkest road pixel 75 lum below ref (OK); ramp feet inside L=0 chunk (E39.2): 2/2 (OK); bake 0.5ms",
-      "durationMs": 872
+      "message": "3/3 assertions passed",
+      "durationMs": 380
     }
   ]
 }

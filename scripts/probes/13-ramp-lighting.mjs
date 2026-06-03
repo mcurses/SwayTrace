@@ -130,28 +130,46 @@ export async function run({ page, outDir }) {
         a.setCameraTarget(rampA.cx, rampA.cy);
         for (let i = 0; i < 30; i++) a.renderOnce();
 
-        // Sample 1: ON the ramp surface, 80u toward the hi side along
-        // the tangent. The warp paints at MIXED kLo/kHi parallax, so
-        // sample via the actual warped screen position. Using the hi
-        // layer factor approximates the ramp's interior warped position
-        // close enough at the centroid-ish point.
-        const sxRampW = rampA.cx + tx * 80;
-        const syRampW = rampA.cy + ty * 80;
+        // Sample 1: AT the ramp surface centroid. E40 makes the L=hi
+        // chunk's polygon end exactly at the ramp polygon's near edge,
+        // so the chunk-masked per-layer lit canvas is empty INSIDE the
+        // ramp polygon. The dedicated rampLitCanvas (sampled via R1 in
+        // a later block) covers that region with the lamp halos baked
+        // at avg-ramp Z. For the screen composite check we use the
+        // ramp polygon centroid + a small step along tangent so we
+        // land safely inside the polygon.
+        const sxRampW = rampA.cx + tx * 8;
+        const syRampW = rampA.cy + ty * 8;
+        // Sample 2: 40u PAST the ramp's high-side edge, on the L=hi
+        // road. Always outside the ramp polygon; lit by lamps that
+        // reach that L=hi road area.
         const sxRoadW = toMidX + tx * 40;
         const syRoadW = toMidY + ty * 40;
         const rampScreen = a.worldToScreenForLayer(rampA.toLayer, sxRampW, syRampW);
         const roadScreen = a.worldToScreenForLayer(rampA.toLayer, sxRoadW, syRoadW);
         const compRamp = a.samplePixelScreen(rampScreen.sx, rampScreen.sy);
         const compRoad = a.samplePixelScreen(roadScreen.sx, roadScreen.sy);
-        const litRampHi = sampleLitCanvas(sxRampW, syRampW, rampA.toLayer);
+        // E40 — the ramp side is sampled from the dedicated
+        // `rampLitCanvas` (= the warp shader's source). The road side
+        // is sampled from the per-layer lit canvas — that canvas is
+        // masked to the L=hi chunk polygon which after E40 ends at the
+        // ramp's near edge, so sxRoadW (40u past the ramp) is inside
+        // the L=hi chunk and has alpha when a lamp reaches it.
+        function sampleRampLitCanvas(wx, wy) {
+            const lc = g.track.getRampLitCanvas?.();
+            const wr = g.track.getLightingWorldRect?.();
+            if (!lc || !wr) return { r: 0, g: 0, b: 0, a: 0 };
+            const px = Math.round((wx - wr.x) * lc.width / wr.w);
+            const py = Math.round((wy - wr.y) * lc.height / wr.h);
+            if (px < 0 || px >= lc.width || py < 0 || py >= lc.height) return { r: 0, g: 0, b: 0, a: 0 };
+            const d = lc.getContext('2d').getImageData(px, py, 1, 1).data;
+            return { r: d[0], g: d[1], b: d[2], a: d[3] };
+        }
+        const litRampHi = sampleRampLitCanvas(sxRampW, syRampW);
         const litRoadHi = sampleLitCanvas(sxRoadW, syRoadW, rampA.toLayer);
 
-        // R1 — sanity: the LAYER-L lit canvas has alpha at both the
-        // ramp position and the adjacent road position. Both are
-        // expected because the bake mask is no longer carving ramps
-        // (that was the previous approach, replaced by warp sampling).
         const r1Pass = litRampHi.a > 10 && litRoadHi.a > 10;
-        record('R1', 'lit canvas has alpha at BOTH ramp and adjacent road samples (warp source available)',
+        record('R1', 'rampLitCanvas at ramp position + L=hi lit canvas at adjacent road both have alpha',
             { litRampAlpha: litRampHi.a, litRoadAlpha: litRoadHi.a, litRamp: litRampHi, litRoad: litRoadHi },
             { minAlpha: 10 }, r1Pass);
 
