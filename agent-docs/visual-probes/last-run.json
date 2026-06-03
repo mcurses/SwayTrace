@@ -1,11 +1,11 @@
 {
-  "at": "2026-06-03T20:56:39.842Z",
+  "at": "2026-06-03T20:57:29.014Z",
   "results": [
     {
-      "name": "13-ramp-lighting",
+      "name": "21-screenspace-bug-inspector",
       "pass": true,
-      "message": "3/3 assertions passed",
-      "durationMs": 380
+      "message": "2 capture(s) at (5430,2200) (5847,3559) — see /Users/max/code/SwayTrace/agent-docs/visual-probes/screenspace-bug-inspector",
+      "durationMs": 486
     }
   ]
 }

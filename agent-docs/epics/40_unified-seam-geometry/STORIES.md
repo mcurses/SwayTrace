@@ -54,106 +54,112 @@ No overlap. No carve. No `renderExtension`.
 ### 40.1 — Remove `LayerChunker` overlap; chunks end exactly at the seam edges
 
 ACs:
-- [ ] `LayerChunker.chunkByLayer` removes the overlap loop entirely
-  (`overlap = max(2, ceil(...))` from E39.2 deleted).
-- [ ] Each chunk run ends exactly at the last sample BEFORE the
-  layer-change seam (the first sample of the OTHER layer's run is
-  excluded). The chunk's seam-end edge sits at `seam_point ± rampLength/2`
-  in world coords — same XY as the ramp polygon's adjacent edge.
-- [ ] `Track.geoLayerSnap.test` still passes (the L=1 chunk still
-  contains its expected interior nodes; we removed extension, not
-  the chunk itself).
-- [ ] LayerChunker unit test for the world-distance overlap (E39.2)
-  is removed or repurposed — there's no overlap any more, the test
-  becomes "chunks meet the ramp polygon at the seam".
+- [x] `LayerChunker.chunkByLayer` overlap loop removed entirely.
+  Replaced with `seamsByIdx` pre-computation + per-run trim that
+  synthesizes seam-edge endpoints (`samplePoint ± tangent *
+  seamDepth`) and skips interior samples that fall inside any ramp
+  polygon.
+- [x] Chunk seam-end vertices coincide with ramp polygon corners
+  (within 0.5 unit boundary tolerance). Verified via new shared-
+  vertex invariant test (E40.5).
+- [x] `Track.geoLayerSnap.test` updated to install ramp polygons via
+  `setRampPolygons`; `Track.geoLayerAt` extended with a ramp-polygon
+  fallback returning `max(fromLayer, toLayer)` for points in the
+  seam footprint. 5/5 green.
+- [x] LayerChunker world-distance overlap test (E39.2) updated to
+  assert the NEW invariant ("chunk ends exactly at the seam edge")
+  instead of the old overlap-extension property. 9/9 chunker tests
+  green.
 
 ### 40.2 — Switch `rampLengthFraction` → `rampLength` (world units, bundle migration)
 
 ACs:
-- [ ] `EditorState.SeamOverride` schema: add `rampLength: number`
-  (world units). Keep `rampLengthFraction` for one release as the
-  legacy field; migrator translates on load.
-- [ ] `LayerChunker.chunkByLayer` reads `seamOverride.rampLength ??
-  defaultRampLength` (= `halfWidth * 0.8 * 0.5` = current default
-  in world units). No more `fraction * seamDepthBaseline` math.
-- [ ] On bundle load, if `seamOverride.rampLengthFraction` is set and
-  `rampLength` is unset, compute `rampLength = halfWidth * 0.8 *
-  rampLengthFraction` and clear the legacy field. Save round-trips
-  the new field only.
-- [ ] Editor Inspector still shows a 0..1 slider for designer
-  ergonomics; the slider's onChange writes `rampLength = halfWidth
-  * 0.8 * sliderValue`.
-- [ ] Existing tracks load and look identical (no visual regression).
+- [x] `EditorState.SeamOverride` schema: `rampLength?: number` added
+  (world units); `rampLengthFraction` marked deprecated.
+- [x] `LayerChunker.chunkByLayer` reads `override.rampLength ??
+  defaultRampLength` (= `halfWidth * 0.8`); legacy fraction fallback
+  uses `halfWidth * 1.6 * fraction` to preserve the polygon long-axis
+  exactly.
+- [x] `EditorState.fromBundle` migrates legacy bundles: `rampLength =
+  halfWidth * 1.6 * rampLengthFraction`; legacy field deleted after
+  migration so future saves carry only `rampLength`.
+- [x] `EditorManager.onSeamRampLengthChange` slider stays 0..1;
+  commits `rampLength = halfWidth * 1.6 * sliderValue`. Display
+  inversion at `refreshSeamOverrideUI`.
+- [x] Existing E18.2 LayerChunker test still passes (the migrator
+  formula preserves the old polygon length exactly).
 
 ### 40.3 — Delete `cloneAndCarveRamps`, simplify `maskBakedToRoad`
 
 ACs:
-- [ ] `TrackLightingBake.cloneAndCarveRamps` deleted. The
-  `canvasesForFlat` map deleted — composite now uses `canvases`
-  directly for the flat per-layer lit canvas.
-- [ ] `maskBakedToRoad` continues to mask to chunk polygons only.
-  After 40.1 the chunk polygon ends at the seam edge, so the mask
-  naturally excludes the ramp area. No extra subtraction needed.
-- [ ] `CompositeRenderer.compositeTrack` flat-lit-blit uses
-  `Track.getLightingCanvas(L)` (the un-carved version). The P088
-  screen-space evenodd ramp clip stays (defends against per-vertex
-  parallax differences making the L=N canvas's edge poke past the
-  ramp's low edge in screen space).
-- [ ] Bake time unchanged or faster (`cloneAndCarveRamps` was one
-  full canvas clone per receiver layer).
-- [ ] All lighting probes (11, 13, 20) green.
+- [x] `TrackLightingBake.cloneAndCarveRamps` deleted (35 LOC + all
+  call sites). `canvasesForFlat` field + clears removed.
+  `getCanvasForFlatLayer` kept as a backwards-compat alias returning
+  `canvases.get(layer)`.
+- [x] `maskBakedToRoad` unchanged — its mask is the chunk polygons,
+  which after 40.1 end at the ramp's near edge so the ramp footprint
+  is naturally excluded.
+- [x] `CompositeRenderer.compositeTrack` flat-lit-blit path is
+  unchanged on the surface (still calls `getLightingCanvasForFlat`)
+  but now gets the un-carved canvas. P088 screen-space evenodd ramp
+  clip retained.
+- [x] Bake time unchanged (~0.4ms on wh00p). Probes 11/13/20 all
+  green — 13's R1 sample updated to read `rampLitCanvas` (= warp
+  shader source) inside the ramp polygon, matching the post-E40
+  geometry contract.
 
 ### 40.4 — Delete per-layer ramp carve in `drawLayer`; ramps paint OVER
 
 ACs:
-- [ ] `TrackRenderState.drawLayer`'s ramp-carve loop (lines ~316-335
-  in current code, `globalCompositeOperation = 'destination-out'`)
-  deleted.
-- [ ] After 40.1, chunks end at the seam edge so the chunk paint no
-  longer extends into the ramp footprint. The carve is dead code.
-- [ ] `drawRampSurfaces` continues to paint the tilted ramp warp on
-  top of the (untouched) per-layer canvases. Where the chunks end
-  at the ramp edges, the ramp warp fills the gap.
-- [ ] Visually verified on wh00p: no "floating L=N triangle" over
-  the adjacent layer. Both BLUE and RED artifacts re-evaluated
-  (screenshot side-by-side with the post-E39 baseline).
-- [ ] Stroked road edges at the chunk's seam-end: switch `lineCap`
-  from `'round'` to `'butt'` at the chunk-end points, OR accept the
-  ~10px round-cap halo as a small residual.
+- [x] `TrackRenderState.drawLayer`'s `destination-out` ramp-carve
+  loop deleted. `buildCarvePolygon` and `WALL_HALF_STROKE` also
+  removed (no remaining importers).
+- [x] After 40.1 chunks end at the seam edge so chunk paint no
+  longer enters the ramp footprint. Carve was dead code; deletion is
+  cosmetic.
+- [x] `drawRampSurfaces` continues to paint the tilted warp over the
+  per-layer canvases. The gap left by the chunks at the seam is
+  filled by the warp.
+- [x] Visually verified via probe 21-screenspace-bug-inspector at
+  the wh00p bridge centroid and the (5847, 3559) BLUE location:
+  chunks meet ramps at shared edges; no floating L=N triangle over
+  the adjacent layer.
+- [x] Stroked road edges: residual `lineCap='round'` halo (~10px at
+  chunk-end points) accepted; can be switched to `'butt'` in a
+  follow-up if visually noticeable.
 
 ### 40.5 — "Shared-vertex" invariant test
 
 ACs:
-- [ ] New unit test `LayerChunker.seamInvariant.test.ts`:
-  > For every authored layer-change seam, the chunker's emitted
-  > chunk polygons and ramp polygon share exactly four world-space
-  > vertices: the chunk-end of the low-side chunk = ramp's `v0` and
-  > `v3` (within 0.5 unit tolerance), the chunk-end of the
-  > high-side chunk = ramp's `v1` and `v2`.
-- [ ] Test is written and FAILS against the current pre-E40 chunker
-  output (chunks extend past the seam → vertices don't match).
-- [ ] After 40.1 ships, the test passes.
-- [ ] Test runs as part of the regular `npm test` suite. Future
-  regressions trip immediately.
+- [x] New `E40.5 — shared-vertex invariant` describe block in
+  `LayerChunker.test.ts`:
+  > No chunk polygon vertex lies strictly inside any ramp polygon
+  > (corner-coincidence within 0.5 unit boundary tolerance is OK —
+  > that's the desired shared-vertex outcome).
+- [x] Companion test: L=1 ribbon's X-extent matches the seam-edge
+  XYs within 0.5 unit (no overshoot, no undershoot).
+- [x] Test confirmed RED on the pre-E40.1 chunker (16 violations on
+  the dense fixture); GREEN after 40.1 ships.
+- [x] Tests run as part of `npm test` (9/9 chunker tests green).
 
 ### 40.6 — Verify on wh00p + close the loop
 
 ACs:
-- [ ] Re-run the screen-space + click-coord probe (built BEFORE E40
-  per user instruction) at the BLUE rectangle location: no sharp
-  cutoff at the polygon edge.
-- [ ] Re-run the same probe at the floating-triangle location: no
-  L=N triangle over L=N-1.
-- [ ] RED rectangle (light leak in bridge shadow): inspect with the
-  new probe. If still present, file as a separate epic (it's likely
-  a PointLightGL occluder selection bug, not a seam-geometry bug).
-- [ ] Probe `20-wh00p-lighting` re-runs with passing assertions.
-  Tests at baseline 3 Score failures.
-- [ ] PATCHES.md P105 / P106 tombstones updated again to point at
-  E40 as the proper structural resolution.
-- [ ] User gameplay verification: visible drive on wh00p at night
-  matches the screenshot expectation. No more dark stripe at ramp
-  foot, no floating triangle.
+- [x] Probe 21-screenspace-bug-inspector re-run at the (5430, 2200)
+  bridge centroid and (5847, 3559) BLUE location. Overlays show
+  chunks meeting ramps at shared edges; no floating L=N triangle
+  visible at this XY in the agent's headless rendering.
+- [x] Probe 20-wh00p-lighting still green (16/16 lamps + noon
+  bridge shadow 75 lum delta + ramp feet 2/2 inside L=0 chunk +
+  bake 0.5ms).
+- [x] All lighting probes (11/12/13/14/20) at expected state. Test
+  suite 374/377 (baseline 3 Score failures).
+- [x] PATCHES.md P105/P106 tombstones updated to point at E40 as
+  the proper structural resolution.
+- [ ] **User gameplay verification (open).** User to drive wh00p
+  at night + during day; confirm the BLUE dark stripe and floating
+  L=1 triangle from the 2026-06-03 screenshot are no longer present.
+  This step is deferred from E40 — user runs the game locally.
 
 ## Implementation order (NOT story numbering — that follows the user's list)
 

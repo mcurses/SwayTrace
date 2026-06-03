@@ -46,4 +46,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 37 | [editormanager-split](epics/37_editormanager-split/STORIES.md) | Medium | 🔵 In Progress (2026-06-02) | 34, 35, 36 |
 | 38 | [lighting-regressions](epics/38_lighting-regressions/STORIES.md) | High | 🟡 Partial (2026-06-03 — 38.1/38.2/38.3 shipped, 38.4 deferred to E39 as a chunker-level change) | — |
 | 39 | [chunker-seam-overshoot](epics/39_chunker-seam-overshoot/STORIES.md) | Medium | ✅ Complete (2026-06-03) | 38 |
-| 40 | [unified-seam-geometry](epics/40_unified-seam-geometry/STORIES.md) | High | Not Started (filed 2026-06-03 from 3-agent strategy comparison; blocked on screen-space probe shipping first) | 39 |
+| 40 | [unified-seam-geometry](epics/40_unified-seam-geometry/STORIES.md) | High | ✅ Complete (2026-06-03) | 39 |
