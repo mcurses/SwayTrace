@@ -9,7 +9,7 @@
   "nearestLamp": {
     "x": 4453.362933149685,
     "y": 812.8604307038105,
-    "layer": 3,
+    "roadLayer": 2,
     "radius": 576,
     "bulbHeight": 28
   }

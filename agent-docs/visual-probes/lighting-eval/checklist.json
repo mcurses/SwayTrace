@@ -51,10 +51,10 @@
     "id": "C2",
     "description": "midnight pixel under lamp brighter than 400u along road",
     "measured": {
-      "delta": 52,
+      "delta": 51,
       "on": {
         "r": 87,
-        "g": 81,
+        "g": 80,
         "b": 72,
         "a": 255
       },
@@ -162,8 +162,8 @@
     "id": "C7",
     "description": "rotating the car changes the on-car window pattern",
     "measured": {
-      "totalDiff": 155,
-      "perPixelDiffAvg": 1.9135802469135803,
+      "totalDiff": 171,
+      "perPixelDiffAvg": 2.111111111111111,
       "samples": 81
     },
     "threshold": {
@@ -237,14 +237,14 @@
           "a": 255
         },
         {
-          "r": 11,
-          "g": 13,
-          "b": 17,
+          "r": 4,
+          "g": 5,
+          "b": 7,
           "a": 255
         },
         {
-          "r": 1,
-          "g": 1,
+          "r": 2,
+          "g": 2,
           "b": 3,
           "a": 255
         }
@@ -259,15 +259,15 @@
     "id": "C9",
     "description": "brightness near lamp clearly higher than 320 units away",
     "measured": {
-      "lum0": 240,
+      "lum0": 239,
       "lum80": 235,
       "lum160": 291,
       "lum320": 228,
-      "drop0to320": 12,
+      "drop0to320": 11,
       "drop80to320": 7,
       "r0": {
         "r": 87,
-        "g": 81,
+        "g": 80,
         "b": 72,
         "a": 255
       },
@@ -300,17 +300,17 @@
     "id": "C5",
     "description": "bridge z-order (ramp-eval has no true crossing — DEFERRED)",
     "measured": {
-      "delta": 10,
+      "delta": 14,
       "onL2": {
-        "r": 37,
-        "g": 40,
-        "b": 53,
+        "r": 42,
+        "g": 45,
+        "b": 57,
         "a": 255
       },
       "onL0": {
-        "r": 41,
-        "g": 43,
-        "b": 56,
+        "r": 37,
+        "g": 40,
+        "b": 53,
         "a": 255
       },
       "lamp": {
