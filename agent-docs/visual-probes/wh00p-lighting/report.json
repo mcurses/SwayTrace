@@ -1,6 +1,123 @@
 {
   "bakeMs": 3.5,
   "rampLitOnLoadHasContent": true,
+  "rampPxAssertions": {
+    "overshootSamples": [
+      {
+        "sampleIdx": 38,
+        "x": 5192.115974121149,
+        "y": 2364.024205296706,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 39,
+        "x": 5287.803441303733,
+        "y": 2356.946148806617,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 40,
+        "x": 5383.396189016377,
+        "y": 2351.465197913207,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 41,
+        "x": 5478.701725860507,
+        "y": 2347.6611658060483,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 42,
+        "x": 5573.52756043754,
+        "y": 2345.613865674718,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 43,
+        "x": 5667.681201348902,
+        "y": 2345.4031107087885,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 44,
+        "x": 5760.97015719601,
+        "y": 2347.108714097835,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 45,
+        "x": 5853.201936580289,
+        "y": 2350.8104890314335,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 46,
+        "x": 5944.184048103158,
+        "y": 2356.5882486991577,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 47,
+        "x": 6033.724000366042,
+        "y": 2364.5218062905806,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 152,
+        "x": 5822.641626018051,
+        "y": 3513.3552903293703,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 153,
+        "x": 5833.270808487755,
+        "y": 3436.3550136622016,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 183,
+        "x": 4730.980986824775,
+        "y": 1199.0343540755107,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      },
+      {
+        "sampleIdx": 184,
+        "x": 4683.014771308671,
+        "y": 1185.84463969839,
+        "sampleLayer": 0,
+        "chunkIdx": 1,
+        "chunkLayer": 1
+      }
+    ],
+    "undershootSamples": []
+  },
   "wr": {
     "x": 283.87851858273825,
     "y": 265.72292293571843,
@@ -122,18 +239,18 @@
       "pixelAtLamp_L0": {
         "px": 1498,
         "py": 627,
-        "r": 255,
-        "g": 235,
-        "b": 160,
-        "a": 255
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
       },
       "pixelInward50_L0": {
         "px": 1501,
         "py": 615,
-        "r": 255,
-        "g": 228,
-        "b": 156,
-        "a": 255
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 0
       },
       "pixelAtLamp_L1": {
         "px": 1498,
@@ -952,9 +1069,9 @@
         "y": 346
       },
       "pixel": {
-        "r": 55,
-        "g": 51,
-        "b": 46,
+        "r": 29,
+        "g": 27,
+        "b": 25,
         "a": 255
       },
       "insideCanvas": true

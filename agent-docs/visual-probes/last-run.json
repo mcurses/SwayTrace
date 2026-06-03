@@ -1,23 +1,23 @@
 {
-  "at": "2026-06-03T11:42:04.047Z",
+  "at": "2026-06-03T12:16:01.355Z",
   "results": [
     {
       "name": "11-lighting-eval",
       "pass": true,
       "message": "12/12 assertions passed",
-      "durationMs": 765
+      "durationMs": 647
     },
     {
       "name": "13-ramp-lighting",
       "pass": true,
       "message": "3/3 assertions passed",
-      "durationMs": 435
+      "durationMs": 456
     },
     {
       "name": "20-wh00p-lighting",
       "pass": true,
-      "message": "16/16 L=0 lamps lit; rampLitCanvas after load: OK; bake 3.5ms",
-      "durationMs": 564
+      "message": "15/16 L=0 lamps lit; rampLitCanvas after load: OK; render-poly overshoot samples: 14; render-poly undershoot samples: 0; bake 3.5ms",
+      "durationMs": 569
     }
   ]
 }
