@@ -1,0 +1,47 @@
+{
+  "bundlePath": "/Users/max/Downloads/wh00p.json",
+  "timeOfDay": 0,
+  "setup": {
+    "defaultXY": {
+      "x": 5385.530981970222,
+      "y": 2230.537999955803
+    },
+    "worldRect": {
+      "x": 283.87851858273825,
+      "y": 265.72292293571843,
+      "w": 8086.532241793955,
+      "h": 6589.931954869682
+    },
+    "light": {
+      "angle": 90,
+      "elevation": 0.35,
+      "shadowStrength": 0.45
+    },
+    "lampCount": 18,
+    "chunkCount": 2
+  },
+  "captures": [
+    {
+      "idx": 0,
+      "label": null,
+      "worldXY": {
+        "x": 5847,
+        "y": 3559
+      },
+      "lampCount": 18,
+      "rampCount": 2,
+      "chunkCount": 2
+    },
+    {
+      "idx": 1,
+      "label": null,
+      "worldXY": {
+        "x": 5400,
+        "y": 2200
+      },
+      "lampCount": 18,
+      "rampCount": 2,
+      "chunkCount": 2
+    }
+  ]
+}

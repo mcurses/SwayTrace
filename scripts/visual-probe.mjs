@@ -33,6 +33,9 @@ const OUT_DIR = path.join(REPO_ROOT, 'agent-docs/visual-probes');
 
 const HEADED = process.argv.includes('--headed');
 const probeFilter = process.argv.slice(2).filter(a => !a.startsWith('--'));
+// All remaining --key=value (and --flag) args are forwarded to each probe
+// as probeArgs. The harness's own flag --headed is stripped.
+const probeArgs = process.argv.slice(2).filter(a => a.startsWith('--') && a !== '--headed');
 
 const DEV_PORT = 9000;
 const GAME_PORT = 3000;
@@ -157,7 +160,7 @@ async function main() {
             try {
                 // Test isolation: reset per-frame state so probes don't pollute each other.
                 await page.evaluate(() => window.__SWAYTRACE_AGENT__?.resetLayerStates?.());
-                const result = await probe.run({ page, outDir: OUT_DIR, browser });
+                const result = await probe.run({ page, outDir: OUT_DIR, browser, probeArgs });
                 const dur = Date.now() - probeStart;
                 if (result?.pass) {
                     console.log(`  ✓ PASS (${dur}ms) ${result.message ?? ''}`);

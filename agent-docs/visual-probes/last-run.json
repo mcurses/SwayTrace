@@ -1,11 +1,11 @@
 {
-  "at": "2026-06-03T14:44:37.257Z",
+  "at": "2026-06-03T20:11:38.768Z",
   "results": [
     {
-      "name": "20-wh00p-lighting",
+      "name": "21-screenspace-bug-inspector",
       "pass": true,
-      "message": "16/16 L=0 lamps lit; rampLitCanvas after load: OK; noon bridge shadow: darkest road pixel 75 lum below ref (OK); ramp feet inside L=0 chunk (E39.2): 2/2 (OK); bake 0.7ms",
-      "durationMs": 1195
+      "message": "2 capture(s) at (5847,3559) (5400,2200) — see /Users/max/code/SwayTrace/agent-docs/visual-probes/screenspace-bug-inspector",
+      "durationMs": 541
     }
   ]
 }
