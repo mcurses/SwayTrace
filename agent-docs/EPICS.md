@@ -47,4 +47,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 38 | [lighting-regressions](epics/38_lighting-regressions/STORIES.md) | High | 🟡 Partial (2026-06-03 — 38.1/38.2/38.3 shipped, 38.4 deferred to E39 as a chunker-level change) | — |
 | 39 | [chunker-seam-overshoot](epics/39_chunker-seam-overshoot/STORIES.md) | Medium | ✅ Complete (2026-06-03) | 38 |
 | 40 | [unified-seam-geometry](epics/40_unified-seam-geometry/STORIES.md) | High | ✅ Complete (2026-06-03) | 39 |
-| 41 | [curved-seam-geometry](epics/41_curved-seam-geometry/STORIES.md) | High | Not Started (filed 2026-06-03 — E40 straight-line extrapolation breaks shared-vertex invariant on curves; arc-walk + parallelogram fix) | 40 |
+| 41 | [curved-seam-geometry](epics/41_curved-seam-geometry/STORIES.md) | High | ✅ Complete (2026-06-03) | 40 |

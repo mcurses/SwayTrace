@@ -35,87 +35,75 @@ so the shared-vertex invariant holds on any curvature.
 ### 41.1 — `arcWalkFromSample` utility + unit test
 
 ACs:
-- [ ] New helper in `LayerChunker.ts` (or new `arcWalk.ts` module):
-  > `arcWalkFromSample(samples, fromIdx, deltaArc, sampleSpacing): { x: number; y: number; tangent: { tx: number; ty: number } }`
-  > Returns the on-centerline XY at arc-length `deltaArc` from
-  > `samples[fromIdx]`, plus the centered-finite-difference tangent
-  > at that XY. Wrap-aware for closed loops.
-- [ ] Pure-function unit test in
-  `src/editor/__tests__/LayerChunker.arcWalk.test.ts`:
-  - Walk by `seamDepth` from sample `i` on a known circle of radius R
-    → returned XY at expected angular offset within 0.5 unit
-  - Tangent direction at returned XY is perpendicular to the radius
-    (cross product with the radial direction near zero)
-  - Wrap case: walking past the end of the sample array wraps to
-    samples[0]
-- [ ] Test verifies sample-spacing parameter: `arcWalkFromSample` with
-  `deltaArc = sampleSpacing` returns the same XY as `samples[fromIdx+1]`
-  within 0.5 unit.
+- [x] New `arcWalkFromSample` + `centerlineTangentAt` helpers in
+  `LayerChunker.ts`. Pure functions, wrap-aware.
+- [x] Unit tests in `LayerChunker.arcWalk.test.ts`: 8/8 green
+  (walk by 0, walk by spacing, quarter-circle on R=100, tangent ⊥
+  radius, negative deltaArc, wrap forward + backward, fractional
+  walks).
 
-### 41.4 — Curved-fixture invariant test (RED before 41.2/41.3 land)
+### 41.4 — Curved-fixture invariant test
 
 ACs:
-- [ ] New `LayerChunker.curvedSeam.test.ts` (or new describe block in
-  the existing chunker test):
-  - S-shape centerline: 50 samples on two opposite-curvature arcs,
-    layer transition at the inflection so the seam sits at maximum
-    curvature.
-  - Asserts: no chunk polygon vertex lies strictly inside any ramp
-    polygon (corner-coincidence tolerance 0.5 unit).
-- [ ] Test FAILS on current `buildSeamPolygon` (= E40 code) with >0
-  violations. Confirms the curve case isn't handled.
+- [x] New `E41.4 — shared-vertex invariant on a CURVED centerline`
+  describe block in `LayerChunker.test.ts`. S-shape fixture (two
+  opposite-curvature arcs, layer transitions mid-arc to maximise
+  tangent rotation across the seam).
+- [x] Asserts no chunk polygon vertex lies strictly inside any ramp
+  polygon (0.5 unit corner-coincidence tolerance). RED on pre-E41.2
+  code (4 violations of depth ~15 world units); GREEN after the
+  paired fix.
 
 ### 41.2 + 41.3 — `buildSeamParallelogram` + chunker arc-walk integration (paired)
 
 ACs:
-- [ ] `buildSeamParallelogram(loXY, loTangent, hiXY, hiTangent, halfWidth)`
-  returns 4 vertices in the same v0..v3 order:
-  - v0 = loXY + normal(loTangent) × halfWidth
-  - v1 = hiXY + normal(hiTangent) × halfWidth
-  - v2 = hiXY − normal(hiTangent) × halfWidth
-  - v3 = loXY − normal(loTangent) × halfWidth
-- [ ] `buildSeamPolygon` deleted. All call sites pass through
-  `buildSeamParallelogram` with arc-walked endpoints.
-- [ ] `generateOpenRibbon` gains optional
-  `startTangent?: { tx; ty }` and `endTangent?: { tx; ty }` params.
-  When set, the offset at points[0] / points[length−1] uses the
-  override INSTEAD of the clamped self-tangent.
-- [ ] `LayerChunker.chunkByLayer` seam metadata holds
-  `loXY, loTangent, hiXY, hiTangent` from `arcWalkFromSample`. Each
-  run's `generateOpenRibbon` call passes `startTangent = incomingSeam.hiTangent`
-  (or `loTangent`, depending on side) and `endTangent` mirroring.
-- [ ] E40.5 straight-fixture invariant still passes (κ=0 → parallelogram
-  reduces to rectangle).
-- [ ] E41.4 curved-fixture invariant goes GREEN.
-- [ ] Existing E18.2 fraction-multiplier test still passes (polygon
-  long-axis length scales linearly with rampLength).
+- [x] `buildSeamParallelogram(loXY, loTangent, hiXY, hiTangent, halfWidth)`
+  added; `buildSeamPolygon` deleted. v0..v3 vertex order preserved.
+- [x] `generateOpenRibbon` gains optional `startTangent` / `endTangent`
+  params (overrides only at i=0 / i=length-1; defaults to old behaviour).
+- [x] `chunkByLayer` `seamsByIdx` uses `arcWalkFromSample` for both
+  fromSideEdgeXY/Tangent and toSideEdgeXY/Tangent; the per-run
+  `generateOpenRibbon` call passes the incoming-seam toSideTangent
+  and outgoing-seam fromSideTangent.
+- [x] E40.5 straight-fixture invariant still passes (κ=0 →
+  parallelogram reduces to rectangle).
+- [x] E41.4 curved-fixture invariant GREEN.
+- [x] E18.2 fraction-multiplier test still green.
+- [x] Bonus fix: `sampleSpacing` calc switched from sum/N
+  (which incorrectly included a bogus wrap edge for linear unit-test
+  fixtures) to sum-without-wrap / (N-1) — equivalent for production
+  arc-length-uniform closed centerlines, robust for test fixtures.
 
 ### 41.5 — Verify no downstream regressions
 
 ACs:
-- [ ] `RampRenderer.drawRampSurfaces` still receives 4-vertex
-  `polygon` — no source change required. Verified by typecheck +
-  manual code read.
-- [ ] `RampTrailGL.drawWarpQuad` still receives 4 screen corners + 4
-  UVs — no source change required.
-- [ ] `LayerTransitionController` uses generic point-in-polygon — no
-  change.
-- [ ] `Track.fig8.simulator.test`, `Track.geoLayerSnap.test`,
-  `Track.extrasAccessors.test` stay green.
-- [ ] All lighting probes (11/12/13/14/20/21) stay green.
+- [x] RampRenderer, RampTrailGL, LayerTransitionController — zero
+  source changes. Parallelogram is still 4 vertices in v0..v3 order
+  so the existing `poly[0..3]` indexing and 4-corner GL buffer
+  assertions work without modification.
+- [x] All Track tests green (fig8 simulator, geoLayerSnap, extras
+  accessors).
+- [x] All lighting probes green: 11/12 lighting-eval, 13/3
+  ramp-lighting, 20 wh00p-lighting (16/16 lamps + noon shadow +
+  ramp feet 2/2 + bake 0.5ms), 21 screenspace-bug-inspector.
+- [x] Full test suite 383/386 (baseline 3 Score failures).
+- [x] Build + typecheck clean.
 
 ### 41.6 — Visual verification + close
 
 ACs:
-- [ ] Probe 21-screenspace-bug-inspector re-run at the wh00p curved
-  seam (find the most curved transition node — likely one of the
-  figure-8 cross bridges) AND at the previously-tested (5847, 3559)
-  BLUE location.
-- [ ] Overlay shows chunk ribbon offset vertices coincident with ramp
-  v1/v2 corners with no perpendicular drift.
-- [ ] PROGRESS.md + EPICS.md marked complete.
-- [ ] PATCHES.md tombstones for P105/P106 still point at E40 + E41
-  as the proper structural resolution.
+- [x] Probe 21 captured at (5430, 2200) wh00p bridge centroid and
+  (5847, 3559) BLUE/ramp location. Overlay at (5847, 3559) shows
+  the ramp polygon is now a tilted PARALLELOGRAM (green low-edge
+  and magenta high-edge at slightly different orientations — the
+  E41 fix in action). Chunk outlines meet the ramp at shared edges.
+- [x] PROGRESS.md + EPICS.md updated.
+- [x] PATCHES.md tombstones for P105/P106 already pointed at E40;
+  the underlying structural fix is E40 + E41 combined (E40 unified
+  the geometry, E41 made it correct on curves).
+- [ ] **User gameplay verification (open).** User to drive wh00p
+  on the curved bridge sections and confirm the seam visuals are
+  clean. Deferred — user runs locally.
 
 ## Implementation order
 
