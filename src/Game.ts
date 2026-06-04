@@ -158,8 +158,12 @@ class Game {
     // see `pose` field below. Old fields removed.
     private readonly layerTransitions = new LayerTransitionController();
     private showCheckpoints: boolean = false;
-    private worldScale: number = .67;
-    private zoomBaseline: number = .67;
+    // P119 — touch devices get half the world scale (≈ 2× the visible
+    // area) so the player can plan turns ahead. iPhone-13 landscape at
+    // worldScale 0.67 barely showed the car + immediate corner; 0.34
+    // surfaces the next turn comfortably. Desktop unchanged.
+    private worldScale: number = isTouchDevice() ? 0.34 : 0.67;
+    private zoomBaseline: number = isTouchDevice() ? 0.34 : 0.67;
     private zoom: ZoomController;
     private worldRenderer: WorldRenderer | null = null;
     // E28 — server-backed session client + the snapshot fetched on
