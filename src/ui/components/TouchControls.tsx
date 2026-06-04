@@ -3,12 +3,11 @@ import { InputController } from '../../InputController';
 import { computeJoystick, applyDeadZone, JoystickOutput } from '../../runtime/touch/joystickMath';
 
 /**
- * P111 — touch controls overlay for mobile racing.
+ * P112 — touch controls overlay for mobile racing.
  *   - RIGHT thumb: floating joystick (tap-anywhere-in-right-half).
  *     Steering = joystick X (left/right). Throttle = -joystick Y
- *     (push up to accelerate). Pushing down on the joystick does
- *     nothing — braking is the dedicated button.
- *   - LEFT thumb: BRAKE (large round) + HANDBRAKE (smaller).
+ *     (push up to accelerate). Brake = +joystick Y (push down to brake).
+ *   - LEFT thumb: HANDBRAKE — the big red button.
  *
  * Design notes:
  * - `touch-action: none` on every interactive surface so the browser
@@ -22,8 +21,7 @@ import { computeJoystick, applyDeadZone, JoystickOutput } from '../../runtime/to
 const JOYSTICK_RADIUS = 60;       // world units of the joystick base
 const STICK_RADIUS = 28;          // inner stick draw radius
 const DEAD_ZONE = 0.12;
-const BRAKE_BUTTON_SIZE = 110;
-const HANDBRAKE_BUTTON_SIZE = 64;
+const HANDBRAKE_BUTTON_SIZE = 110;
 
 interface JoystickState {
     active: boolean;
@@ -46,7 +44,6 @@ interface TouchControlsProps {
 
 export default function TouchControls({ inputController, onFirstTouch }: TouchControlsProps) {
     const [joy, setJoy] = useState<JoystickState>(INITIAL_JOY);
-    const [brakeDown, setBrakeDown] = useState(false);
     const [hbDown, setHbDown] = useState(false);
     const firedFirstTouch = useRef(false);
 
@@ -62,16 +59,18 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                 DEAD_ZONE,
             )
             : { x: 0, y: 0, magnitude: 0, stickX: 0, stickY: 0 };
-        // P111 — throttle = push UP on the stick. Screen Y is positive-down,
-        // so "up" is negative Y; clamp to [0, 1] (pushing down is a no-op).
+        // P112 — both throttle and brake come from the joystick's Y axis.
+        // Screen Y is positive-down, so "up" is negative Y (throttle) and
+        // "down" is positive Y (brake). Magnitudes clamp to [0, 1].
         const throttleFromStick = stick.y < 0 ? Math.min(1, -stick.y) : 0;
+        const brakeFromStick = stick.y > 0 ? Math.min(1, stick.y) : 0;
         inputController.setAnalog({
             steer: stick.x,
             throttle: throttleFromStick,
-            brake: brakeDown ? 1 : 0,
+            brake: brakeFromStick,
             handbrake: hbDown ? 1 : 0,
         });
-    }, [joy, brakeDown, hbDown, inputController]);
+    }, [joy, hbDown, inputController]);
 
     const fireFirstTouch = () => {
         if (firedFirstTouch.current) return;
@@ -123,7 +122,6 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
         onPointerLeave: () => setter(false),
     });
 
-    const brakeHandlers = makeButtonHandlers(setBrakeDown);
     const hbHandlers = makeButtonHandlers(setHbDown);
 
     return (
@@ -186,62 +184,31 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                 </>
             )}
 
-            {/* P111 — left-side button cluster: BRAKE + HANDBRAKE. */}
+            {/* P112 — left-side: single big red HANDBRAKE button. */}
             <div
+                data-testid="btn-handbrake"
+                {...hbHandlers}
                 style={{
                     position: 'absolute',
                     left: 'calc(env(safe-area-inset-left, 0px) + 18px)',
                     bottom: 'calc(env(safe-area-inset-bottom, 0px) + 28px)',
+                    width: HANDBRAKE_BUTTON_SIZE,
+                    height: HANDBRAKE_BUTTON_SIZE,
+                    borderRadius: '50%',
+                    background: hbDown ? 'rgba(255,90,90,0.85)' : 'rgba(255,90,90,0.35)',
+                    border: '2px solid rgba(255,90,90,0.85)',
+                    color: '#fff',
+                    fontFamily: 'Orbitron, sans-serif',
+                    fontWeight: 700,
+                    fontSize: 16,
                     display: 'flex',
-                    alignItems: 'flex-end',
-                    gap: 14,
-                    pointerEvents: 'none',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    pointerEvents: 'auto',
+                    touchAction: 'none',
                 }}
             >
-                <div
-                    data-testid="btn-brake"
-                    {...brakeHandlers}
-                    style={{
-                        width: BRAKE_BUTTON_SIZE,
-                        height: BRAKE_BUTTON_SIZE,
-                        borderRadius: '50%',
-                        background: brakeDown ? 'rgba(255,90,90,0.85)' : 'rgba(255,90,90,0.35)',
-                        border: '2px solid rgba(255,90,90,0.85)',
-                        color: '#fff',
-                        fontFamily: 'Orbitron, sans-serif',
-                        fontWeight: 700,
-                        fontSize: 16,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        pointerEvents: 'auto',
-                        touchAction: 'none',
-                    }}
-                >
-                    BRAKE
-                </div>
-                <div
-                    data-testid="btn-handbrake"
-                    {...hbHandlers}
-                    style={{
-                        width: HANDBRAKE_BUTTON_SIZE,
-                        height: HANDBRAKE_BUTTON_SIZE,
-                        borderRadius: '50%',
-                        background: hbDown ? 'rgba(255,200,80,0.85)' : 'rgba(255,200,80,0.30)',
-                        border: '2px solid rgba(255,200,80,0.85)',
-                        color: '#000',
-                        fontFamily: 'Orbitron, sans-serif',
-                        fontWeight: 700,
-                        fontSize: 12,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        pointerEvents: 'auto',
-                        touchAction: 'none',
-                    }}
-                >
-                    HB
-                </div>
+                HB
             </div>
         </div>
     );
