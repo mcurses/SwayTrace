@@ -71,6 +71,22 @@ export default class MiniMap {
                     }
                 }
             }
+            // E41-followup — also fill ramp polygons so the minimap
+            // shows a continuous track ribbon. After E40 chunks end
+            // exactly at the ramp's near edge, so without this fill
+            // there's a visible gap at every layer transition.
+            const ramps = this.track.getRampPolygons();
+            for (const ramp of ramps) {
+                const p = ramp.polygon;
+                if (p.length < 3) continue;
+                ctx.beginPath();
+                ctx.moveTo(p[0][0] * this.scale, p[0][1] * this.scale);
+                for (let j = 1; j < p.length; j++) {
+                    ctx.lineTo(p[j][0] * this.scale, p[j][1] * this.scale);
+                }
+                ctx.closePath();
+                ctx.fill();
+            }
             return;
         }
 

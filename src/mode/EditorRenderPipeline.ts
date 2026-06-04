@@ -112,6 +112,7 @@ export class EditorRenderPipeline {
         // 1. Compute chunk regions if the track has any layered nodes.
         const hasLayered = state.centerPath.some(n => (n.layer ?? 0) !== 0);
         let chunkedRegions: TrackRegion[] = [];
+        let autoTransitions: import('../editor/EditorState').LayerTransition[] = [];
         if (hasLayered && state.centerPath.length >= 2 && this.s.editorPath) {
             this.s.editorPath.setNodes(state.centerPath);
             const samples = this.s.editorPath.resampleWithParams(state.resampleN);
@@ -120,7 +121,7 @@ export class EditorRenderPipeline {
                     const idx = Math.min(state.widthProfile.length - 1, i);
                     return state.widthProfile[idx] ?? 1;
                 });
-                const { extraRegions } = chunkByLayer({
+                const result = chunkByLayer({
                     centerPath: state.centerPath,
                     samples,
                     defaultWidth: state.defaultWidth,
@@ -128,7 +129,8 @@ export class EditorRenderPipeline {
                     seamOverrides: state.seamOverrides,
                     nodeArcLengthFractions: this.s.editorPath.getNodeArcLengthFractions(),
                 });
-                chunkedRegions = extraRegions;
+                chunkedRegions = result.extraRegions;
+                autoTransitions = result.autoTransitions;
             }
         }
         // Keep `lastChunkedRegions` in sync so depth HUD + cross-section
@@ -149,10 +151,27 @@ export class EditorRenderPipeline {
             arr.push(region);
         }
 
-        // 3. Sorted layer list (union of blob + region layers).
+        // Ramps painted at their LOW-side layer (= the from-layer
+        // when going up, = the to-layer when coming down). This
+        // matches the runtime's compositing order: the ramp surface
+        // visually rises from the low side, and at the low layer's
+        // paint pass the ramp area is filled (then the high-layer
+        // chunk paints OVER the ramp at its higher parallax). A bit
+        // imprecise vs. the runtime's tilted warp but it makes the
+        // ramp clearly visible in the editor + reads like a road.
+        const rampsByLowLayer = new Map<number, typeof autoTransitions>();
+        for (const t of autoTransitions) {
+            const lo = Math.min(t.fromLayer, t.toLayer);
+            let arr = rampsByLowLayer.get(lo);
+            if (!arr) { arr = []; rampsByLowLayer.set(lo, arr); }
+            arr.push(t);
+        }
+
+        // 3. Sorted layer list (union of blob + region + ramp layers).
         const layerSet = new Set<number>();
         for (const L of blobsByLayer.keys()) layerSet.add(L);
         for (const L of regionsByLayer.keys()) layerSet.add(L);
+        for (const L of rampsByLowLayer.keys()) layerSet.add(L);
         const layers = [...layerSet].sort((a, b) => a - b);
 
         const scale = this.s.editorViewport.getTransform().scale;
@@ -201,6 +220,54 @@ export class EditorRenderPipeline {
                         ctx.stroke();
                     }
                 }
+                ctx.restore();
+            }
+
+            // 4a-bis. Ramp polygons whose low side == L. After E40
+            // the chunker ends each chunk EXACTLY at the ramp's near
+            // edge (no overlap), so without this fill there's a
+            // visible gap in the editor between the two adjacent
+            // chunks. Paint each ramp with a faint stripe pattern
+            // (diagonal gradient from low-layer fill to high-layer
+            // fill) so it reads as a transition AND so the author
+            // can see the seam polygon they've authored.
+            for (const ramp of rampsByLowLayer.get(L) ?? []) {
+                const lo = Math.min(ramp.fromLayer, ramp.toLayer);
+                const hi = Math.max(ramp.fromLayer, ramp.toLayer);
+                const effLo = this.s.layerPanel?.getEffectiveState(lo);
+                const effHi = this.s.layerPanel?.getEffectiveState(hi);
+                // Skip only if BOTH adjacent layers are hidden.
+                if (effLo && !effLo.visible && effHi && !effHi.visible) continue;
+                const op = (effLo?.opacity ?? 1);
+                const fillLo = layerFill(lo, 0.22 * op);
+                const fillHi = layerFill(hi, 0.22 * op);
+                const strokeHi = layerStroke(hi);
+                const p = ramp.polygon;
+                if (p.length < 4) continue;
+                ctx.save();
+                if (this.s.previewMode) ctx.translate(0, -lo * liftWorld);
+                // Gradient from low-side mid (v0-v3 midpoint) to
+                // high-side mid (v1-v2 midpoint).
+                const loMid = { x: (p[0][0] + p[3][0]) * 0.5, y: (p[0][1] + p[3][1]) * 0.5 };
+                const hiMid = { x: (p[1][0] + p[2][0]) * 0.5, y: (p[1][1] + p[2][1]) * 0.5 };
+                const grad = ctx.createLinearGradient(loMid.x, loMid.y, hiMid.x, hiMid.y);
+                grad.addColorStop(0, fillLo);
+                grad.addColorStop(1, fillHi);
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.moveTo(p[0][0], p[0][1]);
+                for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]);
+                ctx.closePath();
+                ctx.fill();
+                // Stroke the high-side edge so the seam-end is visible.
+                ctx.strokeStyle = strokeHi;
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([6, 4]);
+                ctx.beginPath();
+                ctx.moveTo(p[1][0], p[1][1]);
+                ctx.lineTo(p[2][0], p[2][1]);
+                ctx.stroke();
+                ctx.setLineDash([]);
                 ctx.restore();
             }
 
