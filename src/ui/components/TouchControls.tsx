@@ -3,19 +3,18 @@ import { InputController } from '../../InputController';
 import { computeJoystick, applyDeadZone, JoystickOutput } from '../../runtime/touch/joystickMath';
 
 /**
- * E42.3 — touch controls overlay for mobile racing. Left thumb: a
- * floating virtual joystick (tap-anywhere-in-left-half to spawn).
- * Right thumb: GAS + BRAKE buttons + a smaller HANDBRAKE. Outputs
- * feed `inputController.setAnalog(...)` so the car drives off the
- * same pipeline as keyboard.
+ * P111 — touch controls overlay for mobile racing.
+ *   - RIGHT thumb: floating joystick (tap-anywhere-in-right-half).
+ *     Steering = joystick X (left/right). Throttle = -joystick Y
+ *     (push up to accelerate). Pushing down on the joystick does
+ *     nothing — braking is the dedicated button.
+ *   - LEFT thumb: BRAKE (large round) + HANDBRAKE (smaller).
  *
  * Design notes:
  * - `touch-action: none` on every interactive surface so the browser
  *   doesn't swipe-scroll or zoom while the player drives.
  * - Floating joystick reduces thumb travel — the player can hold
- *   their thumb anywhere on the left and the stick anchors there.
- * - GAS / BRAKE are large round buttons (≥ 96 px) so they're hit-
- *   able without looking down.
+ *   their thumb anywhere on the right and the stick anchors there.
  * - The overlay's outer div has `pointer-events: none`; only the
  *   interactive surfaces re-enable it.
  */
@@ -23,7 +22,6 @@ import { computeJoystick, applyDeadZone, JoystickOutput } from '../../runtime/to
 const JOYSTICK_RADIUS = 60;       // world units of the joystick base
 const STICK_RADIUS = 28;          // inner stick draw radius
 const DEAD_ZONE = 0.12;
-const GAS_BUTTON_SIZE = 110;
 const BRAKE_BUTTON_SIZE = 110;
 const HANDBRAKE_BUTTON_SIZE = 64;
 
@@ -48,7 +46,6 @@ interface TouchControlsProps {
 
 export default function TouchControls({ inputController, onFirstTouch }: TouchControlsProps) {
     const [joy, setJoy] = useState<JoystickState>(INITIAL_JOY);
-    const [gasDown, setGasDown] = useState(false);
     const [brakeDown, setBrakeDown] = useState(false);
     const [hbDown, setHbDown] = useState(false);
     const firedFirstTouch = useRef(false);
@@ -65,13 +62,16 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                 DEAD_ZONE,
             )
             : { x: 0, y: 0, magnitude: 0, stickX: 0, stickY: 0 };
+        // P111 — throttle = push UP on the stick. Screen Y is positive-down,
+        // so "up" is negative Y; clamp to [0, 1] (pushing down is a no-op).
+        const throttleFromStick = stick.y < 0 ? Math.min(1, -stick.y) : 0;
         inputController.setAnalog({
             steer: stick.x,
-            throttle: gasDown ? 1 : 0,
+            throttle: throttleFromStick,
             brake: brakeDown ? 1 : 0,
             handbrake: hbDown ? 1 : 0,
         });
-    }, [joy, gasDown, brakeDown, hbDown, inputController]);
+    }, [joy, brakeDown, hbDown, inputController]);
 
     const fireFirstTouch = () => {
         if (firedFirstTouch.current) return;
@@ -123,7 +123,6 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
         onPointerLeave: () => setter(false),
     });
 
-    const gasHandlers = makeButtonHandlers(setGasDown);
     const brakeHandlers = makeButtonHandlers(setBrakeDown);
     const hbHandlers = makeButtonHandlers(setHbDown);
 
@@ -140,7 +139,7 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                 WebkitUserSelect: 'none',
             }}
         >
-            {/* Joystick capture zone — left half of the screen */}
+            {/* P111 — joystick capture zone moved to the RIGHT half. */}
             <div
                 data-testid="joy-zone"
                 onPointerDown={onJoyPointerDown}
@@ -149,7 +148,7 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                 onPointerCancel={onJoyPointerUp}
                 style={{
                     position: 'absolute',
-                    left: 0, top: 0,
+                    right: 0, top: 0,
                     width: '50%', height: '100%',
                     pointerEvents: 'auto',
                     touchAction: 'none',
@@ -187,11 +186,11 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                 </>
             )}
 
-            {/* Right-side button cluster */}
+            {/* P111 — left-side button cluster: BRAKE + HANDBRAKE. */}
             <div
                 style={{
                     position: 'absolute',
-                    right: 'calc(env(safe-area-inset-right, 0px) + 18px)',
+                    left: 'calc(env(safe-area-inset-left, 0px) + 18px)',
                     bottom: 'calc(env(safe-area-inset-bottom, 0px) + 28px)',
                     display: 'flex',
                     alignItems: 'flex-end',
@@ -199,28 +198,6 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                     pointerEvents: 'none',
                 }}
             >
-                <div
-                    data-testid="btn-handbrake"
-                    {...hbHandlers}
-                    style={{
-                        width: HANDBRAKE_BUTTON_SIZE,
-                        height: HANDBRAKE_BUTTON_SIZE,
-                        borderRadius: '50%',
-                        background: hbDown ? 'rgba(255,200,80,0.85)' : 'rgba(255,200,80,0.30)',
-                        border: '2px solid rgba(255,200,80,0.85)',
-                        color: '#000',
-                        fontFamily: 'Orbitron, sans-serif',
-                        fontWeight: 700,
-                        fontSize: 12,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        pointerEvents: 'auto',
-                        touchAction: 'none',
-                    }}
-                >
-                    HB
-                </div>
                 <div
                     data-testid="btn-brake"
                     {...brakeHandlers}
@@ -244,18 +221,18 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                     BRAKE
                 </div>
                 <div
-                    data-testid="btn-gas"
-                    {...gasHandlers}
+                    data-testid="btn-handbrake"
+                    {...hbHandlers}
                     style={{
-                        width: GAS_BUTTON_SIZE,
-                        height: GAS_BUTTON_SIZE,
+                        width: HANDBRAKE_BUTTON_SIZE,
+                        height: HANDBRAKE_BUTTON_SIZE,
                         borderRadius: '50%',
-                        background: gasDown ? 'rgba(80,220,120,0.85)' : 'rgba(80,220,120,0.35)',
-                        border: '2px solid rgba(80,220,120,0.85)',
-                        color: '#fff',
+                        background: hbDown ? 'rgba(255,200,80,0.85)' : 'rgba(255,200,80,0.30)',
+                        border: '2px solid rgba(255,200,80,0.85)',
+                        color: '#000',
                         fontFamily: 'Orbitron, sans-serif',
                         fontWeight: 700,
-                        fontSize: 18,
+                        fontSize: 12,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -263,7 +240,7 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                         touchAction: 'none',
                     }}
                 >
-                    GAS
+                    HB
                 </div>
             </div>
         </div>
