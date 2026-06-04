@@ -59,15 +59,19 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                 DEAD_ZONE,
             )
             : { x: 0, y: 0, magnitude: 0, stickX: 0, stickY: 0 };
-        // P112 — both throttle and brake come from the joystick's Y axis.
-        // Screen Y is positive-down, so "up" is negative Y (throttle) and
-        // "down" is positive Y (brake). Magnitudes clamp to [0, 1].
-        const throttleFromStick = stick.y < 0 ? Math.min(1, -stick.y) : 0;
-        const brakeFromStick = stick.y > 0 ? Math.min(1, stick.y) : 0;
+        // P118 — absolute-direction steering. The joystick vector points
+        // where the player wants the car to GO in world space (push UP
+        // → car turns to face up + accelerates UP); the GameLoopDriver
+        // converts (aimX, aimY) + carAngle into steer + throttle each
+        // frame. We zero the legacy stick-driven steer/throttle/brake
+        // fields so they don't double-count with the absolute path.
         inputController.setAnalog({
-            steer: stick.x,
-            throttle: throttleFromStick,
-            brake: brakeFromStick,
+            steer: 0,
+            throttle: 0,
+            brake: 0,
+            aimX: stick.x,
+            aimY: stick.y,
+            aimMagnitude: stick.magnitude,
             handbrake: hbDown ? 1 : 0,
         });
     }, [joy, hbDown, inputController]);

@@ -5,7 +5,7 @@ const noKeyboard: Actions = {
     ACCELERATE: false, BRAKE: false, LEFT: false, RIGHT: false,
     HANDBRAKE: false, BOOST: false,
 };
-const zeroAnalog: AnalogActions = { steer: 0, throttle: 0, brake: 0, handbrake: 0 };
+const zeroAnalog: AnalogActions = { steer: 0, throttle: 0, brake: 0, handbrake: 0, aimX: 0, aimY: 0, aimMagnitude: 0 };
 
 describe('mergeActionsToKeys — keyboard path (analog all zero)', () => {
     test('all keys off → all magnitudes zero', () => {
@@ -50,7 +50,7 @@ describe('mergeActionsToKeys — analog path overrides keyboard', () => {
     });
 
     test('clamps out-of-range analog values', () => {
-        const k = mergeActionsToKeys(noKeyboard, { steer: 5, throttle: 2, brake: -1, handbrake: -0.5 });
+        const k = mergeActionsToKeys(noKeyboard, { steer: 5, throttle: 2, brake: -1, handbrake: -0.5, aimX: 0, aimY: 0, aimMagnitude: 0 });
         expect(k.ArrowRight).toBe(1);   // clamp(+5, -1, +1) = +1
         expect(k.ArrowUp).toBe(1);      // clamp(2, 0, 1) = 1
         expect(k.ArrowDown).toBe(0);    // clamp(-1, 0, 1) = 0

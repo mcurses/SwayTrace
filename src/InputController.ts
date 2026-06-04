@@ -20,15 +20,32 @@ export interface Actions {
  * [-1, +1] (negative = left). When any field is non-zero it overrides
  * the matching digital keyboard action in the merged keys dict — so
  * the game can be driven by keyboard, touch, or a mix.
+ *
+ * P118 — added `aimX`, `aimY`, `aimMagnitude` for absolute-direction
+ * touch steering. When `aimMagnitude > 0`, the GameLoopDriver
+ * computes `steer` + `throttle` from the joystick's screen-space
+ * aim vector relative to the local car's heading: pushing UP on the
+ * stick makes the car turn to face UP on screen and accelerate, etc.
+ * (steer-by-direction, not steer-by-axis). The legacy `steer`/
+ * `throttle` fields stay as a fallback for desktop / keyboard.
  */
 export interface AnalogActions {
-    steer: number;     // [-1, +1]
-    throttle: number;  // [0, 1]
-    brake: number;     // [0, 1]
-    handbrake: number; // [0, 1]
+    steer: number;        // [-1, +1]
+    throttle: number;     // [0, 1]
+    brake: number;        // [0, 1]
+    handbrake: number;    // [0, 1]
+    /** P118 — screen-space aim direction X (+1 = right). */
+    aimX: number;
+    /** P118 — screen-space aim direction Y (+1 = down). */
+    aimY: number;
+    /** P118 — joystick push strength = throttle when in absolute-direction mode. */
+    aimMagnitude: number;
 }
 
-const ZERO_ANALOG: AnalogActions = { steer: 0, throttle: 0, brake: 0, handbrake: 0 };
+const ZERO_ANALOG: AnalogActions = {
+    steer: 0, throttle: 0, brake: 0, handbrake: 0,
+    aimX: 0, aimY: 0, aimMagnitude: 0,
+};
 
 const clamp = (v: number, lo: number, hi: number): number =>
     v < lo ? lo : v > hi ? hi : v;
@@ -148,6 +165,9 @@ export class InputController {
         if (partial.throttle !== undefined) this.analog.throttle = clamp(partial.throttle, 0, 1);
         if (partial.brake !== undefined) this.analog.brake = clamp(partial.brake, 0, 1);
         if (partial.handbrake !== undefined) this.analog.handbrake = clamp(partial.handbrake, 0, 1);
+        if (partial.aimX !== undefined) this.analog.aimX = clamp(partial.aimX, -1, 1);
+        if (partial.aimY !== undefined) this.analog.aimY = clamp(partial.aimY, -1, 1);
+        if (partial.aimMagnitude !== undefined) this.analog.aimMagnitude = clamp(partial.aimMagnitude, 0, 1);
     }
 
     /** Snapshot of current analog input — used by GameLoopDriver / probes. */

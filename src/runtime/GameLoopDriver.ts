@@ -13,6 +13,7 @@ import { applyBoostImpulse } from '../collectibles/boost';
 import { REMOTE_INTERPOLATION_DELAY_MS } from '../net/NetworkController';
 import { liveDebug } from '../debug/LiveDebugStream';
 import { applySpawnTo } from './SessionPoseManager';
+import { computeAbsoluteSteering } from './touch/absoluteSteering';
 
 // Buddy-class back-ref; Game's privates would require widening or
 // duplicating ~50 interface fields. Pure code move (E36.6), so we cast
@@ -80,6 +81,25 @@ export class GameLoopDriver {
         g.scheduler.tick(stepMs);
 
         const actions = g.inputController.getActions();
+        // P118 — when the touch joystick is pushed (aimMagnitude > 0),
+        // translate its screen-space aim vector into a steer + throttle
+        // RELATIVE to the local car's current heading. The car turns
+        // toward the joystick direction (respecting its turn rate) and
+        // accelerates with the push strength. Falls through to the
+        // raw analog/keyboard path when the joystick is centered.
+        const analog = g.inputController.getAnalog();
+        if (analog.aimMagnitude > 0 && localPlayer.car) {
+            const steered = computeAbsoluteSteering({
+                aimX: analog.aimX,
+                aimY: analog.aimY,
+                aimMagnitude: analog.aimMagnitude,
+                carAngle: localPlayer.car.angle,
+            });
+            g.inputController.setAnalog({
+                steer: steered.steer,
+                throttle: steered.throttle,
+            });
+        }
         const compatKeys = g.inputController.getCompatKeysFromActions(actions);
 
         if (compatKeys['ArrowUp'] && compatKeys['ArrowDown'] && compatKeys['ArrowLeft'] && compatKeys['ArrowRight']) {
