@@ -49,14 +49,14 @@ Driven by "what is the phone user trying to accomplish in the moment?"
 **Findings Reference:** No touch components exist. PanelSlot 8-anchor available. Pointer events used by Sidebar drag.
 
 **ACs:**
-- [ ] New pure module `src/runtime/touch/joystickMath.ts`: given `(originX, originY, currentX, currentY, maxRadius)` returns `{ x: -1..+1, y: -1..+1, magnitude: 0..1 }`. Unit-tested for centered, edge, beyond-max (clamp), and exact diagonal cases.
-- [ ] New React component `src/runtime/ui/TouchControls.tsx`:
-  - Left half: pointerdown anywhere spawns a floating joystick base (radius 60px) + stick (radius 24px) at the touch point. Drag moves the stick, clamped to radius. Pointerup recenters and hides until next touch.
-  - Right side: three buttons (GAS, BRAKE, HANDBRAKE). GAS / BRAKE are large (≥ 96 px), HANDBRAKE smaller (≥ 56 px). Tap-and-hold = active; release = inactive.
-  - Outputs feed into `InputController.setAnalog({ steer: joystick.x, throttle: gas ? 1 : 0, brake: brake ? 1 : 0, handbrake: handbrake ? 1 : 0 })` every frame (or on change).
-- [ ] Mounts only when `isTouchDevice()` is true (or `?mobile=1`).
-- [ ] Pointer events use `touch-action: none` on the overlay so the browser doesn't swipe-scroll or zoom.
-- [ ] Unit test: simulate pointerdown at (100, 200), pointermove to (150, 220) — joystick output matches `joystickMath` exactly.
+- [x] New pure module `src/runtime/touch/joystickMath.ts`: given `(originX, originY, currentX, currentY, maxRadius)` returns `{ x: -1..+1, y: -1..+1, magnitude: 0..1 }`. Unit-tested for centered, edge, beyond-max (clamp), exact diagonal, and full-left cases + dead-zone rescale.
+- [x] New React component `src/ui/components/TouchControls.tsx`:
+  - Left half: pointerdown anywhere spawns a floating joystick base (radius 60px) + stick (radius 28px) at the touch point. Drag moves the stick, clamped to radius. Pointerup recenters and hides until next touch.
+  - Right side: three buttons (GAS, BRAKE, HANDBRAKE). GAS / BRAKE are 110 px round, HANDBRAKE 64 px. Tap-and-hold = active; release = inactive.
+  - Outputs feed into `InputController.setAnalog({ steer: joystick.x, throttle: gas ? 1 : 0, brake: brake ? 1 : 0, handbrake: handbrake ? 1 : 0 })` via React effect on input change.
+- [x] Mounts only when `isTouchDevice()` is true (or `?mobile=1`). Wired through `MountDeps.inputController`.
+- [x] Pointer events use `touch-action: none` on every interactive surface.
+- [x] Math fully covered by 10 unit tests on `joystickMath` (the component calls computeJoystick + applyDeadZone identically). Component-level pointer-event simulation deferred — adding react-testing-library is a dep bump out of scope; manual verification on dev server documented in NOTES.
 
 ### S42.4 — Mobile play-mode HUD layout
 

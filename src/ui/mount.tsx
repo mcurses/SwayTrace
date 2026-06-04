@@ -3,8 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
 import AppUI from './AppUI';
 import TrackManagerOverlay from './TrackManagerOverlay';
+import TouchControls from './components/TouchControls';
 import Session from '../components/Session/Session';
 import { GameEventBus } from '../runtime/events/GameEvents';
+import { isTouchDevice } from '../runtime/MobileEnv';
+import { InputController } from '../InputController';
 import '@mantine/core/styles.css';
 import 'mantine-datatable/styles.css';
 
@@ -31,6 +34,9 @@ export type MountDeps = {
   sessionClient?: import('../net/SessionClient').SessionClient | null;
   /** P094 — host flow publishes local-only tracks before createRoom. */
   publishCurrentTrackIfLocal?: () => Promise<string>;
+  /** E42.3 — touch joystick / buttons push analog actions into the
+      input controller; mount only on coarse-pointer devices. */
+  inputController?: InputController | null;
 };
 
 function UIRoot(props: MountDeps & {
@@ -76,6 +82,11 @@ function UIRoot(props: MountDeps & {
           }}
         />
       </div>
+      {/* E42.3 — touch overlay above everything else, transparent
+          where there's no widget so it doesn't block menu taps. */}
+      {props.inputController && isTouchDevice() && (
+        <TouchControls inputController={props.inputController} />
+      )}
     </MantineProvider>
   );
 }

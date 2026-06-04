@@ -536,6 +536,7 @@ class Game {
             roomController: this.roomController,
             sessionClient: this.sessionClient,
             publishCurrentTrackIfLocal: () => this.publishCurrentTrackIfLocal(),
+            inputController: this.inputController,
         });
 
         // E36.4 — hotkey bindings live in HotkeyManager. Game just
