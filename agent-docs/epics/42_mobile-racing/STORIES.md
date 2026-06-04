@@ -28,10 +28,10 @@ Driven by "what is the phone user trying to accomplish in the moment?"
 **Findings Reference:** index.html only sets baseline `viewport`. No PWA tags. No touch detection module.
 
 **ACs:**
-- [ ] New module `src/runtime/MobileEnv.ts` exposes `isTouchDevice()` and `isCoarsePointer()` using `matchMedia('(pointer: coarse)')` + `navigator.maxTouchPoints`. Cached on first call.
-- [ ] `?mobile=1` URL flag forces touch mode (for desktop testing in DevTools).
-- [ ] `index.html` adds `apple-mobile-web-app-capable=yes`, `apple-mobile-web-app-status-bar-style=black-translucent`, `theme-color`, `viewport-fit=cover`. Keep existing viewport line; just add fields.
-- [ ] Unit test: with `pointer: coarse` mocked, `isTouchDevice()` returns true; default returns false. `?mobile=1` overrides.
+- [x] New module `src/runtime/MobileEnv.ts` exposes `isTouchDevice()` and `isCoarsePointer()` using `matchMedia('(pointer: coarse)')` + `navigator.maxTouchPoints`. Cached on first call.
+- [x] `?mobile=1` URL flag forces touch mode (for desktop testing in DevTools).
+- [x] `index.html` adds `apple-mobile-web-app-capable=yes`, `apple-mobile-web-app-status-bar-style=black-translucent`, `theme-color`, `viewport-fit=cover`. Keep existing viewport line; just add fields.
+- [x] Unit test: with `pointer: coarse` mocked, `isTouchDevice()` returns true; default returns false. `?mobile=1` overrides.
 
 ### S42.2 — Analog input pipeline (keyboard compatibility preserved)
 
