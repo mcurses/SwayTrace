@@ -367,31 +367,53 @@ class Game {
         document.getElementById('sketch-holder').appendChild(this.canvas);
         this.ctx = this.canvas.getContext('2d');
 
-        // P071 — re-fit the canvas on window resize so the game stays
-        // fullscreen when the user resizes / un-maximises the browser.
-        // canvasSize is the shared ref the renderer + camera read from,
-        // so mutating it in place propagates without further wiring.
-        // P073 — also re-anchor the minimap to the new bottom-left.
-        // Its position.y was set once at init; without this, entering
-        // fullscreen leaves it floating mid-screen.
-        window.addEventListener('resize', () => {
-            this.canvasSize.width = window.innerWidth;
-            this.canvasSize.height = window.innerHeight;
-            this.canvas.width = this.canvasSize.width;
-            this.canvas.height = this.canvasSize.height;
+        // P117 — read the canvas's RENDERED size (clientWidth/clientHeight
+        // after CSS layout) instead of `window.innerWidth`. On iOS Safari
+        // landscape with `viewport-fit=cover` the layout viewport (100vw)
+        // includes the safe-area gutter while `window.innerWidth` excludes
+        // it — so a backing store sized to innerWidth gets stretched
+        // horizontally to fill the wider CSS box. Reading clientWidth
+        // keeps the buffer in lock-step with the visible canvas.
+        const syncCanvasToCss = (): void => {
+            // clientWidth/Height read POST CSS layout, so they reflect the
+            // actual rendered size in CSS pixels. Fall back to innerWidth
+            // for the rare case clientWidth is 0 (canvas hidden / detached).
+            const w = this.canvas.clientWidth || window.innerWidth;
+            const h = this.canvas.clientHeight || window.innerHeight;
+            if (this.canvasSize.width === w && this.canvasSize.height === h) return;
+            this.canvasSize.width = w;
+            this.canvasSize.height = h;
+            this.canvas.width = w;
+            this.canvas.height = h;
             if (this.miniMap) {
-                // E42.4 — top-right on touch (the hamburger lives top-left,
-                // touch buttons live bottom-right, so top-right is the safe
-                // HUD corner); bottom-left elsewhere as before.
+                // E42.4 — top-right on touch; bottom-left elsewhere.
                 if (isTouchDevice()) {
-                    this.miniMap.position.x = Math.max(10, this.canvasSize.width - this.miniMap.maxWidth - 16);
+                    this.miniMap.position.x = Math.max(10, w - this.miniMap.maxWidth - 16);
                     this.miniMap.position.y = 16;
                 } else {
                     this.miniMap.position.x = 10;
-                    this.miniMap.position.y = this.canvasSize.height - 200;
+                    this.miniMap.position.y = h - 200;
                 }
             }
+        };
+        // First sync after the canvas is in the DOM so clientWidth is valid.
+        // Use rAF so the browser has applied CSS layout to the canvas.
+        requestAnimationFrame(syncCanvasToCss);
+        window.addEventListener('resize', syncCanvasToCss);
+        window.addEventListener('orientationchange', () => {
+            // iOS sometimes fires orientationchange BEFORE the new layout
+            // is applied — defer by one frame so clientWidth reflects the
+            // post-rotation viewport.
+            requestAnimationFrame(syncCanvasToCss);
         });
+        // P117 — iOS Safari's URL bar slide doesn't fire `window.resize`,
+        // but it does fire `visualViewport.resize`. Hooking that one too
+        // keeps the canvas in sync when the address bar appears / hides
+        // mid-game (otherwise the buffer stretches until the next
+        // device rotation).
+        if (typeof window.visualViewport !== 'undefined' && window.visualViewport) {
+            window.visualViewport.addEventListener('resize', syncCanvasToCss);
+        }
 
         // P072 — F toggles browser fullscreen (real fullscreen, hides
         // browser chrome + OS taskbar). Accepts both layout-mapped 'f'

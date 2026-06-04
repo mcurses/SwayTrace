@@ -137,11 +137,14 @@ export class TrackLifecycle {
             if (COLLECTIBLES_ENABLED) {
                 this.g.collectibleController.setCenterline(this.g.track.getCenterlineForSpawn());
             }
-            // Chunked geometry exists only after applyExtraRegions; repaint minimap.
+            this.applyLayerTransitions(name);
+            // P117 — repaint minimap AFTER applyLayerTransitions runs so
+            // setRampPolygons has populated the ramp list. Pre-fix the
+            // minimap painted chunks only and read zero ramp polygons,
+            // leaving a visible gap at every layer transition.
             if (this.g.miniMap && this.g.miniMapCtx) {
                 this.g.miniMap.initBackground(this.g.miniMapCtx);
             }
-            this.applyLayerTransitions(name);
             // P104 — bake AFTER applyLayerTransitions so setRampPolygons has
             // already run; otherwise the bake sees zero ramp polygons and
             // skips the rampLitCanvas pass entirely (visible bug: reload a
