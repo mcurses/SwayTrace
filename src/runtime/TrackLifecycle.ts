@@ -11,6 +11,7 @@
  */
 import type Game from '../Game';
 import { Dimensions } from '../utils/Utils';
+import { isLowPerfMobile } from './PerfFlags';
 import Background from '../components/Playfield/Background';
 import BackgroundData from '../components/Playfield/BackgroundData';
 import TrackData from '../components/Playfield/TrackData';
@@ -146,9 +147,15 @@ export class TrackLifecycle {
             // skips the rampLitCanvas pass entirely (visible bug: reload a
             // ramp track and the warp surface is unlit until manual rebake).
             this.g.track.setLightingTrackName(this.g.session.trackName || 'unknown');
-            const lightBakeMs = this.g.track.bakeLighting(true);
-            if (lightBakeMs > 0) {
-                console.log(`[lighting] baked in ${lightBakeMs.toFixed(1)}ms`);
+            // E42.7 — `?mobile-perf=low` skips the lighting bake, the
+            // largest one-shot cost in track load on low-end devices.
+            // Tracks render without lamp halos at night; the rest of
+            // the world is unaffected.
+            if (!isLowPerfMobile()) {
+                const lightBakeMs = this.g.track.bakeLighting(true);
+                if (lightBakeMs > 0) {
+                    console.log(`[lighting] baked in ${lightBakeMs.toFixed(1)}ms`);
+                }
             }
             this.g.deepBackgroundConfig = loadDeepBackgroundForTrack(name);
             this.g.dayCycle.setLight(this.g.dayCycle.loadLightForTrack(name));

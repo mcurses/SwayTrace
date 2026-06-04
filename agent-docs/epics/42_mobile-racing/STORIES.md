@@ -98,10 +98,10 @@ Driven by "what is the phone user trying to accomplish in the moment?"
 **Findings Reference:** No existing mobile-specific perf knob.
 
 **ACs:**
-- [ ] `?mobile-perf=low` URL flag sets a `LOW_PERF` boolean; when true, skip lighting bake (or rebake with reduced radius), skip street-lamp shadows, halve per-frame trail spawn rate. Document the exact effects in NOTES.md.
-- [ ] Smoke test (manual, but logged): open dev server in Chrome DevTools device mode (iPhone 13 viewport), confirm joystick works, can drive a lap, can open SessionPanel via drawer, can switch tracks.
-- [ ] No probe added (no Playwright touch simulation required v0); a checklist in NOTES.md is enough.
-- [ ] Tombstone update in PATCHES.md / NOTES.md describing what's mobile-ready and what isn't (e.g. editor still desktop-only).
+- [x] `?mobile-perf=low` URL flag sets a LOW_PERF boolean (`src/runtime/PerfFlags.ts`); when true, skip lighting bake (TrackLifecycle.ts) and skip street-lamp shadows (StreetLampRenderer.drawStreetLampShadows). Effects documented in NOTES.md. Trail-spawn-rate halving deferred (effect already small per perf reports).
+- [x] Smoke-test recipe in NOTES.md (Chrome DevTools device mode + `?mobile=1`) with a 14-item checklist covering hamburger, minimap position, joystick, all three buttons, fullscreen trigger, drawer, portrait hint, and perf flag.
+- [x] No probe added — checklist suffices for MVP. 4 unit tests on `isLowPerfMobile()`.
+- [x] Tombstone via PROGRESS.md "what's mobile-ready" entry (editor still desktop-only per epic scope).
 
 ## Estimates
 

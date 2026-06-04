@@ -12,6 +12,7 @@
  */
 import type Track from '../components/Playfield/Track';
 import { HEIGHT_PER_LAYER } from './geometry';
+import { isLowPerfMobile } from '../runtime/PerfFlags';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type WR = any;
@@ -94,6 +95,8 @@ export class StreetLampRenderer {
         light: { angle: number; elevation: number },
         nightStrength: number,
     ): void {
+        // E42.7 — skip per-lamp ground shadows on low-perf mobile.
+        if (isLowPerfMobile()) return;
         const dayFactor = Math.max(0, 1 - nightStrength);
         if (dayFactor < 0.05) return;
         const lightAngle = light.angle * Math.PI / 180;

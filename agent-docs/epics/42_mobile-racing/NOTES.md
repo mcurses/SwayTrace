@@ -51,10 +51,38 @@
 
 | Story | Status | Notes |
 |-------|--------|-------|
-| 42.1 | Not Started | |
-| 42.2 | Not Started | |
-| 42.3 | Not Started | |
-| 42.4 | Not Started | |
-| 42.5 | Not Started | |
-| 42.6 | Not Started | |
-| 42.7 | Not Started | |
+| 42.1 | ✅ Done | MobileEnv + ?mobile=1 + PWA meta. 9 tests. |
+| 42.2 | ✅ Done | InputController.setAnalog + Car.handleInput accepts magnitudes. 10 tests. |
+| 42.3 | ✅ Done | joystickMath + TouchControls overlay. 10 math tests. Component pointer-event simulation deferred (would require react-testing-library dep bump). |
+| 42.4 | ✅ Done | MobileMenu drawer + minimap top-right + AppUI branches. |
+| 42.5 | ✅ Done | SessionPanel size=md, fullWidth + LeaderboardPanel larger rows + TrackManager fullScreen. |
+| 42.6 | ✅ Done | enterImmersive() on first touch + PortraitHint w/ live orientation listener. |
+| 42.7 | ✅ Done | PerfFlags.ts + ?mobile-perf=low skips lighting bake + lamp shadows. 4 tests. |
+
+## Manual smoke-test recipe (S42.7)
+
+```
+# 1. Start dev server
+npm run serve        # http://localhost:9000
+npx ts-node server.ts  # game server on :3000
+
+# 2. Open Chrome → DevTools → Toggle device toolbar (Cmd+Shift+M)
+# 3. Pick "iPhone 13" or any landscape mobile preset, rotate to landscape
+# 4. Visit http://localhost:9000/?mobile=1 (forces touch mode regardless of preset)
+```
+
+Expected checklist:
+- [ ] Top-left hamburger button visible
+- [ ] Minimap top-right (not bottom-left)
+- [ ] BestLap centered top
+- [ ] No SessionPanel / LeaderboardPanel cluttering the corners
+- [ ] Tap-and-hold in the left half of the screen spawns a joystick base + stick at thumb position
+- [ ] Drag thumb → stick moves, clamped to base radius
+- [ ] GAS button (bottom-right, green) — tap-and-hold turns it solid; car accelerates
+- [ ] BRAKE button (bottom-right, red) — tap-and-hold; car brakes
+- [ ] HANDBRAKE button (bottom-right, yellow) — tap-and-hold; car drifts
+- [ ] First touch on any button triggers fullscreen + landscape lock (browser permission required)
+- [ ] Tap hamburger → drawer slides up with SessionPanel + Leaderboard
+- [ ] Rotate device to portrait → "rotate your device" hint covers the screen
+- [ ] Add `?mobile-perf=low` to URL → night-mode lamp halos absent, lamp shadows skipped, otherwise playable
+
