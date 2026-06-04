@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { SessionClient, LeaderboardEntry } from '../../net/SessionClient';
+import { isTouchDevice } from '../../runtime/MobileEnv';
 
 interface Props {
     trackName: string;
@@ -40,19 +41,26 @@ export default function LeaderboardPanel({ trackName, client, visible = true }: 
 
     if (!visible) return null;
 
+    // E42.5 — larger font + row height on touch so the leaderboard is
+    // readable at arm's length and each entry clears the 44 px target.
+    const mobile = isTouchDevice();
+    const rowFont = mobile ? '15px monospace' : '12px monospace';
+    const rowPad = mobile ? '6px 0' : '0';
+    const rowMin = mobile ? 44 : 0;
+
     return (
         <div
             data-testid="leaderboard-panel"
             style={{
                 background: 'rgba(0,0,0,0.6)',
                 color: '#e0e0e0',
-                padding: '8px 12px',
+                padding: mobile ? '12px 16px' : '8px 12px',
                 borderRadius: 6,
-                font: '12px monospace',
-                minWidth: 180,
+                font: rowFont,
+                minWidth: mobile ? '100%' : 180,
             }}
         >
-            <div style={{ borderBottom: '1px solid rgba(255,255,255,0.2)', paddingBottom: 4, marginBottom: 6 }}>
+            <div style={{ borderBottom: '1px solid rgba(255,255,255,0.2)', paddingBottom: 6, marginBottom: 8, fontWeight: 600 }}>
                 Leaderboard
             </div>
             {entries.length === 0 && (
@@ -61,7 +69,14 @@ export default function LeaderboardPanel({ trackName, client, visible = true }: 
             {entries.map((e, i) => (
                 <div
                     key={`${e.sessionId}-${i}`}
-                    style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}
+                    style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        padding: rowPad,
+                        minHeight: rowMin,
+                        alignItems: 'center',
+                    }}
                 >
                     <span>{i + 1}. {e.playerName || 'anon'}</span>
                     <span>{fmtLap(e.bestMs)}</span>

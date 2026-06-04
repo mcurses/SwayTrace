@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Popover, Button, Stack, Group, Text, TextInput, Badge, Loader, Divider, ScrollArea } from '@mantine/core';
 import { RoomController } from '../../net/RoomController';
 import { RoomSummary, SessionClient } from '../../net/SessionClient';
+import { isTouchDevice } from '../../runtime/MobileEnv';
 
 interface Props {
     /** Game exposes this on `window.__SWAYTRACE_AGENT__.game.roomController` */
@@ -97,6 +98,14 @@ export default function SessionPanel({ controller, client, visible = true, curre
 
     if (!visible) return null;
 
+    // E42.5 — Mantine sizes bumped on touch devices so every tap
+    // target clears the 44 px guideline. Popover dropdown widens
+    // to fit the drawer (mobile menu) it lives inside.
+    const mobile = isTouchDevice();
+    const sz = mobile ? 'md' : 'xs';
+    const popoverWidth = mobile ? 'target' : 320;
+    const scrollH = mobile ? 240 : 160;
+
     const label = room
         ? (controller?.isHost ? `hosting "${room.name}"` : `in "${room.name}"`)
         : 'temp';
@@ -105,25 +114,26 @@ export default function SessionPanel({ controller, client, visible = true, curre
         : 'only you';
 
     return (
-        <div data-testid="session-panel">
-            <Popover opened={opened} onChange={setOpened} position="bottom-start" withinPortal>
+        <div data-testid="session-panel" style={mobile ? { width: '100%' } : undefined}>
+            <Popover opened={opened} onChange={setOpened} position="bottom-start" withinPortal width={popoverWidth}>
                 <Popover.Target>
                     <Button
                         variant="default"
-                        size="xs"
+                        size={sz}
+                        fullWidth={mobile}
                         onClick={() => {
                             setOpened((o) => !o);
                             if (!opened) void refreshRooms();
                         }}
                     >
                         <Group gap={6}>
-                            <Text size="xs" fw={500}>Session:</Text>
-                            <Badge size="xs" color={room ? 'green' : 'gray'}>{label}</Badge>
-                            <Text size="xs" c="dimmed">· {detail}</Text>
+                            <Text size={sz} fw={500}>Session:</Text>
+                            <Badge size={sz} color={room ? 'green' : 'gray'}>{label}</Badge>
+                            <Text size={sz} c="dimmed">· {detail}</Text>
                         </Group>
                     </Button>
                 </Popover.Target>
-                <Popover.Dropdown w={320}>
+                <Popover.Dropdown w={popoverWidth as any}>
                     <Stack gap="sm">
                         {room ? (
                             <>
@@ -133,7 +143,7 @@ export default function SessionPanel({ controller, client, visible = true, curre
                                 <Text size="xs" c="dimmed">
                                     Host: {room.hostName || 'anon'} · {room.participantCount} players · id {room.id}
                                 </Text>
-                                <Button color="red" variant="default" size="xs" onClick={handleLeave} loading={busy}>
+                                <Button color="red" variant="default" size={sz} onClick={handleLeave} loading={busy}>
                                     Leave room
                                 </Button>
                             </>
@@ -145,21 +155,21 @@ export default function SessionPanel({ controller, client, visible = true, curre
                                         placeholder="Room name"
                                         value={hostName}
                                         onChange={(e) => setHostName(e.currentTarget.value)}
-                                        size="xs"
+                                        size={sz}
                                         style={{ flex: 1 }}
                                     />
-                                    <Button size="xs" onClick={handleHost} disabled={!hostName.trim() || busy} loading={busy}>
+                                    <Button size={sz} onClick={handleHost} disabled={!hostName.trim() || busy} loading={busy}>
                                         Host
                                     </Button>
                                 </Group>
                                 <Divider />
                                 <Group justify="space-between">
                                     <Text size="sm" fw={500}>Public rooms</Text>
-                                    <Button size="xs" variant="subtle" onClick={refreshRooms} loading={loadingList}>
+                                    <Button size={sz} variant="subtle" onClick={refreshRooms} loading={loadingList}>
                                         Refresh
                                     </Button>
                                 </Group>
-                                <ScrollArea h={160}>
+                                <ScrollArea h={scrollH}>
                                     {rooms.length === 0 && !loadingList && (
                                         <Text size="xs" c="dimmed" ta="center" py="md">
                                             No public rooms.
@@ -169,17 +179,17 @@ export default function SessionPanel({ controller, client, visible = true, curre
                                         <Group
                                             key={r.id}
                                             justify="space-between"
-                                            py={4}
-                                            style={{ cursor: 'pointer' }}
+                                            py={mobile ? 10 : 4}
+                                            style={{ cursor: 'pointer', minHeight: mobile ? 44 : undefined }}
                                             onClick={() => handleJoin(r.id)}
                                         >
                                             <Stack gap={0}>
-                                                <Text size="xs" fw={500}>{r.name}</Text>
+                                                <Text size={sz} fw={500}>{r.name}</Text>
                                                 <Text size="xs" c="dimmed">
                                                     {r.hostName || 'anon'} · {r.participantCount}p
                                                 </Text>
                                             </Stack>
-                                            <Badge size="xs">join</Badge>
+                                            <Badge size={sz}>join</Badge>
                                         </Group>
                                     ))}
                                 </ScrollArea>
@@ -190,10 +200,10 @@ export default function SessionPanel({ controller, client, visible = true, curre
                                         placeholder="Room id"
                                         value={joinId}
                                         onChange={(e) => setJoinId(e.currentTarget.value)}
-                                        size="xs"
+                                        size={sz}
                                         style={{ flex: 1 }}
                                     />
-                                    <Button size="xs" onClick={() => handleJoin(joinId.trim())} disabled={!joinId.trim() || busy}>
+                                    <Button size={sz} onClick={() => handleJoin(joinId.trim())} disabled={!joinId.trim() || busy}>
                                         Join
                                     </Button>
                                 </Group>

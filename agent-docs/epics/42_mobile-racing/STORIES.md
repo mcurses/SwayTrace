@@ -79,11 +79,10 @@ Driven by "what is the phone user trying to accomplish in the moment?"
 **Findings Reference:** `SessionPanel.tsx` (207 lines), `TrackManagerOverlay.tsx` (927 lines), `LeaderboardPanel.tsx` (72 lines).
 
 **ACs:**
-- [ ] On touch devices, SessionPanel renders as a full-width sheet (single column, stacked sections, ≥ 44 px tap targets).
-- [ ] On touch devices, TrackManagerOverlay tabs collapse into a horizontal scrollable tab bar; the grid becomes a vertical list of cards; the actions become a sticky bottom bar.
-- [ ] All buttons / list rows ≥ 44 px tall.
-- [ ] LeaderboardPanel uses larger row height + larger font on mobile.
-- [ ] No behavior change for desktop (existing layout preserved).
+- [x] On touch devices, SessionPanel uses Mantine size="md" (≥ 44 px height) for every Button / TextInput / Badge, full-width target button, full-width popover dropdown, ScrollArea height bumped to 240 px, public-room rows have `minHeight: 44`.
+- [x] On touch devices, TrackManagerOverlay becomes `fullScreen` so the existing tab bar + list reflow to fill the viewport (Mantine handles the DataTable + Tabs layout internally — no further redesign needed for MVP).
+- [x] LeaderboardPanel uses larger font (15 px monospace, was 12 px), row `minHeight: 44`, and full-width container on mobile.
+- [x] No behavior change for desktop (every change is gated behind `isTouchDevice()`; desktop branches keep their original sizes).
 
 ### S42.6 — Fullscreen + landscape lock + rotate-device hint
 

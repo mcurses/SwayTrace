@@ -41,6 +41,7 @@ import {Serializer} from '../editor/Serializer';
 import {publishSharedTrack, listSharedTracks, fetchSharedTrack, localIdForShared, SharedTrackListItem} from '../net/TrackSharingClient';
 import {getTrackThumb, clearThumbnailCache} from './trackThumbnails';
 import {EDITOR_TO_WORLD_SCALE} from '../config/Scale';
+import {isTouchDevice} from '../runtime/MobileEnv';
 
 interface TrackManagerProps {
     isOpen: boolean;
@@ -600,6 +601,7 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
             onClose={onClose}
             title="Track Manager"
             size="xl"
+            fullScreen={isTouchDevice()}
             styles={{
                 content: {maxWidth: '90vw', maxHeight: '90vh'},
                 body: {padding: 0},
