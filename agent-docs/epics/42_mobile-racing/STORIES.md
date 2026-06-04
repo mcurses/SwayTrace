@@ -1,0 +1,114 @@
+# E42 — Mobile Racing
+
+**Goal:** make SwayTrace playable end-to-end on a phone in landscape: tap the link → land in race mode → drive with a virtual joystick + gas/brake → host or join multiplayer rooms → switch tracks. **Editor is out of scope.**
+
+## Jobs To Be Done
+
+Driven by "what is the phone user trying to accomplish in the moment?"
+
+1. **JTBD-1 — Land and race fast.** Open the link on my phone, land in landscape race mode, no zooming or scrolling, controls visible.
+2. **JTBD-2 — Steer + accelerate with my thumbs.** Drive with one thumb steering, the other handling gas/brake — without the joystick fighting the page.
+3. **JTBD-3 — See HUD without my fingers covering it.** Lap time, mini-map, leaderboard, toasts stay outside the thumb zones.
+4. **JTBD-4 — Multiplayer with a few taps.** Host or join a room from a touch-friendly UI; no tiny buttons or stacked overlays.
+5. **JTBD-5 — Browse + pick a track on a small screen.** Track manager reflows for a phone-sized landscape; targets ≥ 44 px tall.
+6. **JTBD-6 — Stay immersed.** Fullscreen + landscape lock so notifications and rotation don't kick me out. Portrait orientation shows a rotate-device hint instead of broken UI.
+7. **JTBD-7 — Feel responsive.** 60Hz physics + render survive on a mid-range phone; tunable perf flag for low-end devices.
+
+## Non-Goals (this epic)
+
+- Editor / authoring on touch (separate epic later)
+- Tilt steering (devicemotion) — keep simple v0; can revisit
+- iOS PWA install flow polish (manifest + icons are nice-to-have, not core)
+- Haptics — defer unless trivial
+
+## Stories
+
+### S42.1 — Mobile detection + viewport / PWA meta tags
+
+**Findings Reference:** index.html only sets baseline `viewport`. No PWA tags. No touch detection module.
+
+**ACs:**
+- [ ] New module `src/runtime/MobileEnv.ts` exposes `isTouchDevice()` and `isCoarsePointer()` using `matchMedia('(pointer: coarse)')` + `navigator.maxTouchPoints`. Cached on first call.
+- [ ] `?mobile=1` URL flag forces touch mode (for desktop testing in DevTools).
+- [ ] `index.html` adds `apple-mobile-web-app-capable=yes`, `apple-mobile-web-app-status-bar-style=black-translucent`, `theme-color`, `viewport-fit=cover`. Keep existing viewport line; just add fields.
+- [ ] Unit test: with `pointer: coarse` mocked, `isTouchDevice()` returns true; default returns false. `?mobile=1` overrides.
+
+### S42.2 — Analog input pipeline (keyboard compatibility preserved)
+
+**Findings Reference:** `InputController.getActions()` returns 6 booleans; `Car.handleInput` reads `keys['ArrowUp']`/`ArrowDown`/`ArrowLeft`/`ArrowRight`/`Space` as digital.
+
+**ACs:**
+- [ ] `InputController` gains `setAnalog({ steer, throttle, brake, handbrake })` (numbers, clamped) and `getAnalog()`.
+- [ ] `GameLoopDriver` reads analog values; if any non-zero, prefer them over keyboard-derived keys. Falls back to keyboard otherwise.
+- [ ] `Car.handleInput` (or a thin adapter in `GameLoopDriver`) accepts an `analog?: { steer: number; throttle: number; brake: number; handbrake: number }` field; if present, uses those instead of the boolean keys for steer/throttle/brake math. Keyboard path produces identical physics output (regression test).
+- [ ] Unit test: keyboard-only path produces unchanged steering / throttle behaviour vs baseline (same forces over N frames within float epsilon).
+- [ ] Unit test: analog steer=0.5 produces half the angle delta per frame of keyboard `ArrowRight` (which is steer=1.0).
+
+### S42.3 — Virtual joystick + gas/brake buttons (TouchControls overlay)
+
+**Findings Reference:** No touch components exist. PanelSlot 8-anchor available. Pointer events used by Sidebar drag.
+
+**ACs:**
+- [ ] New pure module `src/runtime/touch/joystickMath.ts`: given `(originX, originY, currentX, currentY, maxRadius)` returns `{ x: -1..+1, y: -1..+1, magnitude: 0..1 }`. Unit-tested for centered, edge, beyond-max (clamp), and exact diagonal cases.
+- [ ] New React component `src/runtime/ui/TouchControls.tsx`:
+  - Left half: pointerdown anywhere spawns a floating joystick base (radius 60px) + stick (radius 24px) at the touch point. Drag moves the stick, clamped to radius. Pointerup recenters and hides until next touch.
+  - Right side: three buttons (GAS, BRAKE, HANDBRAKE). GAS / BRAKE are large (≥ 96 px), HANDBRAKE smaller (≥ 56 px). Tap-and-hold = active; release = inactive.
+  - Outputs feed into `InputController.setAnalog({ steer: joystick.x, throttle: gas ? 1 : 0, brake: brake ? 1 : 0, handbrake: handbrake ? 1 : 0 })` every frame (or on change).
+- [ ] Mounts only when `isTouchDevice()` is true (or `?mobile=1`).
+- [ ] Pointer events use `touch-action: none` on the overlay so the browser doesn't swipe-scroll or zoom.
+- [ ] Unit test: simulate pointerdown at (100, 200), pointermove to (150, 220) — joystick output matches `joystickMath` exactly.
+
+### S42.4 — Mobile play-mode HUD layout
+
+**Findings Reference:** `AppUI.tsx` and `mount.tsx:92` mount play HUD components in PanelSlot anchors. No mobile branch today.
+
+**ACs:**
+- [ ] On touch devices, `AppUI` re-anchors:
+  - MiniMap → top-right (smaller scale)
+  - BestLapDisplay → top-center
+  - MultiplayerToasts → top-center, below BestLap
+  - Leaderboard → drawer (closed by default, opens via menu)
+  - SessionPanel → drawer (closed by default)
+  - PlayerControlsButton / Gear → drawer
+- [ ] A single "menu" floating hamburger button (top-left, 44 px) toggles a slide-up drawer containing SessionPanel / Leaderboard / Track Manager / Gear options.
+- [ ] Debug HUD (jitter, perf) hidden on mobile (unless `?debug=1`).
+- [ ] Drawer respects `env(safe-area-inset-*)` so iOS notch / home indicator don't clip controls.
+
+### S42.5 — Touch-friendly host / join / track-pick
+
+**Findings Reference:** `SessionPanel.tsx` (207 lines), `TrackManagerOverlay.tsx` (927 lines), `LeaderboardPanel.tsx` (72 lines).
+
+**ACs:**
+- [ ] On touch devices, SessionPanel renders as a full-width sheet (single column, stacked sections, ≥ 44 px tap targets).
+- [ ] On touch devices, TrackManagerOverlay tabs collapse into a horizontal scrollable tab bar; the grid becomes a vertical list of cards; the actions become a sticky bottom bar.
+- [ ] All buttons / list rows ≥ 44 px tall.
+- [ ] LeaderboardPanel uses larger row height + larger font on mobile.
+- [ ] No behavior change for desktop (existing layout preserved).
+
+### S42.6 — Fullscreen + landscape lock + rotate-device hint
+
+**Findings Reference:** F key already calls `requestFullscreen` (Game.ts ~line 398). No orientation lock.
+
+**ACs:**
+- [ ] On the FIRST pointerdown on a TouchControls button (or the menu button), request `document.documentElement.requestFullscreen()` and best-effort `screen.orientation.lock('landscape')`. Wrap both in try/catch; failures are silent.
+- [ ] A `<PortraitHint />` overlay shows when `window.matchMedia('(orientation: portrait)')` matches AND `isTouchDevice()` — instructs user to rotate. Hides when landscape.
+- [ ] Hint is dismissible (small "play anyway" button) so users on tablets without orientation can proceed.
+
+### S42.7 — Mobile QA + perf flag + smoke test
+
+**Findings Reference:** No existing mobile-specific perf knob.
+
+**ACs:**
+- [ ] `?mobile-perf=low` URL flag sets a `LOW_PERF` boolean; when true, skip lighting bake (or rebake with reduced radius), skip street-lamp shadows, halve per-frame trail spawn rate. Document the exact effects in NOTES.md.
+- [ ] Smoke test (manual, but logged): open dev server in Chrome DevTools device mode (iPhone 13 viewport), confirm joystick works, can drive a lap, can open SessionPanel via drawer, can switch tracks.
+- [ ] No probe added (no Playwright touch simulation required v0); a checklist in NOTES.md is enough.
+- [ ] Tombstone update in PATCHES.md / NOTES.md describing what's mobile-ready and what isn't (e.g. editor still desktop-only).
+
+## Estimates
+
+Per global `estimate-calibration.md` (give two numbers, MVP + polish):
+
+- **MVP** (S42.1 – S42.4 + minimal S42.7 perf flag): touch-driving works, HUD doesn't block thumbs, runs in landscape.
+- **Polish-complete** (all 7 stories, host/join/track-pick redesigned, orientation hint, perf flag tested): everything in the JTBD list above.
+
+Estimate ranges captured in `/Users/max/code/agent-docs/estimate-log.md` at start of TDD loop.

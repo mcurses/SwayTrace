@@ -48,3 +48,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 39 | [chunker-seam-overshoot](epics/39_chunker-seam-overshoot/STORIES.md) | Medium | ✅ Complete (2026-06-03) | 38 |
 | 40 | [unified-seam-geometry](epics/40_unified-seam-geometry/STORIES.md) | High | ✅ Complete (2026-06-03) | 39 |
 | 41 | [curved-seam-geometry](epics/41_curved-seam-geometry/STORIES.md) | High | ✅ Complete (2026-06-03) | 40 |
+| 42 | [mobile-racing](epics/42_mobile-racing/STORIES.md) | High | 🔵 In Progress (2026-06-04) | — |
