@@ -11,6 +11,7 @@ import React, { useState } from 'react';
 import { ActionIcon, Button, Group, Popover, Select, Stack, TextInput, Tooltip } from '@mantine/core';
 import { IconSettings } from '@tabler/icons-react';
 import Session from '../../components/Session/Session';
+import { isTouchDevice } from '../../runtime/MobileEnv';
 
 interface Props {
     session: Session;
@@ -26,6 +27,12 @@ interface Props {
 
 export default function PlayerControlsButton({ session, carTypes, tracks, actions }: Props) {
     const [opened, setOpened] = useState(false);
+    // P113 — on touch devices Mantine's `searchable` Select renders a
+    // text input that focuses on open and pops up the soft keyboard,
+    // which covers the dropdown and blocks the pick. Tap-to-pick is
+    // the right pattern for short lists on mobile.
+    const mobile = isTouchDevice();
+    const sz = mobile ? 'md' : 'xs';
 
     return (
         <Popover opened={opened} onChange={setOpened} position="top-end" withArrow shadow="md" withinPortal>
@@ -41,45 +48,47 @@ export default function PlayerControlsButton({ session, carTypes, tracks, action
                     </ActionIcon>
                 </Tooltip>
             </Popover.Target>
-            <Popover.Dropdown w={260}>
+            <Popover.Dropdown w={mobile ? 'target' as any : 260}>
                 <Stack gap="xs">
                     <TextInput
                         label="Name"
-                        size="xs"
+                        size={sz}
                         value={session.playerName}
                         maxLength={8}
                         onChange={(e) => actions.setPlayerName(e.currentTarget.value.slice(0, 8))}
                     />
                     <Select
                         label="Car"
-                        size="xs"
+                        size={sz}
                         value={session.carType}
                         data={carTypes.map((c) => ({ value: c, label: c }))}
                         onChange={(v) => v && actions.setCarType(v)}
-                        searchable
+                        searchable={!mobile}
                         allowDeselect={false}
                     />
                     <Select
                         label="Track"
-                        size="xs"
+                        size={sz}
                         value={session.trackName}
                         data={tracks}
                         onChange={(v) => v && actions.loadTrack(v)}
-                        searchable
+                        searchable={!mobile}
                         allowDeselect={false}
                     />
-                    <Group justify="flex-end" mt={4}>
-                        <Button
-                            size="xs"
-                            color="blue"
-                            onClick={() => {
-                                actions.toggleEditor();
-                                setOpened(false);
-                            }}
-                        >
-                            Open editor
-                        </Button>
-                    </Group>
+                    {!mobile && (
+                        <Group justify="flex-end" mt={4}>
+                            <Button
+                                size={sz}
+                                color="blue"
+                                onClick={() => {
+                                    actions.toggleEditor();
+                                    setOpened(false);
+                                }}
+                            >
+                                Open editor
+                            </Button>
+                        </Group>
+                    )}
                 </Stack>
             </Popover.Dropdown>
         </Popover>
