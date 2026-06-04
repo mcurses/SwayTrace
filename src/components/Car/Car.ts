@@ -7,6 +7,16 @@ import Weight from "./Weight";
 import {CarType} from "./CarType";
 import CarData from "./CarData";
 
+/**
+ * E42.2 — coerce a key value (boolean or numeric magnitude) into a
+ * scalar in [0, 1]. Keyboard input stays binary; touch joystick / pedals
+ * pass continuous values. Negative numbers clamp to 0 (a left-steer
+ * magnitude is encoded under `ArrowLeft`, not as a negative ArrowRight).
+ */
+function toMag(v: unknown): number {
+    if (typeof v === 'number') return v > 1 ? 1 : v < 0 ? 0 : v;
+    return v ? 1 : 0;
+}
 
 class Car {
     /**
@@ -212,31 +222,37 @@ class Car {
     private handleInput(keys, deltaTime, timeFactor: number) {
         let changes = {acceleration: new Vector(0, 0), angle: 0};
 
-        // ACCELERATING (BODY-FIXED to WORLD)
-        if (keys['ArrowUp']) {
-            let bodyAcc = new Vector(0, this.carType.engineForce * this.boostFactor);
+        // E42.2 — keys[axis] is a magnitude in [0, 1] (legacy boolean
+        // true coerces to 1; false → 0). Keyboard input stays binary;
+        // touch joystick / pedals pass continuous values.
+        const upMag = toMag(keys['ArrowUp']);
+        const downMag = toMag(keys['ArrowDown']);
+        const leftMag = toMag(keys['ArrowLeft']);
+        const rightMag = toMag(keys['ArrowRight']);
+
+        if (upMag > 0) {
+            let bodyAcc = new Vector(0, this.carType.engineForce * this.boostFactor * upMag);
             let worldAcc = vectBodyToWorld(bodyAcc, this.angle);
             changes.acceleration = changes.acceleration.add(worldAcc);
         }
-        // BRAKING (BODY-FIXED TO WORLD)
-        if (keys['ArrowDown']) {
-            let bodyAcc = new Vector(0, -this.carType.engineForce * this.boostFactor);
+        if (downMag > 0) {
+            let bodyAcc = new Vector(0, -this.carType.engineForce * this.boostFactor * downMag);
             let worldAcc = vectBodyToWorld(bodyAcc, this.angle);
             changes.acceleration = changes.acceleration.add(worldAcc);
         }
-        if (keys['ArrowLeft']) {
-            changes.angle -= this.turnRate * deltaTime * timeFactor;
+        if (leftMag > 0) {
+            changes.angle -= this.turnRate * deltaTime * timeFactor * leftMag;
         }
-        if (keys['ArrowRight']) {
-            changes.angle += this.turnRate * deltaTime * timeFactor;
+        if (rightMag > 0) {
+            changes.angle += this.turnRate * deltaTime * timeFactor * rightMag;
         }
-        
-        this.handbrake = keys['Space'];
+
+        this.handbrake = toMag(keys['Space']) > 0;
         return changes;
     }
 
     private velAngleDiff(vB, keys, deltaTime, timeFactor: number) {
-        if (!keys['ArrowLeft'] && !keys['ArrowRight']) {
+        if (toMag(keys['ArrowLeft']) === 0 && toMag(keys['ArrowRight']) === 0) {
             let velocityAngle = -vB.x
             this.angle += this.turnRate * velocityAngle * deltaTime * timeFactor * .0003 * this.velocity.mag()
         }

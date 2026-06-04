@@ -1,8 +1,60 @@
-import { DEFAULT_BINDINGS, isActionDown, Action } from './input/Controls';
+import { isActionDown } from './input/Controls';
 import { eventTargetIsTextInput } from './utils/Dom';
 
 export enum InputType {
     KEYBOARD,
+}
+
+export interface Actions {
+    ACCELERATE: boolean;
+    BRAKE: boolean;
+    LEFT: boolean;
+    RIGHT: boolean;
+    HANDBRAKE: boolean;
+    BOOST: boolean;
+}
+
+/**
+ * E42.2 — analog input values from a touch joystick / pedals. All
+ * fields are scalar magnitudes in [0, 1] except `steer` which is in
+ * [-1, +1] (negative = left). When any field is non-zero it overrides
+ * the matching digital keyboard action in the merged keys dict — so
+ * the game can be driven by keyboard, touch, or a mix.
+ */
+export interface AnalogActions {
+    steer: number;     // [-1, +1]
+    throttle: number;  // [0, 1]
+    brake: number;     // [0, 1]
+    handbrake: number; // [0, 1]
+}
+
+const ZERO_ANALOG: AnalogActions = { steer: 0, throttle: 0, brake: 0, handbrake: 0 };
+
+const clamp = (v: number, lo: number, hi: number): number =>
+    v < lo ? lo : v > hi ? hi : v;
+
+/**
+ * Pure helper — merges digital keyboard actions and analog touch input
+ * into the Car's keys dict. Analog values win when non-zero; keyboard
+ * fills in otherwise. Numeric values on ArrowUp/Down/Left/Right encode
+ * magnitude (0..1); `Car.handleInput` reads them as scalar multipliers
+ * on engineForce / turnRate.
+ */
+export function mergeActionsToKeys(
+    actions: Actions,
+    analog: AnalogActions,
+): Record<string, number> {
+    const steer = clamp(analog.steer, -1, 1);
+    const throttle = clamp(analog.throttle, 0, 1);
+    const brake = clamp(analog.brake, 0, 1);
+    const handbrake = clamp(analog.handbrake, 0, 1);
+    return {
+        'ArrowUp':    throttle > 0  ? throttle  : (actions.ACCELERATE ? 1 : 0),
+        'ArrowDown':  brake    > 0  ? brake     : (actions.BRAKE      ? 1 : 0),
+        'ArrowLeft':  steer    < 0  ? -steer    : (actions.LEFT       ? 1 : 0),
+        'ArrowRight': steer    > 0  ? steer     : (actions.RIGHT      ? 1 : 0),
+        'Space':      handbrake > 0 ? handbrake : (actions.HANDBRAKE  ? 1 : 0),
+    };
 }
 
 export class InputController {
@@ -11,6 +63,7 @@ export class InputController {
     private onKeyDown: (e: KeyboardEvent) => void;
     private onKeyUp: (e: KeyboardEvent) => void;
     private keyHandlers: Map<string, Function> = new Map();
+    private analog: AnalogActions = { ...ZERO_ANALOG };
 
     constructor(type: InputType) {
         this.type = type;
@@ -77,7 +130,7 @@ export class InputController {
         return new Set(this.codesDown);
     }
 
-    getActions(): { ACCELERATE: boolean; BRAKE: boolean; LEFT: boolean; RIGHT: boolean; HANDBRAKE: boolean; BOOST: boolean } {
+    getActions(): Actions {
         const d = this.getCodesDown();
         return {
             ACCELERATE: isActionDown(d, 'ACCELERATE'),
@@ -89,21 +142,28 @@ export class InputController {
         };
     }
 
-    getCompatKeysFromActions(actions: { ACCELERATE: boolean; BRAKE: boolean; LEFT: boolean; RIGHT: boolean; HANDBRAKE: boolean; BOOST: boolean }): Record<string, boolean> {
-        return {
-            'ArrowUp': actions.ACCELERATE,
-            'ArrowDown': actions.BRAKE,
-            'ArrowLeft': actions.LEFT,
-            'ArrowRight': actions.RIGHT,
-            'Space': actions.HANDBRAKE,
-        };
+    /** E42.2 — push analog values from the touch overlay. Partial OK. */
+    setAnalog(partial: Partial<AnalogActions>): void {
+        if (partial.steer !== undefined) this.analog.steer = clamp(partial.steer, -1, 1);
+        if (partial.throttle !== undefined) this.analog.throttle = clamp(partial.throttle, 0, 1);
+        if (partial.brake !== undefined) this.analog.brake = clamp(partial.brake, 0, 1);
+        if (partial.handbrake !== undefined) this.analog.handbrake = clamp(partial.handbrake, 0, 1);
     }
 
-    setKey(key: string, value: boolean) {
+    /** Snapshot of current analog input — used by GameLoopDriver / probes. */
+    getAnalog(): AnalogActions {
+        return { ...this.analog };
+    }
+
+    getCompatKeysFromActions(actions: Actions): Record<string, number> {
+        return mergeActionsToKeys(actions, this.analog);
+    }
+
+    setKey(_key: string, _value: boolean) {
+        // legacy no-op (kept for old callers, no usage in current code paths)
     }
 
     getKeys() {
-        const actions = this.getActions();
-        return this.getCompatKeysFromActions(actions);
+        return this.getCompatKeysFromActions(this.getActions());
     }
 }

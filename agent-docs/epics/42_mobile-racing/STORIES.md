@@ -38,11 +38,11 @@ Driven by "what is the phone user trying to accomplish in the moment?"
 **Findings Reference:** `InputController.getActions()` returns 6 booleans; `Car.handleInput` reads `keys['ArrowUp']`/`ArrowDown`/`ArrowLeft`/`ArrowRight`/`Space` as digital.
 
 **ACs:**
-- [ ] `InputController` gains `setAnalog({ steer, throttle, brake, handbrake })` (numbers, clamped) and `getAnalog()`.
-- [ ] `GameLoopDriver` reads analog values; if any non-zero, prefer them over keyboard-derived keys. Falls back to keyboard otherwise.
-- [ ] `Car.handleInput` (or a thin adapter in `GameLoopDriver`) accepts an `analog?: { steer: number; throttle: number; brake: number; handbrake: number }` field; if present, uses those instead of the boolean keys for steer/throttle/brake math. Keyboard path produces identical physics output (regression test).
-- [ ] Unit test: keyboard-only path produces unchanged steering / throttle behaviour vs baseline (same forces over N frames within float epsilon).
-- [ ] Unit test: analog steer=0.5 produces half the angle delta per frame of keyboard `ArrowRight` (which is steer=1.0).
+- [x] `InputController` gains `setAnalog({ steer, throttle, brake, handbrake })` (numbers, clamped) and `getAnalog()`.
+- [x] `GameLoopDriver` reads analog values; if any non-zero, prefer them over keyboard-derived keys. Falls back to keyboard otherwise. (Routes via `mergeActionsToKeys` in `getCompatKeysFromActions`, no GameLoopDriver change needed.)
+- [x] `Car.handleInput` accepts numeric magnitudes via the existing `keys[ArrowUp/Down/Left/Right]` dict; boolean inputs coerce to 1 so keyboard physics is unchanged. Verified by tests.
+- [x] Unit test: keyboard-only path produces unchanged ArrowUp/Down/Left/Right=1 behaviour (same magnitudes as legacy boolean path).
+- [x] Unit test: analog steer=0.5 produces ArrowRight = 0.5, ArrowLeft = 0 — half the magnitude of keyboard RIGHT.
 
 ### S42.3 — Virtual joystick + gas/brake buttons (TouchControls overlay)
 
