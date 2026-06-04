@@ -116,6 +116,13 @@ export function placeLampsAlongCenterline(
     const out: StreetLamp[] = [];
     let lampIdx = 0;
     const checkpoints = centerline.checkpoints;
+    // P109 — track which `(checkpointIdx, side)` endpoints have already been
+    // consumed so two lamps can never land on the EXACT same `.a`/`.b`.
+    // The naive `lampIdx % 2` alternation reuses the same side every two
+    // lamps; on sparse-checkpoint tracks two arc-steps frequently share a
+    // nearest checkpoint, which previously stacked two halos at one spot.
+    const usedEdges = new Set<number>();
+    const edgeKey = (cpIdx: number, sideBit: 0 | 1): number => cpIdx * 2 + sideBit;
     // Place at arc = spacing, 2*spacing, … up to totalLen.
     for (let arc = spacing; arc <= totalLen + 1e-3; arc += spacing) {
         // Find the segment containing this arc value.
@@ -149,10 +156,14 @@ export function placeLampsAlongCenterline(
 
         if (checkpoints && checkpoints.length > 0) {
             // E25.2 — use checkpoints (their .a / .b are inner / outer
-            // ring intersections, i.e. the actual road edges).
-            let bestI = 0;
+            // ring intersections, i.e. the actual road edges). P109 —
+            // exclude (cpIdx, side) pairs already consumed by an earlier
+            // lamp so we never stack two halos on the same point.
+            const sideBit: 0 | 1 = side > 0 ? 0 : 1;
+            let bestI = -1;
             let bestD2 = Infinity;
             for (let i = 0; i < checkpoints.length; i++) {
+                if (usedEdges.has(edgeKey(i, sideBit))) continue;
                 const cp = checkpoints[i];
                 const mx = (cp.a.x + cp.b.x) * 0.5;
                 const my = (cp.a.y + cp.b.y) * 0.5;
@@ -162,6 +173,22 @@ export function placeLampsAlongCenterline(
                     bestI = i;
                 }
             }
+            if (bestI < 0) {
+                // Every endpoint at this side is consumed — extremely rare,
+                // would need more lamps than checkpoints. Fall back to the
+                // nearest cp regardless and accept that one collision.
+                for (let i = 0; i < checkpoints.length; i++) {
+                    const cp = checkpoints[i];
+                    const mx = (cp.a.x + cp.b.x) * 0.5;
+                    const my = (cp.a.y + cp.b.y) * 0.5;
+                    const d2 = (mx - px) * (mx - px) + (my - py) * (my - py);
+                    if (d2 < bestD2) {
+                        bestD2 = d2;
+                        bestI = i;
+                    }
+                }
+            }
+            usedEdges.add(edgeKey(bestI, sideBit));
             const cp = checkpoints[bestI];
             const edge = side > 0 ? cp.a : cp.b;
             lx = edge.x;

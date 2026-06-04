@@ -66,6 +66,42 @@ describe('placeLampsAlongCenterline', () => {
         expect(lamps[4].roadLayer).toBe(2);
     });
 
+    test('P109 — sparse checkpoints + lamps must not produce duplicate positions', () => {
+        // Closed rectangular loop, perimeter ≈ 2400, only 4 checkpoints
+        // (one per side). With spacing = 300 → 8 lamps, multiple lamps
+        // share a nearest checkpoint. Pre-fix the `lampIdx % 2` side
+        // alternation caused every-other-same-side reuse on the same cp
+        // → exact-position duplicates ("double brightness" halos). Fix:
+        // track used (cpIdx, side) endpoints and pick the next-nearest
+        // unused endpoint, so no two lamps share a position when there
+        // are enough cp endpoints to cover the lamp count.
+        const samples: { x: number; y: number }[] = [];
+        const step = 20;
+        for (let x = 0; x <= 800; x += step) samples.push({ x, y: 0 });
+        for (let y = step; y <= 400; y += step) samples.push({ x: 800, y });
+        for (let x = 800 - step; x >= 0; x -= step) samples.push({ x, y: 400 });
+        for (let y = 400 - step; y >= step; y -= step) samples.push({ x: 0, y });
+        const widthSeries = samples.map(() => 1);
+        const annotations = samples.map(() => ({ layer: 0 }));
+        // 4 sparse checkpoints, one per side midpoint, .a / .b spanning across.
+        const checkpoints = [
+            { a: { x: 400, y: -60 }, b: { x: 400, y: 60 } },
+            { a: { x: 740, y: 200 }, b: { x: 860, y: 200 } },
+            { a: { x: 400, y: 460 }, b: { x: 400, y: 340 } },
+            { a: { x: 60, y: 200 }, b: { x: -60, y: 200 } },
+        ];
+        const c = { samples, widthSeries, halfWidth: 60, annotations, checkpoints };
+        const lamps = placeLampsAlongCenterline(c, { spacing: 300 });
+        expect(lamps.length).toBeGreaterThanOrEqual(4);
+        // No exact-position duplicates.
+        const seen = new Set<string>();
+        for (const l of lamps) {
+            const key = `${l.x.toFixed(2)}|${l.y.toFixed(2)}`;
+            expect(seen.has(key)).toBe(false);
+            seen.add(key);
+        }
+    });
+
     test('degenerate inputs — empty or single-sample → no lamps', () => {
         expect(placeLampsAlongCenterline(
             { samples: [], widthSeries: [], halfWidth: 60, annotations: [] },
