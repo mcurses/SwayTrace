@@ -4,6 +4,7 @@ import { mountDayCycleHUDIfDebug } from "./runtime/ui/DayCycleHUD";
 import Car from "./components/Car/Car";
 import {Dimensions, gaussianRandom, loadImage, lerp, clamp} from "./utils/Utils";
 import {InputController, InputType} from "./InputController";
+import { isTouchDevice } from "./runtime/MobileEnv";
 import Track from "./components/Playfield/Track";
 import MiniMap from "./components/Playfield/MiniMap";
 import Camera from "./components/Camera/Camera";
@@ -379,7 +380,16 @@ class Game {
             this.canvas.width = this.canvasSize.width;
             this.canvas.height = this.canvasSize.height;
             if (this.miniMap) {
-                this.miniMap.position.y = this.canvasSize.height - 200;
+                // E42.4 — top-right on touch (the hamburger lives top-left,
+                // touch buttons live bottom-right, so top-right is the safe
+                // HUD corner); bottom-left elsewhere as before.
+                if (isTouchDevice()) {
+                    this.miniMap.position.x = Math.max(10, this.canvasSize.width - this.miniMap.maxWidth - 16);
+                    this.miniMap.position.y = 16;
+                } else {
+                    this.miniMap.position.x = 10;
+                    this.miniMap.position.y = this.canvasSize.height - 200;
+                }
             }
         });
 
@@ -418,11 +428,16 @@ class Game {
 
         this.miniMapCanvas = document.createElement('canvas');
         this.miniMapCtx = this.miniMapCanvas.getContext('2d');
+        const mmMaxWidth = 120;
+        // E42.4 — same anchor logic as the resize listener above.
+        const mmPos = isTouchDevice()
+            ? { x: Math.max(10, this.canvasSize.width - mmMaxWidth - 16), y: 16 }
+            : { x: 10, y: this.canvasSize.height - 200 };
         this.miniMap = new MiniMap({
-            offscreenCtx: this.miniMapCtx, 
-            track: this.track, 
-            maxWidth: 120,
-            position: { x: 10, y: this.canvasSize.height - 200 }
+            offscreenCtx: this.miniMapCtx,
+            track: this.track,
+            maxWidth: mmMaxWidth,
+            position: mmPos,
         });
         this.miniMapCanvas.width = this.mapSize.width * this.miniMap.scale;
         this.miniMapCanvas.height = this.mapSize.height * this.miniMap.scale;

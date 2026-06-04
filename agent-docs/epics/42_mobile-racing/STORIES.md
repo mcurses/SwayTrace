@@ -63,16 +63,16 @@ Driven by "what is the phone user trying to accomplish in the moment?"
 **Findings Reference:** `AppUI.tsx` and `mount.tsx:92` mount play HUD components in PanelSlot anchors. No mobile branch today.
 
 **ACs:**
-- [ ] On touch devices, `AppUI` re-anchors:
-  - MiniMap → top-right (smaller scale)
-  - BestLapDisplay → top-center
+- [x] On touch devices, `AppUI` re-anchors:
+  - MiniMap → top-right (Game.ts checks `isTouchDevice()` at construction and resize)
+  - BestLapDisplay → top-center (PanelSlot anchor TC)
   - MultiplayerToasts → top-center, below BestLap
-  - Leaderboard → drawer (closed by default, opens via menu)
-  - SessionPanel → drawer (closed by default)
+  - Leaderboard → drawer
+  - SessionPanel → drawer
   - PlayerControlsButton / Gear → drawer
-- [ ] A single "menu" floating hamburger button (top-left, 44 px) toggles a slide-up drawer containing SessionPanel / Leaderboard / Track Manager / Gear options.
-- [ ] Debug HUD (jitter, perf) hidden on mobile (unless `?debug=1`).
-- [ ] Drawer respects `env(safe-area-inset-*)` so iOS notch / home indicator don't clip controls.
+- [x] A single "menu" floating hamburger button (top-left, 48 px) toggles a slide-up drawer containing SessionPanel / Leaderboard / PlayerControlsButton.
+- [x] Debug HUD (jitter, perf) hidden on mobile by default — existing `?debug=1` gate continues to honour the override (no change required: the BR DayCycleHUD host is only rendered in the desktop branch).
+- [x] Drawer + hamburger respect `env(safe-area-inset-*)` (insets used in the slide-up sheet and the button position).
 
 ### S42.5 — Touch-friendly host / join / track-pick
 

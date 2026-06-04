@@ -6,7 +6,9 @@ import MultiplayerToasts from './components/MultiplayerToasts';
 import LeaderboardPanel from './components/LeaderboardPanel';
 import SessionPanel from './components/SessionPanel';
 import PlayerControlsButton from './components/PlayerControlsButton';
+import MobileMenu from './components/MobileMenu';
 import { PanelSlot } from './PanelSlot';
+import { isTouchDevice } from '../runtime/MobileEnv';
 // P072 — BoostBar removed from the UI (component file kept in case it
 // comes back). LapHUD merged into HighscorePanel.
 // P076 — BestLapDisplay added as a large always-on best-time readout
@@ -28,6 +30,42 @@ export default function AppUI(props: AppUIProps) {
   const chromeVisible = props.visible !== false;
   const highscoreOpen = props.highscoreOpen === true;
   const leaderboardOpen = props.leaderboardOpen === true;
+
+  // E42.4 — on touch devices the SessionPanel + Leaderboard +
+  // PlayerControlsButton + (when open) HighscorePanel move into the
+  // bottom drawer behind a hamburger toggle, freeing the top-left
+  // / top-right corners. BestLapDisplay + MultiplayerToasts stay
+  // always-on at top-center. MiniMap is re-anchored in Game.ts.
+  if (isTouchDevice()) {
+    return (
+      <>
+        <PanelSlot anchor="TC">
+          <BestLapDisplay
+            bestLapMs={props.hud.lap?.best ?? null}
+            ghostDeltaMs={props.hud.lap?.ghostDelta ?? null}
+          />
+          <MultiplayerToasts events={props.events as any} />
+        </PanelSlot>
+        <MobileMenu>
+          <SessionPanel
+            controller={(props as any).roomController ?? null}
+            client={(props as any).sessionClient ?? null}
+            visible={true}
+            currentTrackName={props.session?.trackName}
+            publishCurrentTrackIfLocal={(props as any).publishCurrentTrackIfLocal}
+          />
+          <LeaderboardPanel trackName={props.session.trackName} visible={true} />
+          {highscoreOpen && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
+          <PlayerControlsButton
+            session={props.session}
+            carTypes={props.carTypes}
+            tracks={props.tracks}
+            actions={props.actions}
+          />
+        </MobileMenu>
+      </>
+    );
+  }
 
   return (
     <>
