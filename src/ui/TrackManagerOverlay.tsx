@@ -603,9 +603,20 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
             size="xl"
             fullScreen={isTouchDevice()}
             styles={{
-                content: {maxWidth: '90vw', maxHeight: '90vh'},
-                body: {padding: 0},
-                header: {padding: '1rem'}
+                // P114 — `fullScreen` only takes effect if we don't also
+                // pin maxWidth/maxHeight. On desktop keep the 90vw/90vh
+                // box; on mobile let it fill the viewport (and let the
+                // body scroll internally, not the modal). Force a dark
+                // surface explicitly because Mantine 8 Modal sometimes
+                // renders the body in light tones even when the global
+                // color scheme is dark.
+                content: isTouchDevice()
+                    ? {maxWidth: '100vw', maxHeight: '100vh', height: '100vh', background: 'var(--mantine-color-dark-7)'}
+                    : {maxWidth: '90vw', maxHeight: '90vh', background: 'var(--mantine-color-dark-7)'},
+                body: {padding: 0, overflowY: 'auto', background: 'var(--mantine-color-dark-7)', color: '#fff'},
+                header: {padding: '1rem', background: 'var(--mantine-color-dark-7)', color: '#fff'},
+                title: {color: '#fff', fontWeight: 600},
+                close: {color: '#fff'},
             }}
         >
             <Tabs value={activeTab} onChange={(v) => {

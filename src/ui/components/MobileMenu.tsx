@@ -14,7 +14,10 @@ import React, { ReactNode, useState } from 'react';
  */
 
 const BUTTON_SIZE = 48;
-const DRAWER_MAX_HEIGHT_VH = 60;
+// P114 — was 60vh; not enough to show SessionPanel inline (host form +
+// rooms list + join-by-id) plus Leaderboard plus gear. 92vh leaves
+// the top hamburger button area uncovered so the user can dismiss.
+const DRAWER_MAX_HEIGHT_VH = 92;
 
 interface MobileMenuProps {
     children: ReactNode;

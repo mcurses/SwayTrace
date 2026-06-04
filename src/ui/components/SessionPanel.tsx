@@ -98,13 +98,15 @@ export default function SessionPanel({ controller, client, visible = true, curre
 
     if (!visible) return null;
 
-    // E42.5 — Mantine sizes bumped on touch devices so every tap
-    // target clears the 44 px guideline. Popover dropdown widens
-    // to fit the drawer (mobile menu) it lives inside.
+    // E42.5 — Mantine sizes bumped on touch devices so every tap target
+    // clears the 44 px guideline. P114 — on mobile we drop the Popover
+    // wrapper entirely and render the host / rooms / join controls
+    // INLINE inside the drawer's scrollable area. The popover variant
+    // overflowed both above and below the 390 px viewport so the host
+    // form and room list were literally unreachable.
     const mobile = isTouchDevice();
     const sz = mobile ? 'md' : 'xs';
-    const popoverWidth = mobile ? 'target' : 320;
-    const scrollH = mobile ? 240 : 160;
+    const scrollH = mobile ? 200 : 160;
 
     const label = room
         ? (controller?.isHost ? `hosting "${room.name}"` : `in "${room.name}"`)
@@ -113,14 +115,114 @@ export default function SessionPanel({ controller, client, visible = true, curre
         ? `${room.participantCount} player${room.participantCount === 1 ? '' : 's'}`
         : 'only you';
 
+    // Auto-fetch the public-room list on first mount when inlined so
+    // the user sees rooms without an extra Refresh tap.
+    useEffect(() => {
+        if (mobile && !room) void refreshRooms();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [mobile]);
+
+    const body = (
+        <Stack gap="sm">
+            {room ? (
+                <>
+                    <Text size="sm" fw={500}>
+                        {controller?.isHost ? 'You are hosting' : `Joined ${room.name}`}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                        Host: {room.hostName || 'anon'} · {room.participantCount} players · id {room.id}
+                    </Text>
+                    <Button color="red" variant="default" size={sz} onClick={handleLeave} loading={busy}>
+                        Leave room
+                    </Button>
+                </>
+            ) : (
+                <>
+                    <Text size="sm" fw={500}>Host new room</Text>
+                    <Group gap={6} wrap="nowrap">
+                        <TextInput
+                            placeholder="Room name"
+                            value={hostName}
+                            onChange={(e) => setHostName(e.currentTarget.value)}
+                            size={sz}
+                            style={{ flex: 1 }}
+                        />
+                        <Button size={sz} onClick={handleHost} disabled={!hostName.trim() || busy} loading={busy}>
+                            Host
+                        </Button>
+                    </Group>
+                    <Divider />
+                    <Group justify="space-between">
+                        <Text size="sm" fw={500}>Public rooms</Text>
+                        <Button size={sz} variant="subtle" onClick={refreshRooms} loading={loadingList}>
+                            Refresh
+                        </Button>
+                    </Group>
+                    <ScrollArea h={scrollH}>
+                        {rooms.length === 0 && !loadingList && (
+                            <Text size="xs" c="dimmed" ta="center" py="md">
+                                No public rooms.
+                            </Text>
+                        )}
+                        {rooms.map((r) => (
+                            <Group
+                                key={r.id}
+                                justify="space-between"
+                                py={mobile ? 10 : 4}
+                                style={{ cursor: 'pointer', minHeight: mobile ? 44 : undefined }}
+                                onClick={() => handleJoin(r.id)}
+                            >
+                                <Stack gap={0}>
+                                    <Text size={sz} fw={500}>{r.name}</Text>
+                                    <Text size="xs" c="dimmed">
+                                        {r.hostName || 'anon'} · {r.participantCount}p
+                                    </Text>
+                                </Stack>
+                                <Badge size={sz}>join</Badge>
+                            </Group>
+                        ))}
+                    </ScrollArea>
+                    <Divider />
+                    <Text size="sm" fw={500}>Join by id</Text>
+                    <Group gap={6} wrap="nowrap">
+                        <TextInput
+                            placeholder="Room id"
+                            value={joinId}
+                            onChange={(e) => setJoinId(e.currentTarget.value)}
+                            size={sz}
+                            style={{ flex: 1 }}
+                        />
+                        <Button size={sz} onClick={() => handleJoin(joinId.trim())} disabled={!joinId.trim() || busy}>
+                            Join
+                        </Button>
+                    </Group>
+                </>
+            )}
+        </Stack>
+    );
+
+    // Mobile: inline body inside the drawer. Header shows the current
+    // session badge so the user can confirm at a glance.
+    if (mobile) {
+        return (
+            <div data-testid="session-panel" style={{ width: '100%' }}>
+                <Group gap={6} mb="xs">
+                    <Text size="sm" fw={500}>Session:</Text>
+                    <Badge size={sz} color={room ? 'green' : 'gray'}>{label}</Badge>
+                    <Text size="sm" c="dimmed">· {detail}</Text>
+                </Group>
+                {body}
+            </div>
+        );
+    }
+
     return (
-        <div data-testid="session-panel" style={mobile ? { width: '100%' } : undefined}>
-            <Popover opened={opened} onChange={setOpened} position="bottom-start" withinPortal width={popoverWidth}>
+        <div data-testid="session-panel">
+            <Popover opened={opened} onChange={setOpened} position="bottom-start" withinPortal width={320}>
                 <Popover.Target>
                     <Button
                         variant="default"
                         size={sz}
-                        fullWidth={mobile}
                         onClick={() => {
                             setOpened((o) => !o);
                             if (!opened) void refreshRooms();
@@ -133,83 +235,8 @@ export default function SessionPanel({ controller, client, visible = true, curre
                         </Group>
                     </Button>
                 </Popover.Target>
-                <Popover.Dropdown w={popoverWidth as any}>
-                    <Stack gap="sm">
-                        {room ? (
-                            <>
-                                <Text size="sm" fw={500}>
-                                    {controller?.isHost ? 'You are hosting' : `Joined ${room.name}`}
-                                </Text>
-                                <Text size="xs" c="dimmed">
-                                    Host: {room.hostName || 'anon'} · {room.participantCount} players · id {room.id}
-                                </Text>
-                                <Button color="red" variant="default" size={sz} onClick={handleLeave} loading={busy}>
-                                    Leave room
-                                </Button>
-                            </>
-                        ) : (
-                            <>
-                                <Text size="sm" fw={500}>Host new room</Text>
-                                <Group gap={6}>
-                                    <TextInput
-                                        placeholder="Room name"
-                                        value={hostName}
-                                        onChange={(e) => setHostName(e.currentTarget.value)}
-                                        size={sz}
-                                        style={{ flex: 1 }}
-                                    />
-                                    <Button size={sz} onClick={handleHost} disabled={!hostName.trim() || busy} loading={busy}>
-                                        Host
-                                    </Button>
-                                </Group>
-                                <Divider />
-                                <Group justify="space-between">
-                                    <Text size="sm" fw={500}>Public rooms</Text>
-                                    <Button size={sz} variant="subtle" onClick={refreshRooms} loading={loadingList}>
-                                        Refresh
-                                    </Button>
-                                </Group>
-                                <ScrollArea h={scrollH}>
-                                    {rooms.length === 0 && !loadingList && (
-                                        <Text size="xs" c="dimmed" ta="center" py="md">
-                                            No public rooms.
-                                        </Text>
-                                    )}
-                                    {rooms.map((r) => (
-                                        <Group
-                                            key={r.id}
-                                            justify="space-between"
-                                            py={mobile ? 10 : 4}
-                                            style={{ cursor: 'pointer', minHeight: mobile ? 44 : undefined }}
-                                            onClick={() => handleJoin(r.id)}
-                                        >
-                                            <Stack gap={0}>
-                                                <Text size={sz} fw={500}>{r.name}</Text>
-                                                <Text size="xs" c="dimmed">
-                                                    {r.hostName || 'anon'} · {r.participantCount}p
-                                                </Text>
-                                            </Stack>
-                                            <Badge size={sz}>join</Badge>
-                                        </Group>
-                                    ))}
-                                </ScrollArea>
-                                <Divider />
-                                <Text size="sm" fw={500}>Join by id</Text>
-                                <Group gap={6}>
-                                    <TextInput
-                                        placeholder="Room id"
-                                        value={joinId}
-                                        onChange={(e) => setJoinId(e.currentTarget.value)}
-                                        size={sz}
-                                        style={{ flex: 1 }}
-                                    />
-                                    <Button size={sz} onClick={() => handleJoin(joinId.trim())} disabled={!joinId.trim() || busy}>
-                                        Join
-                                    </Button>
-                                </Group>
-                            </>
-                        )}
-                    </Stack>
+                <Popover.Dropdown w={320}>
+                    {body}
                 </Popover.Dropdown>
             </Popover>
         </div>

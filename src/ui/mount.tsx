@@ -65,7 +65,11 @@ function UIRoot(props: MountDeps & {
     // variable resolves to a dark colour instead of white. Was painting
     // a white border around the canvas (Mantine's @mantine/core/styles.css
     // overrides the inline `body { background: black }` in index.html).
-    <MantineProvider defaultColorScheme="dark">
+    // P114 — switched to forceColorScheme so portal-mounted popovers /
+    // modals also pick up the dark scheme. With just defaultColorScheme
+    // the portaled children rendered with a white surface that covered
+    // the game whenever a popover opened on mobile.
+    <MantineProvider forceColorScheme="dark">
       <div style={{ pointerEvents: 'none' }}>
         <AppUI {...props} scores={props.currentScores} hud={props.currentHUD} />
       </div>
