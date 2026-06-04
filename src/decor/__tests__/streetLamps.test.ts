@@ -102,6 +102,50 @@ describe('placeLampsAlongCenterline', () => {
         }
     });
 
+    test('P110 — adjacent lamps must not come from the same checkpoint (no across-road pairing)', () => {
+        // Closed loop perimeter 2000, with only 3 checkpoints at arc 500,
+        // 1000, 1500. Lamp spacing 300 → 6 arc steps. Each pair of
+        // consecutive arc-steps shares its nearest checkpoint (e.g.
+        // arc=300 and arc=600 both pick cp at 500). Pre-fix this produced
+        // 3 perpendicular pairs across the road. Post-fix adjacent lamps
+        // must come from different checkpoints.
+        const samples: { x: number; y: number }[] = [];
+        const step = 10;
+        // Rectangle 700×300, perimeter = 2*(700+300) = 2000.
+        for (let x = 0; x <= 700; x += step) samples.push({ x, y: 0 });
+        for (let y = step; y <= 300; y += step) samples.push({ x: 700, y });
+        for (let x = 700 - step; x >= 0; x -= step) samples.push({ x, y: 300 });
+        for (let y = 300 - step; y >= step; y -= step) samples.push({ x: 0, y });
+        const widthSeries = samples.map(() => 1);
+        const annotations = samples.map(() => ({ layer: 0 }));
+        // Three checkpoints, each spanning across the road.
+        // arc=500 sits at (500, 0) on bottom edge; arc=1000 wraps to (700, 300)
+        // approx (after 700 along bottom + 300 along right); arc=1500 wraps to
+        // (200, 300) approx on top edge.
+        const checkpoints = [
+            { a: { x: 500, y: -60 }, b: { x: 500, y: 60 } },     // bottom-edge cp
+            { a: { x: 760, y: 300 }, b: { x: 640, y: 300 } },    // top-right corner-ish cp
+            { a: { x: 200, y: 360 }, b: { x: 200, y: 240 } },    // top-edge cp
+        ];
+        const c = { samples, widthSeries, halfWidth: 60, annotations, checkpoints };
+        const lamps = placeLampsAlongCenterline(c, { spacing: 300 });
+        // Classify each lamp by which (cpIdx, side) it came from.
+        const cpForLamp = lamps.map(l => {
+            for (let i = 0; i < checkpoints.length; i++) {
+                const cp = checkpoints[i];
+                if (Math.abs(l.x - cp.a.x) < 1 && Math.abs(l.y - cp.a.y) < 1) return i;
+                if (Math.abs(l.x - cp.b.x) < 1 && Math.abs(l.y - cp.b.y) < 1) return i;
+            }
+            return -1;
+        });
+        // Every lamp must come from a checkpoint.
+        for (const cp of cpForLamp) expect(cp).toBeGreaterThanOrEqual(0);
+        // No two ADJACENT lamps come from the same checkpoint.
+        for (let i = 1; i < cpForLamp.length; i++) {
+            expect(cpForLamp[i]).not.toBe(cpForLamp[i - 1]);
+        }
+    });
+
     test('degenerate inputs — empty or single-sample → no lamps', () => {
         expect(placeLampsAlongCenterline(
             { samples: [], widthSeries: [], halfWidth: 60, annotations: [] },

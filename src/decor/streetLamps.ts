@@ -123,6 +123,11 @@ export function placeLampsAlongCenterline(
     // nearest checkpoint, which previously stacked two halos at one spot.
     const usedEdges = new Set<number>();
     const edgeKey = (cpIdx: number, sideBit: 0 | 1): number => cpIdx * 2 + sideBit;
+    // P110 — also avoid placing two consecutive lamps on the SAME checkpoint
+    // (which would land them at cp.a and cp.b, i.e. a perpendicular pair
+    // facing each other across the road). Player wants left-right-left-right
+    // staggered ALONG the arc, not paired across it.
+    let lastCpIdx = -1;
     // Place at arc = spacing, 2*spacing, … up to totalLen.
     for (let arc = spacing; arc <= totalLen + 1e-3; arc += spacing) {
         // Find the segment containing this arc value.
@@ -158,11 +163,15 @@ export function placeLampsAlongCenterline(
             // E25.2 — use checkpoints (their .a / .b are inner / outer
             // ring intersections, i.e. the actual road edges). P109 —
             // exclude (cpIdx, side) pairs already consumed by an earlier
-            // lamp so we never stack two halos on the same point.
+            // lamp so we never stack two halos on the same point. P110 —
+            // also exclude the PREVIOUS lamp's cp so adjacent lamps don't
+            // pair up across the road (cp.a + cp.b at the same arc
+            // position). Player wants L-R-L-R staggered along the road.
             const sideBit: 0 | 1 = side > 0 ? 0 : 1;
             let bestI = -1;
             let bestD2 = Infinity;
             for (let i = 0; i < checkpoints.length; i++) {
+                if (i === lastCpIdx) continue;
                 if (usedEdges.has(edgeKey(i, sideBit))) continue;
                 const cp = checkpoints[i];
                 const mx = (cp.a.x + cp.b.x) * 0.5;
@@ -174,9 +183,21 @@ export function placeLampsAlongCenterline(
                 }
             }
             if (bestI < 0) {
-                // Every endpoint at this side is consumed — extremely rare,
-                // would need more lamps than checkpoints. Fall back to the
-                // nearest cp regardless and accept that one collision.
+                // Constraints exhausted — fall back to any cp at this side
+                // (still avoid duplicate endpoints), then to any cp at all.
+                for (let i = 0; i < checkpoints.length; i++) {
+                    if (usedEdges.has(edgeKey(i, sideBit))) continue;
+                    const cp = checkpoints[i];
+                    const mx = (cp.a.x + cp.b.x) * 0.5;
+                    const my = (cp.a.y + cp.b.y) * 0.5;
+                    const d2 = (mx - px) * (mx - px) + (my - py) * (my - py);
+                    if (d2 < bestD2) {
+                        bestD2 = d2;
+                        bestI = i;
+                    }
+                }
+            }
+            if (bestI < 0) {
                 for (let i = 0; i < checkpoints.length; i++) {
                     const cp = checkpoints[i];
                     const mx = (cp.a.x + cp.b.x) * 0.5;
@@ -189,6 +210,7 @@ export function placeLampsAlongCenterline(
                 }
             }
             usedEdges.add(edgeKey(bestI, sideBit));
+            lastCpIdx = bestI;
             const cp = checkpoints[bestI];
             const edge = side > 0 ? cp.a : cp.b;
             lx = edge.x;
