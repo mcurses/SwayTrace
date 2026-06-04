@@ -14,11 +14,43 @@
     <style>
       /* P113 — block browser back-swipe / pull-to-refresh / pinch-zoom
          page scrolling while preserving normal taps on UI elements.
-         Body itself never scrolls; the game owns the whole viewport. */
-      html { overscroll-behavior: none; }
-      body { padding: 0; margin: 0; background: black; overscroll-behavior: none; }
-      html, body { height: 100%; width: 100%; position: fixed; overflow: hidden; }
-      canvas { touch-action: none; }
+         Body itself never scrolls; the game owns the whole viewport.
+         P116 — size in vw/vh + paint html itself black so iOS Safari's
+         safe-area-right strip in landscape doesn't show a white edge
+         when the canvas resizes a frame behind innerWidth. */
+      html, body {
+        /* P116 — !important needed because Mantine 8's
+           @mantine/core/styles.css sets body { background:
+           var(--mantine-color-body) } and on iOS landscape the
+           computed value can land at white even with forceColorScheme=
+           "dark" (the CSS variable isn't always routed to the body
+           selector). Forcing black at the html/body level guarantees
+           nothing leaks if the canvas momentarily disagrees with
+           innerWidth during a viewport-bar slide. */
+        background: #000 !important;
+        margin: 0;
+        padding: 0;
+        height: 100vh;
+        width: 100vw;
+        position: fixed;
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+      /* P116 — canvas had no CSS sizing; iOS Safari painted it at its
+         intrinsic size and left a white strip of body bg on the right
+         of the visual viewport when the URL-bar / safe-area math
+         disagreed with `window.innerWidth`. Pin both CSS + intrinsic
+         size to the viewport so no body bg can leak through. */
+      canvas {
+        touch-action: none;
+        display: block;
+        background: #000;
+        width: 100vw;
+        height: 100vh;
+        position: fixed;
+        inset: 0;
+      }
+      #sketch-holder { background: #000; width: 100vw; height: 100vh; }
     </style>
   </head>
   <body>
