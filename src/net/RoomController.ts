@@ -30,6 +30,11 @@ export class RoomController {
     private currentRoom: RoomSummary | null = null;
     private isHostFlag = false;
     private pollTimer: number | null = null;
+    // P115 — single in-flight guard so a double-tapped Host/Join can't
+    // fire two parallel HTTP round-trips + parallel onTrackChanged →
+    // parallel loadTrack chains (the latter is the suspect for the
+    // iOS "page repeatedly crashed" after a second Join tap).
+    private inflight: Promise<unknown> | null = null;
 
     constructor(
         private client: SessionClient,
@@ -52,30 +57,40 @@ export class RoomController {
     }
 
     async host(name: string, currentTrackId?: string): Promise<{ id: string } | null> {
-        const created = await this.client.createRoom({ name, currentTrackId, isPublic: true });
-        if (!created) return null;
-        this.isHostFlag = true;
-        const fresh = await this.client.getRoom(created.id);
-        if (fresh) {
-            this.currentRoom = fresh;
-            this.events.onUpdated?.(fresh);
-        }
-        this.startPolling();
-        return created;
+        if (this.inflight) return (await this.inflight) as { id: string } | null;
+        const promise = (async () => {
+            const created = await this.client.createRoom({ name, currentTrackId, isPublic: true });
+            if (!created) return null;
+            this.isHostFlag = true;
+            const fresh = await this.client.getRoom(created.id);
+            if (fresh) {
+                this.currentRoom = fresh;
+                this.events.onUpdated?.(fresh);
+            }
+            this.startPolling();
+            return created;
+        })();
+        this.inflight = promise;
+        try { return await promise; } finally { this.inflight = null; }
     }
 
     async join(roomId: string): Promise<{ ok: true } | null> {
-        const result = await this.client.joinRoom(roomId);
-        if (!result) return null;
-        this.isHostFlag = false;
-        const fresh = await this.client.getRoom(roomId);
-        if (fresh) {
-            this.currentRoom = fresh;
-            this.events.onUpdated?.(fresh);
-            if (fresh.currentTrackId) this.events.onTrackChanged?.(fresh.currentTrackId);
-        }
-        this.startPolling();
-        return { ok: true };
+        if (this.inflight) return (await this.inflight) as { ok: true } | null;
+        const promise = (async () => {
+            const result = await this.client.joinRoom(roomId);
+            if (!result) return null;
+            this.isHostFlag = false;
+            const fresh = await this.client.getRoom(roomId);
+            if (fresh) {
+                this.currentRoom = fresh;
+                this.events.onUpdated?.(fresh);
+                if (fresh.currentTrackId) this.events.onTrackChanged?.(fresh.currentTrackId);
+            }
+            this.startPolling();
+            return { ok: true } as const;
+        })();
+        this.inflight = promise;
+        try { return await promise; } finally { this.inflight = null; }
     }
 
     async leave(): Promise<void> {

@@ -28,6 +28,7 @@ export default function SessionPanel({ controller, client, visible = true, curre
     const [hostName, setHostName] = useState('');
     const [joinId, setJoinId] = useState('');
     const [busy, setBusy] = useState(false);
+    const [joinError, setJoinError] = useState<string | null>(null);
 
     // Re-render when the controller fires onUpdated. We poll the
     // controller's snapshot getter (cheap; just a property read) to
@@ -51,8 +52,12 @@ export default function SessionPanel({ controller, client, visible = true, curre
     }
 
     async function handleHost() {
-        if (!controller || !hostName.trim()) return;
+        // P115 — double-tap guard. The original code only relied on
+        // Mantine's `loading={busy}` button-disabled state, but on
+        // touch the tap can register before the React re-render lands.
+        if (!controller || !hostName.trim() || busy) return;
         setBusy(true);
+        setJoinError(null);
         try {
             // P094 — publish a local-only `custom_*` first so joiners
             // can auto-download via fetchSharedTrack. Returns the
@@ -62,23 +67,49 @@ export default function SessionPanel({ controller, client, visible = true, curre
             if (publishCurrentTrackIfLocal) {
                 try { trackToUse = await publishCurrentTrackIfLocal(); } catch { /* fall back to currentTrackName */ }
             }
-            await controller.host(hostName.trim(), trackToUse || undefined);
+            const result = await controller.host(hostName.trim(), trackToUse || undefined);
+            // P115 — only close the form if the server actually
+            // confirmed the room creation. Previously a null result
+            // closed the popover silently and the user ended up back
+            // in TEMP without any indication of why.
+            if (!result) {
+                setJoinError('Could not create the room — try again.');
+                return;
+            }
             setRoom(controller.room);
             setOpened(false);
             setHostName('');
+        } catch (err) {
+            setJoinError(err instanceof Error ? err.message : 'Host failed.');
         } finally {
             setBusy(false);
         }
     }
 
     async function handleJoin(id: string) {
-        if (!controller) return;
+        // P115 — double-tap guard so a second Join tap doesn't fire a
+        // parallel joinRoom + onTrackChanged + loadTrack chain (which
+        // appears to OOM on iOS).
+        if (!controller || busy) return;
+        const targetId = id.trim();
+        if (!targetId) return;
         setBusy(true);
+        setJoinError(null);
         try {
-            await controller.join(id);
+            const result = await controller.join(targetId);
+            // P115 — only close the form if the join succeeded.
+            // Pre-fix this branch always closed the popover even when
+            // joinRoom returned null, which the user reported as
+            // "first try instantly exits the session".
+            if (!result) {
+                setJoinError(`Could not join "${targetId}". Refresh the room list and try again.`);
+                return;
+            }
             setRoom(controller.room);
             setOpened(false);
             setJoinId('');
+        } catch (err) {
+            setJoinError(err instanceof Error ? err.message : 'Join failed.');
         } finally {
             setBusy(false);
         }
@@ -138,6 +169,11 @@ export default function SessionPanel({ controller, client, visible = true, curre
                 </>
             ) : (
                 <>
+                    {joinError && (
+                        <Text size="sm" c="red" fw={500} data-testid="session-error">
+                            {joinError}
+                        </Text>
+                    )}
                     <Text size="sm" fw={500}>Host new room</Text>
                     <Group gap={6} wrap="nowrap">
                         <TextInput
