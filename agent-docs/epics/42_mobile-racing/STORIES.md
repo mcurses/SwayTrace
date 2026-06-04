@@ -89,9 +89,9 @@ Driven by "what is the phone user trying to accomplish in the moment?"
 **Findings Reference:** F key already calls `requestFullscreen` (Game.ts ~line 398). No orientation lock.
 
 **ACs:**
-- [ ] On the FIRST pointerdown on a TouchControls button (or the menu button), request `document.documentElement.requestFullscreen()` and best-effort `screen.orientation.lock('landscape')`. Wrap both in try/catch; failures are silent.
-- [ ] A `<PortraitHint />` overlay shows when `window.matchMedia('(orientation: portrait)')` matches AND `isTouchDevice()` — instructs user to rotate. Hides when landscape.
-- [ ] Hint is dismissible (small "play anyway" button) so users on tablets without orientation can proceed.
+- [x] On the first pointerdown on any TouchControls surface, `enterImmersive()` requests `document.documentElement.requestFullscreen()` and best-effort `screen.orientation.lock('landscape')`. Both wrapped in try/catch; failures silent. (`src/runtime/touch/enterImmersive.ts`)
+- [x] `<PortraitHint />` overlay shows when `window.matchMedia('(orientation: portrait)')` matches AND `isTouchDevice()`. Listens to the matchMedia `change` event so it appears / hides live as the player rotates.
+- [x] Hint has a "play anyway" button (48 px min-height) that dismisses for the session.
 
 ### S42.7 — Mobile QA + perf flag + smoke test
 

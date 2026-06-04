@@ -4,9 +4,11 @@ import { MantineProvider } from '@mantine/core';
 import AppUI from './AppUI';
 import TrackManagerOverlay from './TrackManagerOverlay';
 import TouchControls from './components/TouchControls';
+import PortraitHint from './components/PortraitHint';
 import Session from '../components/Session/Session';
 import { GameEventBus } from '../runtime/events/GameEvents';
 import { isTouchDevice } from '../runtime/MobileEnv';
+import { enterImmersive } from '../runtime/touch/enterImmersive';
 import { InputController } from '../InputController';
 import '@mantine/core/styles.css';
 import 'mantine-datatable/styles.css';
@@ -83,10 +85,15 @@ function UIRoot(props: MountDeps & {
         />
       </div>
       {/* E42.3 — touch overlay above everything else, transparent
-          where there's no widget so it doesn't block menu taps. */}
+          where there's no widget so it doesn't block menu taps.
+          onFirstTouch fires fullscreen + landscape lock (S42.6). */}
       {props.inputController && isTouchDevice() && (
-        <TouchControls inputController={props.inputController} />
+        <TouchControls
+          inputController={props.inputController}
+          onFirstTouch={enterImmersive}
+        />
       )}
+      <PortraitHint enabled={isTouchDevice()} />
     </MantineProvider>
   );
 }
