@@ -3,6 +3,7 @@ import { SparkStageConfig } from "./SparkConfig";
 import { SmokeStageConfig } from "./SmokeConfig";
 import { HSLColor } from "../utils/HSLColor";
 import { clamp } from "../utils/Utils";
+import { isLowPerfMobile } from "../runtime/PerfFlags";
 
 // P062 — auto-set the spark-disable flag from the URL param so the user
 // just adds `&nosparks=1` to the page URL. Also queryable in DevTools as
@@ -83,6 +84,12 @@ export class ParticleSystem {
     }
 
     spawnFromBurst(burst: SparkBurst, stageResolver: (stageId: string) => SparkStageConfig | SmokeStageConfig | null, player: any, playerId?: string): void {
+        // P120 — on low-perf mobile we cut the allocator at the source.
+        // Skipping just draw() still ages all alive particles each
+        // frame; skipping spawn here means the pool stays empty and the
+        // hot allocator (HSLColor + stage.style() + per-particle assigns)
+        // never runs. This is what was OOMing iOS Safari under drift.
+        if (isLowPerfMobile()) return;
         const stage = stageResolver(burst.stageId);
         if (!stage) return;
 
@@ -185,6 +192,7 @@ export class ParticleSystem {
      * +10 boost left the burst behind the screen instantly.
      */
     spawnPickupBurst(x: number, y: number, carVx: number = 0, carVy: number = 0): void {
+        if (isLowPerfMobile()) return; // P120 — no allocator on mobile.
         // P068/P069 — `carVx`/`carVy` are world-units-per-second (caller
         // derived from position delta, not Car.velocity which is in
         // internal units). Particles inherit a big fraction so the burst
@@ -343,6 +351,18 @@ export class ParticleSystem {
      */
     draw(ctx: CanvasRenderingContext2D, viewRect?: ViewRect): { smokeMs: number; smokeDrawn: number; sparkMs: number; sparkDrawn: number; total: number } {
         ctx.save();
+
+        // P120 — low-perf mobile skips BOTH spark and smoke draws (and
+        // their per-frame allocations). Per the perfRunStart capture
+        // these were the largest steady-state cost: sparks 0.27 ms / 707
+        // per-frame on M4, smoke 0.12 ms / 132 per-frame; on iPhone 13
+        // Pro that scales to ~1.5 ms which alone runs the spark
+        // allocator past iOS Safari's per-tab memory budget under
+        // sustained drifting.
+        if (isLowPerfMobile()) {
+            ctx.restore();
+            return { smokeMs: 0, smokeDrawn: 0, sparkMs: 0, sparkDrawn: 0, total: 0 };
+        }
 
         // E18.4 perf — viewport cull. Smoke particles allocate a fresh
         // radial gradient + 3 HSLColor objects per draw, so paying for
