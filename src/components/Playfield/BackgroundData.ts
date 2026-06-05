@@ -67,9 +67,11 @@ class BackgroundData {
             });
         }
         if (!this.starfieldCanvases.lo) {
+            // P124 — keep in sync with `proc:starfield-lo` default in
+            // WorldRenderer.generateProceduralBgSprite.
             this.starfieldCanvases.lo = generateStarfield({
                 size: STARFIELD_TILE_SIZE,
-                density: 0.65,
+                density: 0.18,
                 seed: 4242,
                 includeGalaxies: false,
             });

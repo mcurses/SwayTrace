@@ -27,13 +27,39 @@ import { generateStarfield } from "../runtime/proceduralStarfield";
 
 // P123 — procedural background sprites. Generated once per URL and cached
 // by the caller. Returns undefined if the URL isn't a known scheme.
+//
+// P124 — supports `?d=NUM` query string to override the per-variant
+// default density without minting a new variant. Example sprite values:
+//   proc:starfield-rich         → density 1.0  (4 galaxies + ~17k stars)
+//   proc:starfield-lo           → density 0.18 (no galaxies, ~3k stars)
+//   proc:starfield-lo?d=0.40    → density 0.40 (~7k stars)
+//   proc:starfield-rich?d=0.30  → galaxies kept, sparser star field
 function generateProceduralBgSprite(src: string): HTMLCanvasElement | undefined {
     const SIZE = 1024;
-    switch (src) {
+    // Split off optional query string. Hand-parsed (no URL ctor) because
+    // `proc:` isn't a registered scheme so URL() throws on some browsers.
+    const qIdx = src.indexOf('?');
+    const base = qIdx < 0 ? src : src.slice(0, qIdx);
+    const query = qIdx < 0 ? '' : src.slice(qIdx + 1);
+    let densityOverride: number | undefined;
+    for (const pair of query.split('&')) {
+        const [k, v] = pair.split('=');
+        if (k === 'd') {
+            const n = parseFloat(v);
+            if (Number.isFinite(n) && n >= 0) densityOverride = n;
+        }
+    }
+    switch (base) {
         case 'proc:starfield-rich':
-            return generateStarfield({ size: SIZE, density: 1.0, seed: 1337, includeGalaxies: true });
+            return generateStarfield({
+                size: SIZE, seed: 1337, includeGalaxies: true,
+                density: densityOverride ?? 1.0,
+            });
         case 'proc:starfield-lo':
-            return generateStarfield({ size: SIZE, density: 0.65, seed: 4242, includeGalaxies: false });
+            return generateStarfield({
+                size: SIZE, seed: 4242, includeGalaxies: false,
+                density: densityOverride ?? 0.18,
+            });
         default:
             return undefined;
     }
