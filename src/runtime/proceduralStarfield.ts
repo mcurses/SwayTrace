@@ -9,6 +9,14 @@
 // Visual feel tuned against the references via
 // `scripts/p123-iterate.mjs` — see /tmp/p123-starfield/out/ for the
 // side-by-side comparison sheets that drove the parameter choices.
+//
+// P125 — added `resolveStarfieldOptions` + `safeGenerateStarfield` so
+// the rich+lo callers in WorldRenderer and BackgroundData share one
+// mobile-safe defaults table and one try/catch wrapper. iPhone Safari
+// OOMs the 1024² + galaxies render under tight memory; this resolves
+// to a 512² + no-galaxies tile on `isLowPerfMobile()`. Failures fall
+// back to a tiny black tile so a generation crash never blanks the
+// whole page.
 
 export interface StarfieldOptions {
     size: number;             // square tile edge in pixels
@@ -17,6 +25,8 @@ export interface StarfieldOptions {
     includeGalaxies?: boolean; // hi-density layer only
     bgRGB?: [number, number, number];
 }
+
+export type StarfieldVariant = 'rich' | 'lo';
 
 export function generateStarfield(opts: StarfieldOptions): HTMLCanvasElement {
     const {
@@ -136,6 +146,133 @@ function drawGalaxies(
     }
 
     ctx.globalCompositeOperation = 'source-over';
+}
+
+// P125 — shared mobile-safe defaults for the two named variants. Both
+// WorldRenderer (`proc:starfield-*` URLs) and BackgroundData (legacy
+// starField preset) route through this so they can't diverge. On
+// `lite` (mobile auto-on / `?starfield=lite` desktop force), tile size
+// halves (1024² → 512² = 4× less memory), galaxies drop from `rich`
+// (the galaxy dust-speckle loop is the heaviest cost per tile), and
+// densities fall to keep the visual mass roughly proportional.
+export function resolveStarfieldOptions(
+    variant: StarfieldVariant,
+    lite: boolean,
+    densityOverride?: number,
+): StarfieldOptions {
+    const SIZE = lite ? 512 : 1024;
+    if (variant === 'rich') {
+        return {
+            size: SIZE,
+            seed: 1337,
+            includeGalaxies: !lite,
+            density: densityOverride ?? (lite ? 0.30 : 1.0),
+        };
+    }
+    return {
+        size: SIZE,
+        seed: 4242,
+        includeGalaxies: false,
+        density: densityOverride ?? (lite ? 0.08 : 0.18),
+    };
+}
+
+let emptyTileCache: HTMLCanvasElement | null = null;
+
+function makeEmptyTile(): HTMLCanvasElement {
+    if (emptyTileCache) return emptyTileCache;
+    const c = document.createElement('canvas');
+    c.width = 16;
+    c.height = 16;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, 16, 16);
+    }
+    emptyTileCache = c;
+    return c;
+}
+
+function writeTelemetry(key: string, payload: Record<string, unknown>): void {
+    try {
+        if (typeof localStorage === 'undefined') return;
+        localStorage.setItem(`sw:p125:${key}`, JSON.stringify({ ...payload, ts: Date.now() }));
+    } catch {
+        // localStorage disabled / quota — best effort, never throw.
+    }
+}
+
+// P125 — wraps the generator in try/catch. iOS Safari throws an
+// uncatchable RangeError on canvas alloc when it crosses the per-tab
+// memory cap, but we catch any throw from the canvas ops too so a
+// future `OOM during fillRect` failure mode still degrades gracefully
+// to a black tile instead of black-screening the whole page.
+//
+// `tag` identifies which variant we were generating in localStorage —
+// the user can pull this off the iPhone via `__P125_STARFIELD_LOG__()`
+// in Safari Web Inspector to see exactly which call OOM'd.
+export function safeGenerateStarfield(opts: StarfieldOptions, tag: string): HTMLCanvasElement {
+    writeTelemetry(`${tag}:start`, {
+        size: opts.size,
+        density: opts.density,
+        galaxies: opts.includeGalaxies ?? false,
+        seed: opts.seed,
+    });
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    try {
+        const c = generateStarfield(opts);
+        const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        writeTelemetry(`${tag}:success`, {
+            size: opts.size,
+            density: opts.density,
+            galaxies: opts.includeGalaxies ?? false,
+            ms: Math.round(t1 - t0),
+        });
+        return c;
+    } catch (e) {
+        const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+        writeTelemetry(`${tag}:failure`, {
+            size: opts.size,
+            density: opts.density,
+            galaxies: opts.includeGalaxies ?? false,
+            ms: Math.round(t1 - t0),
+            err: msg,
+        });
+        return makeEmptyTile();
+    }
+}
+
+// P125 — user-callable telemetry dump for the iPhone debug session.
+// Pull a snapshot of all start/success/failure rows so the user can
+// paste it back here when they plug the phone in.
+export function dumpStarfieldTelemetry(): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    if (typeof localStorage === 'undefined') return out;
+    const tags: StarfieldVariant[] = ['rich', 'lo'];
+    const phases = ['start', 'success', 'failure'];
+    for (const t of tags) {
+        for (const p of phases) {
+            const key = `sw:p125:${t}:${p}`;
+            try {
+                const v = localStorage.getItem(key);
+                if (v) out[`${t}:${p}`] = JSON.parse(v);
+            } catch {
+                // skip unreadable entry
+            }
+        }
+    }
+    return out;
+}
+
+if (typeof window !== 'undefined') {
+    (window as unknown as { __P125_STARFIELD_LOG__?: () => Record<string, unknown> })
+        .__P125_STARFIELD_LOG__ = (): Record<string, unknown> => {
+            const snap = dumpStarfieldTelemetry();
+            // eslint-disable-next-line no-console
+            console.log('[P125] starfield telemetry', snap);
+            return snap;
+        };
 }
 
 function drawStars(

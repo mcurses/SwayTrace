@@ -23,7 +23,8 @@ import type { MountainBlob } from "../editor/mountainMetaball";
 import { convexHull } from "./convexHull";
 import { ShadowRenderer } from "./ShadowRenderer";
 import { StreetLampRenderer } from "./StreetLampRenderer";
-import { generateStarfield } from "../runtime/proceduralStarfield";
+import { resolveStarfieldOptions, safeGenerateStarfield } from "../runtime/proceduralStarfield";
+import { isLowPerfMobile } from "../runtime/PerfFlags";
 
 // P123 — procedural background sprites. Generated once per URL and cached
 // by the caller. Returns undefined if the URL isn't a known scheme.
@@ -34,8 +35,27 @@ import { generateStarfield } from "../runtime/proceduralStarfield";
 //   proc:starfield-lo           → density 0.18 (no galaxies, ~3k stars)
 //   proc:starfield-lo?d=0.40    → density 0.40 (~7k stars)
 //   proc:starfield-rich?d=0.30  → galaxies kept, sparser star field
+//
+// P125 — page-level `?starfield=off` skips generation entirely (returns
+// undefined → the layer is silently dropped) as the user-facing escape
+// hatch if iPhone still OOMs after the defensive lite mode. The
+// `?starfield=lite` variant force-enables mobile defaults on desktop so
+// we can repro the smaller render path without spoofing the touch
+// device flag. `isLowPerfMobile()` is the auto-on signal.
+function readStarfieldFlag(): 'off' | 'lite' | null {
+    if (typeof window === 'undefined') return null;
+    try {
+        const v = new URLSearchParams(window.location.search).get('starfield');
+        if (v === 'off' || v === 'lite') return v;
+    } catch {
+        // ignore
+    }
+    return null;
+}
+
 function generateProceduralBgSprite(src: string): HTMLCanvasElement | undefined {
-    const SIZE = 1024;
+    const flag = readStarfieldFlag();
+    if (flag === 'off') return undefined;
     // Split off optional query string. Hand-parsed (no URL ctor) because
     // `proc:` isn't a registered scheme so URL() throws on some browsers.
     const qIdx = src.indexOf('?');
@@ -49,17 +69,18 @@ function generateProceduralBgSprite(src: string): HTMLCanvasElement | undefined 
             if (Number.isFinite(n) && n >= 0) densityOverride = n;
         }
     }
+    const lite = flag === 'lite' || isLowPerfMobile();
     switch (base) {
         case 'proc:starfield-rich':
-            return generateStarfield({
-                size: SIZE, seed: 1337, includeGalaxies: true,
-                density: densityOverride ?? 1.0,
-            });
+            return safeGenerateStarfield(
+                resolveStarfieldOptions('rich', lite, densityOverride),
+                'rich',
+            );
         case 'proc:starfield-lo':
-            return generateStarfield({
-                size: SIZE, seed: 4242, includeGalaxies: false,
-                density: densityOverride ?? 0.18,
-            });
+            return safeGenerateStarfield(
+                resolveStarfieldOptions('lo', lite, densityOverride),
+                'lo',
+            );
         default:
             return undefined;
     }
