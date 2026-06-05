@@ -3,7 +3,7 @@ import Camera from "../Camera/Camera";
 import Vector from "../../utils/Vector";
 
 export interface ParallaxLayer {
-    img: HTMLImageElement;
+    img: HTMLImageElement | HTMLCanvasElement;
     size: Dimensions;
     z: number;
     offset: Vector;

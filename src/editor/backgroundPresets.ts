@@ -35,18 +35,24 @@ function rid(prefix: string): string {
 export function presetToLayers(name: string): BackgroundLayer[] {
     switch (name) {
         case 'starField':
+            // P123 — sprites use the `proc:` scheme so the renderer
+            // generates them with proceduralStarfield.ts instead of
+            // fetching the (now-deleted) PNGs.
+            // NOTE: layer order matches the legacy BackgroundData.starField()
+            // — the rich/galaxy tile is the FOREGROUND layer (closest to
+            // camera), the two lo-dens tiles sit deeper.
             return [
                 {
                     id: rid('bg'), kind: 'pattern', layer: zToLayer(0.95),
-                    sprite: 'assets/starfield-tile.png', tileScale: 1.9, alpha: 1, visible: true,
+                    sprite: 'proc:starfield-lo', tileScale: 1.9, alpha: 1, visible: true,
                 },
                 {
                     id: rid('bg'), kind: 'pattern', layer: zToLayer(0.987),
-                    sprite: 'assets/starfield-tile-loDens.png', tileScale: 1.5, alpha: 1, visible: true,
+                    sprite: 'proc:starfield-lo', tileScale: 1.5, alpha: 1, visible: true,
                 },
                 {
                     id: rid('bg'), kind: 'pattern', layer: zToLayer(0.998),
-                    sprite: 'assets/starfield-tile-loDens.png', tileScale: 3.0, alpha: 1, visible: true,
+                    sprite: 'proc:starfield-rich', tileScale: 3.0, alpha: 1, visible: true,
                 },
             ];
         case 'jungle':

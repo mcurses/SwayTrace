@@ -23,6 +23,21 @@ import type { MountainBlob } from "../editor/mountainMetaball";
 import { convexHull } from "./convexHull";
 import { ShadowRenderer } from "./ShadowRenderer";
 import { StreetLampRenderer } from "./StreetLampRenderer";
+import { generateStarfield } from "../runtime/proceduralStarfield";
+
+// P123 — procedural background sprites. Generated once per URL and cached
+// by the caller. Returns undefined if the URL isn't a known scheme.
+function generateProceduralBgSprite(src: string): HTMLCanvasElement | undefined {
+    const SIZE = 1024;
+    switch (src) {
+        case 'proc:starfield-rich':
+            return generateStarfield({ size: SIZE, density: 1.0, seed: 1337, includeGalaxies: true });
+        case 'proc:starfield-lo':
+            return generateStarfield({ size: SIZE, density: 0.65, seed: 4242, includeGalaxies: false });
+        default:
+            return undefined;
+    }
+}
 import { RampRenderer } from "./RampRenderer";
 import { CompositeRenderer } from "./CompositeRenderer";
 
@@ -234,7 +249,9 @@ export class WorldRenderer {
     private readonly decorationRenderer = new DecorationRenderer();
     private readonly deepBackgroundRenderer = new DeepBackgroundRenderer();
     // E20 — sprite cache for editable background pattern layers.
-    private readonly bgLayerSprites = new Map<string, HTMLImageElement>();
+    // P123 — widened to accept procedurally generated canvases for the
+    // `proc:` URL scheme (e.g. `proc:starfield-rich`).
+    private readonly bgLayerSprites = new Map<string, HTMLImageElement | HTMLCanvasElement>();
     // E19.3 — off-screen scratch canvas reused per layer for the
     // shadow union pass. Allocated lazily at the main canvas size.
     private shadowCanvas: HTMLCanvasElement | null = null;
@@ -381,10 +398,13 @@ export class WorldRenderer {
                 ctx.fillRect(pivotX - halfW, pivotY - halfH, halfW * 2, halfH * 2);
             } else if (layer.kind === 'pattern' && layer.sprite) {
                 const img = this.ensureBgSpriteLoaded(layer.sprite);
-                if (img && img.complete && img.naturalWidth > 0) {
+                const srcW = img instanceof HTMLCanvasElement ? img.width  : (img?.naturalWidth  ?? 0);
+                const srcH = img instanceof HTMLCanvasElement ? img.height : (img?.naturalHeight ?? 0);
+                const ready = !!img && (img instanceof HTMLCanvasElement ? srcW > 0 : (img.complete && srcW > 0));
+                if (img && ready) {
                     const scale = layer.tileScale ?? 1;
-                    const tileW = img.naturalWidth * scale;
-                    const tileH = img.naturalHeight * scale;
+                    const tileW = srcW * scale;
+                    const tileH = srcH * scale;
                     // Anchor tiles at fixed multiples of tileW in world
                     // coords. The per-layer `setTransform` above already
                     // applies the parallax — drawing at world coords gives
@@ -662,14 +682,22 @@ export class WorldRenderer {
         this.shadowRenderer.drawShadowsForOneRamp(ctx, ramp, poly, lo, hi, factorForLayer, worldScale, canvasCenterX, canvasCenterY, pivotX, pivotY, layerAlpha, track, light, players);
     }
 
-    private ensureBgSpriteLoaded(src: string): HTMLImageElement | undefined {
+    private ensureBgSpriteLoaded(src: string): HTMLImageElement | HTMLCanvasElement | undefined {
         const existing = this.bgLayerSprites.get(src);
         if (existing) return existing;
+        // P123 — `proc:` URLs route to in-process generators instead of
+        // network. Currently used by the starfield preset.
+        if (src.startsWith('proc:')) {
+            const canvas = generateProceduralBgSprite(src);
+            if (canvas) {
+                this.bgLayerSprites.set(src, canvas);
+                return canvas;
+            }
+            // eslint-disable-next-line no-console
+            console.warn(`[bg-sprite] unknown procedural URL: ${src}`);
+            return undefined;
+        }
         const img = new Image();
-        // E20 follow-up — warn once per failed sprite. Lazy-loading hides
-        // CDN / asset-rename problems behind a silent blank layer; a
-        // console.warn lets the author notice from DevTools without
-        // adding a UI toast that would pop up on every page.
         img.onerror = () => {
             // eslint-disable-next-line no-console
             console.warn(`[bg-sprite] failed to load: ${src}`);
