@@ -1,7 +1,6 @@
 import Vector from "../../utils/Vector";
 import {ParallaxLayer} from "./Background";
-import {resolveStarfieldOptions, safeGenerateStarfield} from "../../runtime/proceduralStarfield";
-import {isLowPerfMobile} from "../../runtime/PerfFlags";
+import {generateStarfield} from "../../runtime/proceduralStarfield";
 
 // P122 — only PNG-backed presets stay in this map. The starField preset
 // is now generated procedurally (P123) so its tiles don't ship as PNGs.
@@ -16,6 +15,10 @@ export const BACKGROUND_IMAGE_SOURCES: Record<string, string> = {
 const PRESET_KEYS: Record<string, string[]> = {
     jungle: ['jungle_top', 'jungle_mid', 'jungle_bottom'],
 };
+
+// P123 — fixed tile sizes for the procedural starfield. Match the
+// originals so scale tuning in starField() doesn't shift visually.
+const STARFIELD_TILE_SIZE = 1024;
 
 class BackgroundData {
     // dict with image names as keys and HTMLImageElements as values.
@@ -55,22 +58,23 @@ class BackgroundData {
     }
 
     private ensureStarfield(): { rich: HTMLCanvasElement; lo: HTMLCanvasElement } {
-        // P125 — route through the shared resolver + safe wrapper so the
-        // legacy starField path picks up the same mobile-safe defaults
-        // (smaller tile, no galaxies on `rich`, lower density) and the
-        // same OOM-fallback as WorldRenderer's `proc:` path.
-        const lite = isLowPerfMobile();
         if (!this.starfieldCanvases.rich) {
-            this.starfieldCanvases.rich = safeGenerateStarfield(
-                resolveStarfieldOptions('rich', lite),
-                'rich',
-            );
+            this.starfieldCanvases.rich = generateStarfield({
+                size: STARFIELD_TILE_SIZE,
+                density: 1.0,
+                seed: 1337,
+                includeGalaxies: true,
+            });
         }
         if (!this.starfieldCanvases.lo) {
-            this.starfieldCanvases.lo = safeGenerateStarfield(
-                resolveStarfieldOptions('lo', lite),
-                'lo',
-            );
+            // P124 — keep in sync with `proc:starfield-lo` default in
+            // WorldRenderer.generateProceduralBgSprite.
+            this.starfieldCanvases.lo = generateStarfield({
+                size: STARFIELD_TILE_SIZE,
+                density: 0.18,
+                seed: 4242,
+                includeGalaxies: false,
+            });
         }
         return { rich: this.starfieldCanvases.rich, lo: this.starfieldCanvases.lo };
     }
@@ -93,33 +97,29 @@ class BackgroundData {
 
     private starField = (): ParallaxLayer[] => {
         const { rich, lo } = this.ensureStarfield();
-        // P125 — tile size comes from the canvas itself (not a fixed
-        // constant) so the lite-mode 512² tile still tiles correctly.
-        const loW = lo.width, loH = lo.height;
-        const riW = rich.width, riH = rich.height;
         return [
             {
                 img: lo,
                 z: .95,
                 offset: new Vector(0, 0),
-                cropSize: {width: loW, height: loH},
-                size: {width: loW, height: loH},
+                cropSize: {width: STARFIELD_TILE_SIZE, height: STARFIELD_TILE_SIZE},
+                size: {width: STARFIELD_TILE_SIZE, height: STARFIELD_TILE_SIZE},
                 scale: 1.9,
             },
             {
                 img: lo,
                 z: .987,
                 offset: new Vector(0, 0),
-                cropSize: {width: loW, height: loH},
-                size: {width: loW, height: loH},
+                cropSize: {width: STARFIELD_TILE_SIZE, height: STARFIELD_TILE_SIZE},
+                size: {width: STARFIELD_TILE_SIZE, height: STARFIELD_TILE_SIZE},
                 scale: 1.5,
             },
             {
                 img: rich,
                 z: .998,
                 offset: new Vector(0, 0),
-                cropSize: {width: riW, height: riH},
-                size: {width: riW, height: riH},
+                cropSize: {width: STARFIELD_TILE_SIZE, height: STARFIELD_TILE_SIZE},
+                size: {width: STARFIELD_TILE_SIZE, height: STARFIELD_TILE_SIZE},
                 scale: 3.0,
             },
         ];
