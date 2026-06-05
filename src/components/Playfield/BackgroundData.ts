@@ -4,40 +4,68 @@ import {ParallaxLayer} from "./Background";
 export const BACKGROUND_IMAGE_SOURCES: Record<string, string> = {
     parallaxLayer1: "assets/starfield-tile.png",
     parallaxLayer2: "assets/starfield-tile-loDens.png",
-    // parallaxLayer2: "assets/starfield-tile2.png",
     parallaxLayer3: "assets/starfield-tile-loDens.png",
-    // parallaxLayer3: "assets/starfield-tile3.png",
-    // parallaxLayer1: "assets/stars2.jpg",
     jungle_top: "assets/jungle_top_a.png",
     jungle_mid: "assets/jungle_med.png",
     jungle_bottom: "assets/jungle_bottom2.png",
 };
 
+// P122 — which BACKGROUND_IMAGE_SOURCES keys each preset actually uses.
+// Used to fetch ONLY the relevant tiles at boot (or rather, at the
+// first track-load that asks for this preset) instead of preloading all
+// 5 PNGs every page. Pre-fix the constructor eagerly fetched ~9.7 MB
+// of background tiles for every client even if they only played
+// starField (saving ~7.6 MB) or jungle (saving ~1.8 MB).
+const PRESET_KEYS: Record<string, string[]> = {
+    starField: ['parallaxLayer1', 'parallaxLayer2', 'parallaxLayer3'],
+    jungle: ['jungle_top', 'jungle_mid', 'jungle_bottom'],
+};
+
 class BackgroundData {
-    // dict with image names as keys and HTMLImageElements as values
+    // dict with image names as keys and HTMLImageElements as values.
+    // Lazily populated on first request per key.
     private images: { [key: string]: HTMLImageElement } = {};
 
     constructor() {
-        Object.entries(BACKGROUND_IMAGE_SOURCES).forEach(([key, src]) => {
-            const image = new Image();
-            image.src = src;
-            this.images[key] = image;
-        });
+        // P122 — no eager preload. Each preset's images are loaded on
+        // demand from getLayers() so unused presets stay off-network.
     }
 
-    getLayers(name: string) {
-        // wait for images to load
-        return Promise.all(Object.values(this.images).map(img => new Promise(resolve => img.onload = resolve)))
-            .then(() => {
-                switch (name) {
-                    case 'starField':
-                        return this.starField()
-                    case 'jungle':
-                        return this.jungle()
-                    default:
-                        throw new Error(`Background not found: ${name}`);
-                }
+    private ensure(key: string): HTMLImageElement {
+        let img = this.images[key];
+        if (!img) {
+            const src = BACKGROUND_IMAGE_SOURCES[key];
+            if (!src) throw new Error(`Unknown background image key: ${key}`);
+            img = new Image();
+            img.src = src;
+            this.images[key] = img;
+        }
+        return img;
+    }
+
+    private waitFor(keys: string[]): Promise<unknown> {
+        return Promise.all(keys.map(k => {
+            const img = this.ensure(k);
+            if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+            return new Promise<void>(resolve => {
+                img.onload = () => resolve();
+                img.onerror = () => resolve(); // don't block on missing assets
             });
+        }));
+    }
+
+    getLayers(name: string): Promise<ParallaxLayer[]> {
+        const keys = PRESET_KEYS[name];
+        if (!keys) {
+            return Promise.reject(new Error(`Background not found: ${name}`));
+        }
+        return this.waitFor(keys).then(() => {
+            switch (name) {
+                case 'starField': return this.starField();
+                case 'jungle': return this.jungle();
+                default: throw new Error(`Background not found: ${name}`);
+            }
+        });
     }
 
     private starField = (): ParallaxLayer[] => [
@@ -93,31 +121,6 @@ class BackgroundData {
             scale: 1.2,
         },
     ]
-
-    // private starField = (): ParallaxLayer[] => [
-    //     {
-    //         img: this.images.parallaxLayer1,
-    //         z: 0.8,
-    //         offset: new Vector(1000, 1000),
-    //         cropSize: {width: 1200, height: 1200},
-    //         size: {width: 1900, height: 1900},
-    //     },
-    //     {
-    //         img: this.images.parallaxLayer1,
-    //         z: 0.88,
-    //         offset: new Vector(2000, 2000),
-    //         cropSize: {width: 1800, height: 1800},
-    //         size: {width: 1600, height: 1600},
-    //     },
-    //     {
-    //         img: this.images.parallaxLayer1,
-    //         z: 0.94,
-    //         offset: new Vector(100, 100),
-    //         cropSize: {width: 1900, height: 1900},
-    //         size: {width: 1300, height: 1300},
-    //     },
-    // ]
-
 }
 
 export default BackgroundData;
