@@ -47,6 +47,7 @@ export class ShadowRenderer {
         track: Track,
         light: { angle: number; elevation: number },
         players?: { [key: string]: Player },
+        glChain?: import('./gl/GLCompositeChain').GLCompositeChain | null,
     ): void {
         // E21.2 — early-exit: skip the entire shadow pass if no caster
         // (mountain / bridge chunk / car) sits above L. For flat tracks
@@ -320,15 +321,27 @@ export class ShadowRenderer {
             // S43.3 — the road mask is content-AABB-sized; draw at its
             // world origin so the clip lands where the road actually is.
             sctx.drawImage(surface.canvas, surface.originX, surface.originY);
-            // 6. Composite shadow mask back to main ctx with multiply
-            //    + a single global alpha (= shadow strength). Reset
-            //    transform on main ctx briefly so the drawImage is 1:1.
-            ctx.save();
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.globalCompositeOperation = 'multiply';
-            ctx.globalAlpha = 0.45 * this.s.frameShadowStrength;
-            ctx.drawImage(this.s.shadowCanvas, 0, 0);
-            ctx.restore();
+            // 6. Composite shadow mask back with multiply + a single
+            //    global alpha (= shadow strength). In GL-chain mode the
+            //    mask becomes a multiply quad (the mask canvas is
+            //    repainted per layer, so it's always dirty); otherwise
+            //    blit to the main ctx at identity as before.
+            if (glChain) {
+                glChain.markDirty(this.s.shadowCanvas);
+                glChain.drawCanvas(
+                    this.s.shadowCanvas,
+                    { x: 0, y: 0, w: this.s.shadowCanvas.width, h: this.s.shadowCanvas.height },
+                    0.45 * this.s.frameShadowStrength,
+                    'multiply',
+                );
+            } else {
+                ctx.save();
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.globalCompositeOperation = 'multiply';
+                ctx.globalAlpha = 0.45 * this.s.frameShadowStrength;
+                ctx.drawImage(this.s.shadowCanvas, 0, 0);
+                ctx.restore();
+            }
         }
         // P024 — per-layer shadow diagnostics for the debug HUD.
         this.s.lastShadowStats.push({

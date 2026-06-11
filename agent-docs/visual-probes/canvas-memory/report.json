@@ -12,6 +12,11 @@
         "bytes": 38109184
       },
       {
+        "category": "scratch",
+        "count": 2,
+        "bytes": 15287296
+      },
+      {
         "category": "glPass",
         "count": 2,
         "bytes": 11520000
@@ -27,11 +32,6 @@
         "bytes": 5760000
       },
       {
-        "category": "scratch",
-        "count": 1,
-        "bytes": 5760000
-      },
-      {
         "category": "minimap",
         "count": 1,
         "bytes": 69504
@@ -42,8 +42,8 @@
         "bytes": 4
       }
     ],
-    "totalBytes": 166461208,
-    "totalMB": 158.7,
+    "totalBytes": 175988504,
+    "totalMB": 167.8,
     "trails": [
       {
         "layer": 0,
@@ -66,6 +66,11 @@
         "bytes": 40972752
       },
       {
+        "category": "scratch",
+        "count": 2,
+        "bytes": 19417584
+      },
+      {
         "category": "glPass",
         "count": 2,
         "bytes": 11520000
@@ -81,11 +86,6 @@
         "bytes": 5760000
       },
       {
-        "category": "scratch",
-        "count": 1,
-        "bytes": 5760000
-      },
-      {
         "category": "minimap",
         "count": 1,
         "bytes": 126224
@@ -96,8 +96,8 @@
         "bytes": 4
       }
     ],
-    "totalBytes": 261622260,
-    "totalMB": 249.5,
+    "totalBytes": 275279844,
+    "totalMB": 262.5,
     "trails": [
       {
         "layer": 0,

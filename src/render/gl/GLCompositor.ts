@@ -199,6 +199,15 @@ export class GLCompositor {
         return this.failedPermanently;
     }
 
+    /**
+     * Permanent unusability: explicit failure OR an environment that
+     * never produced a WebGL2 context (jsdom, ancient browser).
+     * Distinct from a transient `webglcontextlost` window.
+     */
+    isPermanentlyUnusable(): boolean {
+        return this.failedPermanently || this.gl === null;
+    }
+
     getTextureUploadsThisFrame(): number {
         return this.uploadsThisFrame;
     }

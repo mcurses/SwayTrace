@@ -162,8 +162,8 @@
     "id": "C7",
     "description": "rotating the car changes the on-car window pattern",
     "measured": {
-      "totalDiff": 180,
-      "perPixelDiffAvg": 2.2222222222222223,
+      "totalDiff": 148,
+      "perPixelDiffAvg": 1.8271604938271604,
       "samples": 81
     },
     "threshold": {
@@ -300,17 +300,17 @@
     "id": "C5",
     "description": "bridge z-order (ramp-eval has no true crossing — DEFERRED)",
     "measured": {
-      "delta": 8,
+      "delta": 20,
       "onL2": {
-        "r": 42,
-        "g": 44,
+        "r": 41,
+        "g": 43,
         "b": 56,
         "a": 255
       },
       "onL0": {
-        "r": 44,
-        "g": 47,
-        "b": 59,
+        "r": 48,
+        "g": 50,
+        "b": 62,
         "a": 255
       },
       "lamp": {

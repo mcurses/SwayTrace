@@ -48,4 +48,45 @@ export function isLowPerfMobile(): boolean {
 /** Test-only — clears cached value so each test sees a fresh detect. */
 export function _resetPerfFlagsCacheForTests(): void {
     cached = null;
+    glCached = null;
+}
+
+// E44 — GL composite rollout flag. `?glcomposite=1` force-on,
+// `?glcomposite=0` force-off. Default OFF until S44.5 flips it after
+// the parity probe verifies output.
+let glCached: boolean | null = null;
+
+export function isGLCompositeEnabled(): boolean {
+    if (typeof window !== 'undefined') {
+        // Runtime A/B override (P062/P064 precedent) — used by the
+        // parity probe and live perf comparison. Checked before the
+        // cache so it can flip mid-session.
+        const override = (window as unknown as { __SWAYTRACE_GLCOMPOSITE__?: boolean }).__SWAYTRACE_GLCOMPOSITE__;
+        if (typeof override === 'boolean') return override;
+    }
+    if (glCached !== null) return glCached;
+    if (typeof window === 'undefined') {
+        glCached = false;
+        return false;
+    }
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const explicit = params.get('glcomposite');
+        if (explicit === '1') { glCached = true; return true; }
+        if (explicit === '0') { glCached = false; return false; }
+    } catch {
+        // ignore
+    }
+    glCached = false; // S44.5 decides the default
+    return glCached;
+}
+
+/**
+ * S44.2 — pure routing decision for the GL composite chain. Night
+ * frames (lit overlay + lamp glows active) stay on Canvas2D until
+ * S44.3 ships the framebuffer lit pass. The 0.02 threshold matches
+ * the lit overlay's own activation gate, so the path flip is pop-free.
+ */
+export function shouldUseGLChain(input: { flagOn: boolean; supported: boolean; nightStrength: number }): boolean {
+    return input.flagOn && input.supported && input.nightStrength <= 0.02;
 }

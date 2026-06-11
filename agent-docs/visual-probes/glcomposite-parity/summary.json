@@ -1,0 +1,7 @@
+{
+  "summaries": [
+    "autofig8: meanΔ=0.001 outliers=0.00% glFrames=10",
+    "ramp-eval: meanΔ=0.000 outliers=0.00% glFrames=10"
+  ],
+  "failures": []
+}

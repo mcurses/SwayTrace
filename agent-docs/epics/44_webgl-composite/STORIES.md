@@ -33,23 +33,51 @@
 - [ ] `isSupported()` feature gate + context-loss listener that flips a permanent `failed` latch after 2 losses; all entry points no-op cleanly after failure.
 - [ ] No behavior change to the game (module not yet wired).
 
-### S44.2 — Surface + trail passes through GL behind the flag
+### S44.2 — Day-frame composite chain through GL behind the flag
+
+**Refined design (epic-start analysis):** blend modes that READ the composed
+destination (`multiply`, `screen`, `lighter`) cannot be batched into a
+transparent scratch and composited later — the math differs. The exact
+decomposition: (a) blit passes (surface, trails, shadow mask, lit canvas)
+become GL quads with the matching blendFunc; (b) vector passes (ramps,
+mountains, lamp posts, collectibles) rasterize into a shared viewport-sized
+2D scratch and flush as a `source-over` quad at blend-context boundaries
+(`source-over` is associative, so z-order and output are exact); (c) day lamp
+shadows rasterize as a mask in the scratch (2D `multiply` onto transparent ≡
+source) and flush as ONE GL `multiply` quad — *more* exact than batching.
+The night lit overlay needs a framebuffer pass (static lit texture + GL
+carve) — that's S44.3; until then the chain engages only on day frames
+(`nightStrength ≤ 0.02`, where the lit pass and lamp glows are inactive) and
+night frames render the unchanged Canvas2D path. The flip is pop-free because
+nightStrength ramps smoothly through the threshold.
 
 **ACs:**
-- [ ] New `?glcomposite=` flag in `src/runtime/PerfFlags.ts` (`1` force-on, `0` force-off; default OFF until S44.5 flips it). When ON and supported, `compositeTrack` routes layer SURFACE draws and trail tile draws through `GLCompositor`; bridge-alpha (EMA) and the P127 cull apply identically.
-- [ ] Trail TiledCanvas tiles upload as individual textures, marked dirty on `paint()`; unchanged tiles re-use their texture across frames.
-- [ ] Remaining passes (ramps, shadows, mountains, lamps, lit overlay, collectibles) still render via Canvas2D ON TOP in correct z-order (interleave: GL pass renders up to the first vector pass per layer — if full interleave is impossible in v1, the story documents the chosen pass split and why z-order is preserved).
-- [ ] With the flag OFF, the Canvas2D path is byte-identical to pre-epic (probe baseline holds).
-- [ ] Unit tests for the routing decision (flag × support matrix).
+- [ ] New `?glcomposite=` flag in `src/runtime/PerfFlags.ts` (`1` force-on, `0` force-off; default OFF until S44.5 flips it). When ON, supported, and `nightStrength ≤ 0.02`, `compositeTrack` routes the whole per-layer chain through `GLCompositeChain`; bridge-alpha (EMA) and the P127 cull apply identically.
+- [ ] Layer surfaces and trail tiles draw as GL textured quads; tiles mark dirty via a `TiledCanvas` paint listener and unchanged tiles re-use their texture across frames. Receiver-shadow masks (already rasterized standalone) draw as GL `multiply` quads.
+- [ ] Vector passes (ramps, ramp shadows, mountains, day lamp posts + shadows, collectibles) rasterize into the shared scratch with the SAME transforms/alpha state the 2D path sets, flushing at blend boundaries — z-order preserved exactly.
+- [ ] With the flag OFF (and on night frames), the Canvas2D path is byte-identical to pre-epic (probe baseline holds).
+- [ ] Unit tests for the routing decision (flag × support × nightStrength matrix).
 
-### S44.3 — Shadow, lit-overlay, and atmosphere passes through GL
+### S44.3 — Night path: lit overlay via framebuffer + GL carve
+
+**Refined design:** uploading the per-frame car-shadow-carved lit canvas is a
+non-starter (map-scale, ~20 MB/layer/frame). Instead the STATIC baked lit
+canvas uploads once per track; per frame, a viewport-sized framebuffer
+renders [visible lit region quad → car-shadow carve polygons
+(`destination-out` triangles) → P088 ramp polygons (`destination-out`)], and
+the FBO texture composites into the chain with `screen` × `nightStrength`.
+Lamp glows (additive) accumulate `lighter`-into-transparent in the scratch
+and flush as a `lighter` quad (additive is associative — exact).
+
+**Note:** the post-loop atmosphere tint stays on the main ctx — it multiplies
+over cars/particles, which render after compositeTrack; moving it would
+change z-semantics. Out of scope until cars also move to GL (v2).
 
 **ACs:**
-- [ ] ShadowRenderer's rasterized shadow-mask scratch uploads as a texture and composites with `multiply` + per-layer alpha in the GL chain (mask rasterization code unchanged).
-- [ ] Night lit canvases composite with `screen` × `nightStrength` in GL, including the ramp screen-space carve semantics (carve applied during mask rasterization in 2D — GL only blits the result).
-- [ ] The full-screen atmosphere `multiply` tint becomes a solid-color GL quad (removed from the per-frame main-ctx blend chain when GL is on).
-- [ ] Vector content (mountains, lamps, ramp surfaces, collectibles) rasterizes into reusable viewport-sized scratch canvases (one per contiguous z-run, cleared per frame) inserted as textures between the GL passes — z-order identical to Canvas2D.
-- [ ] Visual probes for lighting (11, 13, 20) pass with the flag ON.
+- [ ] Static lit canvases upload once per track (re-upload only on rebake); a viewport-sized FBO performs the per-frame carve; no map-scale per-frame uploads (assert via `glTextureUploads` counter at night steady-state).
+- [ ] Car-shadow carve and P088 ramp-polygon carve render as `destination-out` GL geometry in the FBO — same polygons the 2D path computes.
+- [ ] Night frames route through the GL chain (the S44.2 day-only gate is lifted); lamp glows flush as `lighter` quads.
+- [ ] Visual probes for lighting (11, 13, 20) pass with the flag ON at night and noon.
 
 ### S44.4 — Parity probe: GL vs Canvas2D pixel comparison
 

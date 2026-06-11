@@ -19,6 +19,14 @@ export default class TiledCanvas {
     // Lets the composite cull skip a layer whose trails are off-screen.
     // Never shrinks (fadeOut decays alpha in place; bounds stay valid).
     private contentBounds: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
+    // S44.2 — notified whenever a tile's pixels change (paint/fadeOut/
+    // overlay), so the GL compositor can re-upload just that tile.
+    private tilePaintListener: ((tile: HTMLCanvasElement) => void) | null = null;
+
+    /** S44.2 — observe tile pixel changes (GL texture dirty tracking). */
+    setTilePaintListener(cb: ((tile: HTMLCanvasElement) => void) | null): void {
+        this.tilePaintListener = cb;
+    }
 
     constructor(width: number, height: number, tileSize: number = 1024) {
         this.width = width;
@@ -114,9 +122,7 @@ export default class TiledCanvas {
 
         if (DEBUG_TILE_PAINT && (endTileX > startTileX || endTileY > startTileY)) {
             const now = performance.now ? performance.now() : Date.now();
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             if (!((this as any)._lastTileLogMs) || now - (this as any)._lastTileLogMs > 500) {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 (this as any)._lastTileLogMs = now;
                 // Keep it short to avoid spam
                 console.log('[tile-paint-cross]', {
@@ -145,6 +151,7 @@ export default class TiledCanvas {
                 painter(ctx);
 
                 ctx.restore();
+                this.tilePaintListener?.(tile);
             }
         }
     }
@@ -199,6 +206,7 @@ export default class TiledCanvas {
             ctx.fillStyle = `rgba(0,0,0,${amount})`;
             ctx.fillRect(0, 0, tile.width, tile.height);
             ctx.restore();
+            this.tilePaintListener?.(tile);
         }
     }
 

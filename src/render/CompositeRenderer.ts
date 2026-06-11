@@ -14,6 +14,9 @@ import type { LayerTransitionController } from '../race/LayerTransitionControlle
 import { HEIGHT_PER_LAYER } from './geometry';
 import { liveDebug } from '../debug/LiveDebugStream';
 import { layerHasVisibleContent, ringAABB, visibleWorldRect, type AABB } from './layerCull';
+import { GLCompositeChain } from './gl/GLCompositeChain';
+import { worldRectToScreenRect } from './gl/compositorMath';
+import { isGLCompositeEnabled, shouldUseGLChain } from '../runtime/PerfFlags';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type WR = any;
@@ -166,6 +169,9 @@ export class CompositeRenderer {
             this.s.frameCompStats.rampTrailGLMs = 0;
             this.s.frameCompStats.rampTrailDrawn = 0;
             this.s.frameCompStats.rampTrailCulled = 0;
+            this.s.frameCompStats.glMs = 0;
+            this.s.frameCompStats.glTextureUploads = 0;
+            this.s.frameCompStats.glFrames = 0;
             this.s.lastFrameCompPerLayer.length = 0;
         }
         const snapshotLayers: Array<{ L: number; alpha: number; target: number; d: number; bridgeOver: boolean }> = [];
@@ -196,6 +202,32 @@ export class CompositeRenderer {
         const cullCanvasH = this.s.canvasSizeRef.height;
         const viewForRamp = (loLayer: number) =>
             visibleWorldRect(pivotX, pivotY, cullCanvasW, cullCanvasH, worldScale * factorForLayer(loLayer));
+
+        // S44.2 — GL composite chain. Engages on day frames when the
+        // flag is on and WebGL2 works; night frames keep the Canvas2D
+        // path until S44.3 ships the framebuffer lit pass. When active,
+        // every pass in the loop below routes to the GL chain (direct
+        // quads for canvas blits, the shared scratch for vector
+        // rasterization) and the result lands on the main ctx as ONE
+        // drawImage after the loop.
+        if (isGLCompositeEnabled() && this.s.glChain === null && !this.s.glChainFailed) {
+            this.s.glChain = new GLCompositeChain();
+        }
+        const glChain: GLCompositeChain | null = this.s.glChain;
+        const useGL = !!glChain && shouldUseGLChain({
+            flagOn: isGLCompositeEnabled(),
+            supported: glChain.isSupported(),
+            nightStrength,
+        }) && glChain.begin(cullCanvasW, cullCanvasH);
+        if (glChain && glChain.isPermanentlyUnusable()) {
+            // No WebGL2 in this environment, shader failure, or
+            // repeated context loss — latch so we stop re-checking
+            // every frame. Transient context loss does NOT latch.
+            this.s.glChainFailed = true;
+            this.s.glChain = null;
+        }
+        let glMsT0 = 0;
+        if (debugOn && useGL) glMsT0 = performance.now();
 
         for (const L of layers) {
             const surface = this.s.layerCanvases.get(L);
@@ -313,6 +345,25 @@ export class CompositeRenderer {
                 canvasCenterY - pivotY * k,
             );
             ctx.globalAlpha = alpha;
+
+            // S44.2 — chain-mode helpers. `vctx(blend)` hands vector
+            // passes a scratch 2D context carrying the SAME transform +
+            // alpha state the 2D path sets on the main ctx; the chain
+            // flushes batches at blend boundaries. `glCam` maps world
+            // rects to the screen rects Canvas2D drawImage would cover.
+            const glCam = { worldScale, factor, pivotX, pivotY, canvasCenterX, canvasCenterY };
+            const vctx = (blend: 'source-over' | 'multiply' = 'source-over'): CanvasRenderingContext2D => {
+                const s = glChain!.scratchCtx(blend)!;
+                s.setTransform(
+                    k, 0, 0, k,
+                    canvasCenterX - pivotX * k,
+                    canvasCenterY - pivotY * k,
+                );
+                s.globalAlpha = alpha;
+                s.globalCompositeOperation = 'source-over';
+                return s;
+            };
+
             // P053 — phase timers. Each `if (debugOn) tX = performance.now()`
             // pattern only fires under debug=1; production keeps a single
             // boolean check per phase.
@@ -321,7 +372,20 @@ export class CompositeRenderer {
             if (debugOn) tSurface = performance.now();
             // S43.3 — surface canvases are content-AABB-sized; their
             // world origin replaces the old (0, 0) map alignment.
-            if (surface) ctx.drawImage(surface.canvas, surface.originX, surface.originY);
+            if (surface) {
+                if (useGL) {
+                    glChain!.drawCanvas(
+                        surface.canvas,
+                        worldRectToScreenRect({
+                            x: surface.originX, y: surface.originY,
+                            w: surface.canvas.width, h: surface.canvas.height,
+                        }, glCam),
+                        alpha,
+                    );
+                } else {
+                    ctx.drawImage(surface.canvas, surface.originX, surface.originY);
+                }
+            }
             if (debugOn) {
                 sfcMs = performance.now() - tSurface;
                 this.s.frameCompStats.surfaceMs += sfcMs;
@@ -342,7 +406,7 @@ export class CompositeRenderer {
                 let tRmp = 0;
                 if (debugOn) tRmp = performance.now();
                 this.s.drawRampSurfaces(
-                    ctx, L, factorForLayer, worldScale,
+                    useGL ? vctx() : ctx, L, factorForLayer, worldScale,
                     canvasCenterX, canvasCenterY, pivotX, pivotY,
                     alpha, layerTransitions,
                     streetLamps, nightStrength, track,
@@ -358,7 +422,7 @@ export class CompositeRenderer {
                     let tRmpSh = 0;
                     if (debugOn) tRmpSh = performance.now();
                     this.s.drawShadowsForRamps(
-                        ctx, L, factorForLayer, worldScale,
+                        useGL ? vctx() : ctx, L, factorForLayer, worldScale,
                         canvasCenterX, canvasCenterY, pivotX, pivotY,
                         alpha, layerTransitions, track, light, players,
                     );
@@ -392,6 +456,7 @@ export class CompositeRenderer {
                 this.s.drawShadowsForReceiver(
                     ctx, L, k, canvasCenterX, canvasCenterY, pivotX, pivotY,
                     alpha, surface, track, light, players,
+                    useGL ? glChain : null,
                 );
                 if (debugOn) {
                     shMs = performance.now() - tSh;
@@ -417,6 +482,9 @@ export class CompositeRenderer {
             const lvHalfH = this.s.canvasSizeRef.height / (2 * k);
             const lvMinX = pivotX - lvHalfW, lvMaxX = pivotX + lvHalfW;
             const lvMinY = pivotY - lvHalfH, lvMaxY = pivotY + lvHalfH;
+            // S44.2 — mountains are vector fills; route to the chain
+            // scratch in GL mode (same transform/alpha via vctx).
+            const mctx = useGL ? vctx() : ctx;
             for (const blob of blobs) {
                 const a = blob.aabb;
                 if (a[2] < lvMinX || a[0] > lvMaxX || a[3] < lvMinY || a[1] > lvMaxY) {
@@ -425,11 +493,11 @@ export class CompositeRenderer {
                 }
                 if (blob.polygon.length < 3) continue;
                 const path = this.s.getOrBuildBlobPath(blob);
-                ctx.fillStyle = blob.fillCss;
-                ctx.fill(path);
-                ctx.lineWidth = 4;
-                ctx.strokeStyle = blob.strokeCss;
-                ctx.stroke(path);
+                mctx.fillStyle = blob.fillCss;
+                mctx.fill(path);
+                mctx.lineWidth = 4;
+                mctx.strokeStyle = blob.strokeCss;
+                mctx.stroke(path);
                 if (debugOn) {
                     mFillCount++;
                     mFillVerts += blob.polygon.length;
@@ -463,13 +531,31 @@ export class CompositeRenderer {
                 // (At factor=1: matches the legacy -cam.position.* values.)
                 const halfW = this.s.canvasSizeRef.width / (2 * k);
                 const halfH = this.s.canvasSizeRef.height / (2 * k);
-                trails.drawTo(
-                    ctx,
-                    pivotX - halfW,
-                    pivotY - halfH,
-                    halfW * 2,
-                    halfH * 2,
-                );
+                if (useGL) {
+                    // S44.2 — tiles draw as individual GL quads; the
+                    // paint listener keeps their textures dirty-flagged
+                    // so unchanged tiles re-use uploads across frames.
+                    trails.setTilePaintListener(this.s.glTileDirtyCb);
+                    const tvMinX = pivotX - halfW, tvMaxX = pivotX + halfW;
+                    const tvMinY = pivotY - halfH, tvMaxY = pivotY + halfH;
+                    trails.forEachAllocatedTile((tile, ox, oy) => {
+                        if (ox + tile.width < tvMinX || ox > tvMaxX
+                            || oy + tile.height < tvMinY || oy > tvMaxY) return;
+                        glChain!.drawCanvas(
+                            tile,
+                            worldRectToScreenRect({ x: ox, y: oy, w: tile.width, h: tile.height }, glCam),
+                            alpha,
+                        );
+                    });
+                } else {
+                    trails.drawTo(
+                        ctx,
+                        pivotX - halfW,
+                        pivotY - halfH,
+                        halfW * 2,
+                        halfH * 2,
+                    );
+                }
                 if (debugOn) {
                     trlMs = performance.now() - tTrl;
                     this.s.frameCompStats.trailMs += trlMs;
@@ -571,9 +657,14 @@ export class CompositeRenderer {
             // bridge.
             if (streetLamps && streetLamps.length > 0) {
                 if (light) {
-                    this.s.drawStreetLampShadowsAtLayer(ctx, streetLamps, L, light, nightStrength);
+                    // S44.2 — day lamp shadows multiply against the
+                    // composed frame. In GL mode the helper rasterizes
+                    // its mask into a 'multiply'-tagged scratch (2D
+                    // multiply onto transparent ≡ source), and the
+                    // chain applies it as one GL multiply quad — exact.
+                    this.s.drawStreetLampShadowsAtLayer(useGL ? vctx('multiply') : ctx, streetLamps, L, light, nightStrength);
                 }
-                this.s.drawStreetLampsAtLayer(ctx, streetLamps, L, nightStrength);
+                this.s.drawStreetLampsAtLayer(useGL ? vctx() : ctx, streetLamps, L, nightStrength);
             }
             // E21.2 — render any collectibles whose layer matches L.
             // Drawn within this layer's parallax transform so the orb
@@ -581,9 +672,10 @@ export class CompositeRenderer {
             // sits visibly on top of any trail wash, before the next
             // layer's surface so any higher layer (bridge) can cover it.
             if (collectibles && collectibles.length > 0) {
+                const octx = useGL ? vctx() : ctx;
                 for (const orb of collectibles) {
                     if (orb.layer !== L) continue;
-                    this.s.drawCollectibleOrb(ctx, orb.x, orb.y, tNow);
+                    this.s.drawCollectibleOrb(octx, orb.x, orb.y, tNow);
                 }
             }
             ctx.restore();
@@ -597,6 +689,24 @@ export class CompositeRenderer {
                     sh: +shMs.toFixed(2),
                     trl: +trlMs.toFixed(2),
                 });
+            }
+        }
+        // S44.2 — land the whole GL chain on the main ctx as ONE blit.
+        if (useGL) {
+            this.s.glFramesTotal++; // ungated — probe evidence the chain ran
+            const out = glChain!.end();
+            if (out) {
+                ctx.save();
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.globalAlpha = 1;
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.drawImage(out, 0, 0);
+                ctx.restore();
+            }
+            if (debugOn) {
+                this.s.frameCompStats.glMs += performance.now() - glMsT0;
+                this.s.frameCompStats.glTextureUploads += glChain!.getTextureUploadsThisFrame();
+                this.s.frameCompStats.glFrames++;
             }
         }
         ctx.globalAlpha = 1.0;
@@ -676,6 +786,9 @@ export class CompositeRenderer {
                     rampTrailGLMs: +this.s.frameCompStats.rampTrailGLMs.toFixed(2),
                     rampTrailDrawn: this.s.frameCompStats.rampTrailDrawn,
                     rampTrailCulled: this.s.frameCompStats.rampTrailCulled,
+                    glMs: +this.s.frameCompStats.glMs.toFixed(2),
+                    glTextureUploads: this.s.frameCompStats.glTextureUploads,
+                    glFrames: this.s.frameCompStats.glFrames,
                     layerIters: this.s.frameCompStats.layerIters,
                     layersCulled: this.s.frameCompStats.layersCulled,
                     recvLayers: this.s.frameCompStats.recvLayers,

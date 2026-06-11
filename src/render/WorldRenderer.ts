@@ -241,6 +241,21 @@ export class WorldRenderer {
         rampTrailGLMs: 0,    // E22.4 — total time inside the GL ramp-trail pass
         rampTrailDrawn: 0,   // E22.4 — # ramps actually GPU-drawn (post-cull, post-cap)
         rampTrailCulled: 0,  // E22.4 — # ramps skipped by viewport cull or max-N cap
+        glMs: 0,             // S44.2 — wall-clock inside the GL chain (incl. final blit)
+        glTextureUploads: 0, // S44.2 — # texture (re)uploads this frame
+        glFrames: 0,         // S44.2 — 1 when the frame used the GL chain
+    };
+    // S44.2 — GL composite chain (lazy; null until the flag requests
+    // it). `glChainFailed` latches permanent unusability so we stop
+    // re-constructing every frame.
+    private glChain: import('./gl/GLCompositeChain').GLCompositeChain | null = null;
+    private glChainFailed = false;
+    // S44.2 — lifetime count of frames composited via the GL chain
+    // (NOT debug-gated; the parity probe asserts it advanced).
+    private glFramesTotal = 0;
+    // Stable callback identity for TiledCanvas.setTilePaintListener.
+    private glTileDirtyCb = (tile: HTMLCanvasElement): void => {
+        this.glChain?.markDirty(tile);
     };
     private lastFrameCompPerLayer: Array<{ L: number; sfc: number; rmp: number; rmpSh: number; sh: number; trl: number }> = [];
     // P053 — particle pass breakdown (smoke + spark, set by ParticleSystem.draw).
@@ -325,6 +340,9 @@ export class WorldRenderer {
 
     setLayerCanvases(map: Map<number, import('./types').LayerSurface> | null): void {
         this.layerCanvases = map;
+        // S44.2 — surfaces changed: drop cached GL textures so the new
+        // canvases upload fresh on the next chain frame.
+        this.glChain?.clearTextureCache();
         // P033 — track / chunk set changed, prior fade state is for
         // different geometry. Drop it so the next frame seeds fresh.
         this.smoothedBridgeAlpha.clear();
@@ -490,8 +508,9 @@ export class WorldRenderer {
         track: Track,
         light: { angle: number; elevation: number },
         players?: { [key: string]: Player },
+        glChain?: import('./gl/GLCompositeChain').GLCompositeChain | null,
     ): void {
-        this.shadowRenderer.drawShadowsForReceiver(ctx, L, k, canvasCenterX, canvasCenterY, pivotX, pivotY, layerAlpha, surface, track, light, players);
+        this.shadowRenderer.drawShadowsForReceiver(ctx, L, k, canvasCenterX, canvasCenterY, pivotX, pivotY, layerAlpha, surface, track, light, players, glChain);
     }
 
     /**
