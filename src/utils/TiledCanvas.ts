@@ -3,8 +3,13 @@ const DEBUG_TILE_PAINT = false;
 export default class TiledCanvas {
     private static readonly TILE_MARGIN_PX = 2;
     private static readonly DRAW_BLEED_PX = 0;
-    
-    private tiles: HTMLCanvasElement[][];
+
+    // S43.2 — sparse tile storage. A tile's backing canvas is created
+    // on first paint() touch; read paths iterate allocated tiles only.
+    // Before this, the constructor eagerly allocated the full grid —
+    // 80+ MB per trail layer at default map size even when the car had
+    // only ever touched 2–3 tiles (see findings/canvas-memory.md).
+    private tiles: Map<number, HTMLCanvasElement> = new Map();
     private tileSize: number;
     private tilesX: number;
     private tilesY: number;
@@ -21,38 +26,54 @@ export default class TiledCanvas {
         this.tileSize = tileSize;
         this.tilesX = Math.ceil(width / tileSize);
         this.tilesY = Math.ceil(height / tileSize);
-        
-        // Initialize 2D array of tiles
-        this.tiles = [];
-        for (let y = 0; y < this.tilesY; y++) {
-            this.tiles[y] = [];
-            for (let x = 0; x < this.tilesX; x++) {
-                const canvas = document.createElement('canvas');
-                const tileW = Math.min(tileSize, width - x * tileSize);
-                const tileH = Math.min(tileSize, height - y * tileSize);
-                canvas.width = tileW;
-                canvas.height = tileH;
-                this.tiles[y][x] = canvas;
-            }
+    }
+
+    private tileKey(tileX: number, tileY: number): number {
+        return tileY * this.tilesX + tileX;
+    }
+
+    /** Allocated tile or null — never creates. */
+    private tileAt(tileX: number, tileY: number): HTMLCanvasElement | null {
+        return this.tiles.get(this.tileKey(tileX, tileY)) ?? null;
+    }
+
+    /** Tile for a write path — creates the backing canvas on demand. */
+    private ensureTile(tileX: number, tileY: number): HTMLCanvasElement | null {
+        const key = this.tileKey(tileX, tileY);
+        const existing = this.tiles.get(key);
+        if (existing) return existing;
+        const tileW = Math.min(this.tileSize, this.width - tileX * this.tileSize);
+        const tileH = Math.min(this.tileSize, this.height - tileY * this.tileSize);
+        if (tileW <= 0 || tileH <= 0) return null;
+        const canvas = document.createElement('canvas');
+        canvas.width = tileW;
+        canvas.height = tileH;
+        this.tiles.set(key, canvas);
+        return canvas;
+    }
+
+    /** S43.2 — visit every allocated tile with its world origin. */
+    forEachAllocatedTile(cb: (tile: HTMLCanvasElement, originX: number, originY: number) => void): void {
+        for (const [key, tile] of this.tiles) {
+            if (tile.width === 0 || tile.height === 0) continue;
+            const tileX = key % this.tilesX;
+            const tileY = Math.floor(key / this.tilesX);
+            cb(tile, tileX * this.tileSize, tileY * this.tileSize);
         }
     }
 
     /**
      * S43.1 — backing-store accounting for `dumpCanvasMemory()`.
      * `capacityTiles` is the full grid; `allocatedTiles`/`bytes` count
-     * tiles that actually have a backing canvas (pre-S43.2 the grid is
-     * eager, so allocated === capacity).
+     * tiles that actually have a backing canvas.
      */
     getMemoryInfo(): { allocatedTiles: number; capacityTiles: number; bytes: number } {
         let allocatedTiles = 0;
         let bytes = 0;
-        for (let y = 0; y < this.tilesY; y++) {
-            for (let x = 0; x < this.tilesX; x++) {
-                const tile = this.tiles[y]?.[x];
-                if (!tile || tile.width === 0 || tile.height === 0) continue;
-                allocatedTiles++;
-                bytes += tile.width * tile.height * 4;
-            }
+        for (const tile of this.tiles.values()) {
+            if (tile.width === 0 || tile.height === 0) continue;
+            allocatedTiles++;
+            bytes += tile.width * tile.height * 4;
         }
         return { allocatedTiles, capacityTiles: this.tilesX * this.tilesY, bytes };
     }
@@ -93,7 +114,9 @@ export default class TiledCanvas {
 
         if (DEBUG_TILE_PAINT && (endTileX > startTileX || endTileY > startTileY)) {
             const now = performance.now ? performance.now() : Date.now();
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             if (!((this as any)._lastTileLogMs) || now - (this as any)._lastTileLogMs > 500) {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 (this as any)._lastTileLogMs = now;
                 // Keep it short to avoid spam
                 console.log('[tile-paint-cross]', {
@@ -106,24 +129,21 @@ export default class TiledCanvas {
 
         for (let tileY = startTileY; tileY <= endTileY; tileY++) {
             for (let tileX = startTileX; tileX <= endTileX; tileX++) {
-                const tile = this.tiles[tileY][tileX];
-                
-                // Skip tiles with zero dimensions
-                if (tile.width === 0 || tile.height === 0) {
-                    continue;
-                }
-                
+                const tile = this.ensureTile(tileX, tileY);
+                if (!tile || tile.width === 0 || tile.height === 0) continue;
+
                 const ctx = tile.getContext('2d');
+                if (!ctx) continue;
                 const tileOriginX = tileX * this.tileSize;
                 const tileOriginY = tileY * this.tileSize;
 
                 ctx.save();
-                
+
                 // Set world-space transform so existing world coordinates can be used unchanged
                 ctx.setTransform(1, 0, 0, 1, -tileOriginX, -tileOriginY);
-                
+
                 painter(ctx);
-                
+
                 ctx.restore();
             }
         }
@@ -138,29 +158,25 @@ export default class TiledCanvas {
 
         for (let tileY = startTileY; tileY <= endTileY; tileY++) {
             for (let tileX = startTileX; tileX <= endTileX; tileX++) {
-                const tile = this.tiles[tileY][tileX];
-                
-                // Skip tiles with zero dimensions to avoid canvas errors
-                if (tile.width === 0 || tile.height === 0) {
-                    continue;
-                }
-                
+                const tile = this.tileAt(tileX, tileY);
+                if (!tile || tile.width === 0 || tile.height === 0) continue;
+
                 const tileOriginX = tileX * this.tileSize;
                 const tileOriginY = tileY * this.tileSize;
-                
+
                 // Add small overlap to hide sampling seams
                 const dx = tileOriginX - TiledCanvas.DRAW_BLEED_PX;
                 const dy = tileOriginY - TiledCanvas.DRAW_BLEED_PX;
                 const dW = tile.width + 2 * TiledCanvas.DRAW_BLEED_PX;
                 const dH = tile.height + 2 * TiledCanvas.DRAW_BLEED_PX;
-                
+
                 ctx.drawImage(tile, dx, dy, dW, dH);
             }
         }
     }
 
-    public getTileSize(): number { 
-        return this.tileSize; 
+    public getTileSize(): number {
+        return this.tileSize;
     }
 
     /**
@@ -174,17 +190,15 @@ export default class TiledCanvas {
      * grey beneath them, looking essentially the same as before.
      */
     fadeOut(amount: number): void {
-        for (let tileY = 0; tileY < this.tilesY; tileY++) {
-            for (let tileX = 0; tileX < this.tilesX; tileX++) {
-                const tile = this.tiles[tileY][tileX];
-                if (tile.width === 0 || tile.height === 0) continue;
-                const ctx = tile.getContext('2d');
-                ctx.save();
-                ctx.globalCompositeOperation = 'destination-out';
-                ctx.fillStyle = `rgba(0,0,0,${amount})`;
-                ctx.fillRect(0, 0, tile.width, tile.height);
-                ctx.restore();
-            }
+        for (const tile of this.tiles.values()) {
+            if (tile.width === 0 || tile.height === 0) continue;
+            const ctx = tile.getContext('2d');
+            if (!ctx) continue;
+            ctx.save();
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.fillStyle = `rgba(0,0,0,${amount})`;
+            ctx.fillRect(0, 0, tile.width, tile.height);
+            ctx.restore();
         }
     }
 
@@ -214,8 +228,8 @@ export default class TiledCanvas {
         const endTileY = Math.min(this.tilesY - 1, Math.floor((y + h) / this.tileSize));
         for (let tileY = startTileY; tileY <= endTileY; tileY++) {
             for (let tileX = startTileX; tileX <= endTileX; tileX++) {
-                const tile = this.tiles[tileY][tileX];
-                if (tile.width === 0 || tile.height === 0) continue;
+                const tile = this.tileAt(tileX, tileY);
+                if (!tile || tile.width === 0 || tile.height === 0) continue;
                 const tileOriginX = tileX * this.tileSize;
                 const tileOriginY = tileY * this.tileSize;
                 ctx.drawImage(tile, tileOriginX - x, tileOriginY - y);
@@ -225,26 +239,18 @@ export default class TiledCanvas {
     }
 
     overlayImage(imageCanvas: HTMLCanvasElement, globalAlpha: number = 1): void {
-        for (let tileY = 0; tileY < this.tilesY; tileY++) {
-            for (let tileX = 0; tileX < this.tilesX; tileX++) {
-                const tile = this.tiles[tileY][tileX];
-                
-                // Skip tiles with zero dimensions
-                if (tile.width === 0 || tile.height === 0) {
-                    continue;
-                }
-                
-                const ctx = tile.getContext('2d');
-                const tileOriginX = tileX * this.tileSize;
-                const tileOriginY = tileY * this.tileSize;
-                const tileW = tile.width;
-                const tileH = tile.height;
-
-                ctx.save();
-                ctx.globalAlpha = globalAlpha;
-                ctx.drawImage(imageCanvas, tileOriginX, tileOriginY, tileW, tileH, 0, 0, tileW, tileH);
-                ctx.restore();
-            }
-        }
+        // S43.2 — overlays onto EXISTING content only (allocated tiles).
+        // With lazy tiles, an un-touched region has nothing to overlay
+        // onto; allocating it for a blank overlay would defeat sparsity.
+        this.forEachAllocatedTile((tile, tileOriginX, tileOriginY) => {
+            const ctx = tile.getContext('2d');
+            if (!ctx) return;
+            const tileW = tile.width;
+            const tileH = tile.height;
+            ctx.save();
+            ctx.globalAlpha = globalAlpha;
+            ctx.drawImage(imageCanvas, tileOriginX, tileOriginY, tileW, tileH, 0, 0, tileW, tileH);
+            ctx.restore();
+        });
     }
 }

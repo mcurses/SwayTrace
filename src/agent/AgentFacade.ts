@@ -302,20 +302,14 @@ export class AgentFacade {
         if (!trails) return null;
         const w = trails['width'] ?? this.game.mapSize.width;
         const h = trails['height'] ?? this.game.mapSize.height;
-        const tileSize: number = trails['tileSize'] ?? 1024;
-        const tiles = trails['tiles'];
         const out = document.createElement('canvas');
         out.width = w;
         out.height = h;
         const cx = out.getContext('2d')!;
-        for (let ty = 0; ty < tiles.length; ty++) {
-            for (let tx = 0; tx < tiles[ty].length; tx++) {
-                const tile = tiles[ty][tx];
-                if (tile && tile.width > 0 && tile.height > 0) {
-                    cx.drawImage(tile, tx * tileSize, ty * tileSize);
-                }
-            }
-        }
+        // S43.2 — tiles are sparse now; iterate allocated tiles only.
+        trails.forEachAllocatedTile((tile, ox, oy) => {
+            cx.drawImage(tile, ox, oy);
+        });
         return out.toDataURL('image/png');
     }
 
