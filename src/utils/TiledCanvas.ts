@@ -38,6 +38,26 @@ export default class TiledCanvas {
     }
 
     /**
+     * S43.1 — backing-store accounting for `dumpCanvasMemory()`.
+     * `capacityTiles` is the full grid; `allocatedTiles`/`bytes` count
+     * tiles that actually have a backing canvas (pre-S43.2 the grid is
+     * eager, so allocated === capacity).
+     */
+    getMemoryInfo(): { allocatedTiles: number; capacityTiles: number; bytes: number } {
+        let allocatedTiles = 0;
+        let bytes = 0;
+        for (let y = 0; y < this.tilesY; y++) {
+            for (let x = 0; x < this.tilesX; x++) {
+                const tile = this.tiles[y]?.[x];
+                if (!tile || tile.width === 0 || tile.height === 0) continue;
+                allocatedTiles++;
+                bytes += tile.width * tile.height * 4;
+            }
+        }
+        return { allocatedTiles, capacityTiles: this.tilesX * this.tilesY, bytes };
+    }
+
+    /**
      * P127 — world-space AABB of all content ever painted, clamped to
      * the canvas extents. Null when nothing has been painted yet.
      */

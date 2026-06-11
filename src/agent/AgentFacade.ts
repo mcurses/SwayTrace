@@ -6,6 +6,7 @@ import TrackData from "../components/Playfield/TrackData";
 import { chunkByLayer } from "../editor/LayerChunker";
 import { EditorPath } from "../editor/EditorPath";
 import { TrailStamp } from "../components/Player/Player";
+import { collectCanvasMemory } from "../debug/collectCanvasMemory";
 
 /**
  * Programmatic editor / runtime facade for agents and devtools-driven flows.
@@ -321,6 +322,15 @@ export class AgentFacade {
     /** PNG data-URL of the current main composited canvas. */
     dumpComposite(): string {
         return this.game['ctx'].canvas.toDataURL('image/png');
+    }
+
+    /**
+     * S43.1 — categorized canvas backing-store report (bytes = w×h×4;
+     * trails report allocated tiles vs grid capacity). Run after a
+     * track load to see where canvas memory goes on this device.
+     */
+    dumpCanvasMemory(): import('../debug/collectCanvasMemory').CanvasMemoryDump {
+        return collectCanvasMemory(this.game);
     }
 
     /** Current per-layer alpha as computed by WorldRenderer.compositeTrack. */

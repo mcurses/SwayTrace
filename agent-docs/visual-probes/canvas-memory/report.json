@@ -1,0 +1,110 @@
+{
+  "autofig8": {
+    "categories": [
+      {
+        "category": "layerSurface",
+        "count": 3,
+        "bytes": 363168000
+      },
+      {
+        "category": "trackRef",
+        "count": 1,
+        "bytes": 121056000
+      },
+      {
+        "category": "trails",
+        "count": 1,
+        "bytes": 121056000
+      },
+      {
+        "category": "lighting",
+        "count": 4,
+        "bytes": 38109184
+      },
+      {
+        "category": "glPass",
+        "count": 2,
+        "bytes": 11520000
+      },
+      {
+        "category": "main",
+        "count": 1,
+        "bytes": 5760000
+      },
+      {
+        "category": "scratch",
+        "count": 1,
+        "bytes": 5760000
+      },
+      {
+        "category": "minimap",
+        "count": 1,
+        "bytes": 69504
+      }
+    ],
+    "totalBytes": 666498688,
+    "totalMB": 635.6,
+    "trails": [
+      {
+        "layer": 0,
+        "allocatedTiles": 32,
+        "capacityTiles": 32,
+        "bytes": 121056000
+      }
+    ]
+  },
+  "user-new-track": {
+    "categories": [
+      {
+        "category": "layerSurface",
+        "count": 2,
+        "bytes": 440980736
+      },
+      {
+        "category": "trackRef",
+        "count": 1,
+        "bytes": 220490368
+      },
+      {
+        "category": "trails",
+        "count": 1,
+        "bytes": 220490368
+      },
+      {
+        "category": "lighting",
+        "count": 3,
+        "bytes": 40972752
+      },
+      {
+        "category": "scratch",
+        "count": 2,
+        "bytes": 19417584
+      },
+      {
+        "category": "glPass",
+        "count": 2,
+        "bytes": 11520000
+      },
+      {
+        "category": "main",
+        "count": 1,
+        "bytes": 5760000
+      },
+      {
+        "category": "minimap",
+        "count": 1,
+        "bytes": 126224
+      }
+    ],
+    "totalBytes": 959758032,
+    "totalMB": 915.3,
+    "trails": [
+      {
+        "layer": 0,
+        "allocatedTiles": 56,
+        "capacityTiles": 56,
+        "bytes": 220490368
+      }
+    ]
+  }
+}

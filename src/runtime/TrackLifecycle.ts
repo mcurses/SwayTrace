@@ -28,6 +28,8 @@ import {
     loadBackgroundLayersForTrack,
 } from './trackBundleHelpers';
 import { applySpawnTo } from './SessionPoseManager';
+import { liveDebug } from '../debug/LiveDebugStream';
+import { collectCanvasMemory } from '../debug/collectCanvasMemory';
 
 // Game's fields are mostly private; the typed back-ref would either
 // require widening visibility everywhere or duplicating ~30 interface
@@ -161,6 +163,17 @@ export class TrackLifecycle {
             this.g.deepBackgroundConfig = loadDeepBackgroundForTrack(name);
             this.g.dayCycle.setLight(this.g.dayCycle.loadLightForTrack(name));
             this.g.currentBackgroundLayers = loadBackgroundLayersForTrack(name);
+            // S43.1 — one canvas-memory snapshot per track load under
+            // debug=1. Track loads are where the big allocations happen
+            // (layer canvases, lighting bake); per-frame would be noise.
+            if (liveDebug.enabled()) {
+                liveDebug.emit({
+                    t: performance.now(),
+                    kind: 'canvasMemory',
+                    track: name,
+                    ...collectCanvasMemory(this.g),
+                });
+            }
         } catch (error) {
             console.error('Failed to load track:', name, error);
         }
