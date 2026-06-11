@@ -1,11 +1,107 @@
 {
-  "at": "2026-06-04T14:45:39.924Z",
+  "at": "2026-06-11T20:31:50.832Z",
   "results": [
+    {
+      "name": "02-trails-visible-on-bridge",
+      "pass": false,
+      "message": "page.evaluate: TypeError: Cannot read properties of undefined (reading 'map')\n    at eval (eval at evaluate (:302:30), <anonymous>:16:39)\n    at UtilityScript.evaluate (<anonymous>:304:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)",
+      "durationMs": 449
+    },
+    {
+      "name": "03-trails-survive-wash-on-bridge",
+      "pass": false,
+      "message": "page.evaluate: TypeError: Cannot read properties of undefined (reading 'map')\n    at eval (eval at evaluate (:302:30), <anonymous>:13:35)\n    at UtilityScript.evaluate (<anonymous>:304:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)",
+      "durationMs": 10
+    },
+    {
+      "name": "04-trails-on-bridge-coverage-theory",
+      "pass": false,
+      "message": "page.evaluate: TypeError: Cannot read properties of undefined (reading 'length')\n    at eval (eval at evaluate (:302:30), <anonymous>:20:37)\n    at UtilityScript.evaluate (<anonymous>:304:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)",
+      "durationMs": 14
+    },
+    {
+      "name": "05-trails-hard-cut-at-bridge-boundary",
+      "pass": false,
+      "message": "page.evaluate: TypeError: Cannot read properties of undefined (reading 'length')\n    at eval (eval at evaluate (:302:30), <anonymous>:15:37)\n    at UtilityScript.evaluate (<anonymous>:304:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)",
+      "durationMs": 11
+    },
+    {
+      "name": "07-trails-under-bridge-2.5d",
+      "pass": false,
+      "message": "page.evaluate: TypeError: Cannot read properties of undefined (reading 'length')\n    at eval (eval at evaluate (:302:30), <anonymous>:15:37)\n    at UtilityScript.evaluate (<anonymous>:304:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)",
+      "durationMs": 458
+    },
+    {
+      "name": "08-replay-trace",
+      "pass": false,
+      "message": "[wallhit] PASS — no layer flips across 1258 samples (layers=0/1/2)\n  [flicker] FAIL — 1994/1994 sampled stationary-under-bridge frames had wrong alpha; first off: {\"at\":299,\"alpha\":1,\"pos\":{\"x\":4580.4,\"y\":4130},\"dist1\":-63.6}; first5=[1,1,1,1,1]; last5=[1,1,1,1,1]\n  [leave] PASS — skipped (trace has no bundle; mapSize 9822x6618 doesn't match the wallhit/flicker bundle)",
+      "durationMs": 1570
+    },
+    {
+      "name": "09-mountain-brush",
+      "pass": false,
+      "message": "mountains NOT visible. pixA={\"r\":0,\"g\":0,\"b\":0,\"a\":0} pixB={\"r\":0,\"g\":0,\"b\":0,\"a\":0} mid={\"r\":0,\"g\":0,\"b\":0,\"a\":0} layers=0/1/2/3/4/5/6/7/8/9/10 mountainA=false mountainB=false",
+      "durationMs": 816
+    },
+    {
+      "name": "10-ramp-eval",
+      "pass": true,
+      "message": "wrote 10 shots across 2 ramp(s); 0 leftover pixel samples (>0 alpha past polygon edge in chunker overlap band)",
+      "durationMs": 804
+    },
+    {
+      "name": "11-lighting-eval",
+      "pass": true,
+      "message": "12/12 assertions passed",
+      "durationMs": 600
+    },
+    {
+      "name": "12-hoonicat-render",
+      "pass": true,
+      "message": "hoonicat active, sprite=assets/cars/hoonicat.png, dims={\"width\":55,\"length\":64}",
+      "durationMs": 87
+    },
+    {
+      "name": "13-ramp-lighting",
+      "pass": true,
+      "message": "3/3 assertions passed",
+      "durationMs": 261
+    },
+    {
+      "name": "14-ramp-leak",
+      "pass": false,
+      "message": "1/3 FAILED — [R3] — see /Users/max/code/SwayTrace/agent-docs/visual-probes/ramp-leak/checklist.json",
+      "durationMs": 682
+    },
+    {
+      "name": "15-session-reload",
+      "pass": false,
+      "message": "failed: A2-trackId, A3-pose-x, A4-pose-y, A5-pose-layer, A6-best-lap-ms, A7-time-of-day-continuous",
+      "durationMs": 902
+    },
+    {
+      "name": "16-multiplayer-loop",
+      "pass": true,
+      "message": "5/5 assertions passed",
+      "durationMs": 16075
+    },
+    {
+      "name": "19-rooms",
+      "pass": true,
+      "message": "4/4 assertions passed",
+      "durationMs": 17203
+    },
     {
       "name": "20-wh00p-lighting",
       "pass": true,
-      "message": "15/16 L=0 lamps lit; rampLitCanvas after load: OK; noon bridge shadow: darkest road pixel 75 lum below ref (OK); ramp feet inside L=0 chunk (E39.2): 2/2 (OK); bake 0.7ms",
-      "durationMs": 1107
+      "message": "15/16 L=0 lamps lit; rampLitCanvas after load: OK; noon bridge shadow: darkest road pixel 75 lum below ref (OK); ramp feet inside L=0 chunk (E39.2): 2/2 (OK); bake 0.4ms",
+      "durationMs": 987
+    },
+    {
+      "name": "21-screenspace-bug-inspector",
+      "pass": true,
+      "message": "1 capture(s) at (5469,2166) — see /Users/max/code/SwayTrace/agent-docs/visual-probes/screenspace-bug-inspector",
+      "durationMs": 257
     }
   ]
 }

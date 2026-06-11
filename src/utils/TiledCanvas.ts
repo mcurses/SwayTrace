@@ -10,6 +10,10 @@ export default class TiledCanvas {
     private tilesY: number;
     private width: number;
     private height: number;
+    // P127 — dirty AABB of everything ever painted, in world coords.
+    // Lets the composite cull skip a layer whose trails are off-screen.
+    // Never shrinks (fadeOut decays alpha in place; bounds stay valid).
+    private contentBounds: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
 
     constructor(width: number, height: number, tileSize: number = 1024) {
         this.width = width;
@@ -33,7 +37,34 @@ export default class TiledCanvas {
         }
     }
 
+    /**
+     * P127 — world-space AABB of all content ever painted, clamped to
+     * the canvas extents. Null when nothing has been painted yet.
+     */
+    getContentBounds(): readonly [number, number, number, number] | null {
+        const b = this.contentBounds;
+        if (!b) return null;
+        return [b.minX, b.minY, b.maxX, b.maxY];
+    }
+
     paint(bounds: {x: number, y: number, w: number, h: number}, painter: (ctx: CanvasRenderingContext2D) => void): void {
+        // P127 — grow the dirty AABB (margin matches the tile bleed).
+        const m = TiledCanvas.TILE_MARGIN_PX;
+        const pMinX = Math.max(0, bounds.x - m);
+        const pMinY = Math.max(0, bounds.y - m);
+        const pMaxX = Math.min(this.width, bounds.x + bounds.w + m);
+        const pMaxY = Math.min(this.height, bounds.y + bounds.h + m);
+        if (pMaxX > pMinX && pMaxY > pMinY) {
+            if (!this.contentBounds) {
+                this.contentBounds = { minX: pMinX, minY: pMinY, maxX: pMaxX, maxY: pMaxY };
+            } else {
+                const cb = this.contentBounds;
+                if (pMinX < cb.minX) cb.minX = pMinX;
+                if (pMinY < cb.minY) cb.minY = pMinY;
+                if (pMaxX > cb.maxX) cb.maxX = pMaxX;
+                if (pMaxY > cb.maxY) cb.maxY = pMaxY;
+            }
+        }
         // Compute tile index range overlapped by bounds, expanded by margin
         const startTileX = Math.max(0, Math.floor((bounds.x - TiledCanvas.TILE_MARGIN_PX) / this.tileSize));
         const endTileX = Math.min(this.tilesX - 1, Math.floor((bounds.x + bounds.w + TiledCanvas.TILE_MARGIN_PX) / this.tileSize));

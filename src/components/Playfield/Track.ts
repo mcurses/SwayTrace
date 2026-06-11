@@ -71,7 +71,8 @@ class Track {
 
     setBounds(boundaries: number[][][], ctx: CanvasRenderingContext2D) {
         this.boundaries = boundaries;
-        
+        this.primaryBoundsAABBDirty = true; // P127
+
         // Compute ring metadata for collision normals
         this.ringAreas = boundaries.map(ring => this.computeSignedArea(ring));
         this.outerIndex = this.ringAreas.reduce((maxIdx, area, idx, areas) => 
@@ -160,6 +161,52 @@ class Track {
     /** True iff chunked extra regions carry the entire surface (legacy primary bounds skipped). */
     public isPrimarySuppressed(): boolean {
         return this.layerGeo.isPrimarySuppressed();
+    }
+
+    /**
+     * P127 — padded world AABB of all road/terrain chunk geometry at
+     * `layer`, for whole-layer viewport culling. Includes the legacy
+     * primary boundaries for layer 0 when they aren't suppressed.
+     * Null = no chunk content at this layer.
+     */
+    public getLayerChunkAABB(layer: number): readonly [number, number, number, number] | null {
+        const chunked = this.layerGeo.getLayerChunkAABB(layer);
+        if (layer !== 0 || this.layerGeo.isPrimarySuppressed()) return chunked;
+        const primary = this.getPrimaryBoundsAABB();
+        if (!primary) return chunked;
+        if (!chunked) return primary;
+        return [
+            Math.min(chunked[0], primary[0]),
+            Math.min(chunked[1], primary[1]),
+            Math.max(chunked[2], primary[2]),
+            Math.max(chunked[3], primary[3]),
+        ];
+    }
+
+    // P127 — lazily-computed AABB of the legacy primary boundaries,
+    // padded like the chunked cache. Invalidated by setBounds.
+    private primaryBoundsAABB: [number, number, number, number] | null = null;
+    private primaryBoundsAABBDirty = true;
+
+    private getPrimaryBoundsAABB(): readonly [number, number, number, number] | null {
+        if (this.primaryBoundsAABBDirty) {
+            this.primaryBoundsAABBDirty = false;
+            this.primaryBoundsAABB = null;
+            const PAD = 128;
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const ring of this.boundaries) {
+                for (const p of ring) {
+                    if (p[0] < minX) minX = p[0];
+                    if (p[0] > maxX) maxX = p[0];
+                    if (p[1] < minY) minY = p[1];
+                    if (p[1] > maxY) maxY = p[1];
+                }
+            }
+            if (Number.isFinite(minX)) {
+                this.primaryBoundsAABB = [minX - PAD, minY - PAD, maxX + PAD, maxY + PAD];
+            }
+        }
+        return this.primaryBoundsAABB;
     }
 
     /** Per-region closed ring boundaries (for fill / minimap). Empty when not chunked. */

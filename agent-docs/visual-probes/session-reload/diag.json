@@ -1,6 +1,6 @@
 {
   "before": {
-    "sessionId": "6ofkt8y3bve5b2s1",
+    "sessionId": "wsi5us2yp0fhw3yu",
     "trackId": "custom_rampeval",
     "pose": {
       "x": 1234.5,
@@ -12,7 +12,7 @@
     "timeOfDay": 0
   },
   "after": {
-    "sessionId": "6ofkt8y3bve5b2s1",
+    "sessionId": "wsi5us2yp0fhw3yu",
     "trackId": "bounds2",
     "pose": {
       "x": 500,
@@ -21,6 +21,6 @@
       "layer": 0
     },
     "bestMs": null,
-    "timeOfDay": 0.6068766666667216
+    "timeOfDay": 0.5638300000000527
   }
 }

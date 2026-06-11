@@ -236,6 +236,7 @@ export class WorldRenderer {
         recvShadowMs: 0,     // drawShadowsForReceiver total (whole, not just the mountain sub-slice)
         trailMs: 0,          // per-layer trails.drawTo total
         layerIters: 0,       // # layers iterated (for sanity)
+        layersCulled: 0,     // P127 — # layers skipped by the whole-layer viewport cull
         recvLayers: 0,       // # receiver layers where shadow pass ran
         rampTrailGLMs: 0,    // E22.4 — total time inside the GL ramp-trail pass
         rampTrailDrawn: 0,   // E22.4 — # ramps actually GPU-drawn (post-cull, post-cap)

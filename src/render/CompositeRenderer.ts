@@ -13,6 +13,7 @@ import type Player from '../components/Player/Player';
 import type { LayerTransitionController } from '../race/LayerTransitionController';
 import { HEIGHT_PER_LAYER } from './geometry';
 import { liveDebug } from '../debug/LiveDebugStream';
+import { layerHasVisibleContent, ringAABB, visibleWorldRect, type AABB } from './layerCull';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type WR = any;
@@ -160,6 +161,7 @@ export class CompositeRenderer {
             this.s.frameCompStats.recvShadowMs = 0;
             this.s.frameCompStats.trailMs = 0;
             this.s.frameCompStats.layerIters = 0;
+            this.s.frameCompStats.layersCulled = 0;
             this.s.frameCompStats.recvLayers = 0;
             this.s.frameCompStats.rampTrailGLMs = 0;
             this.s.frameCompStats.rampTrailDrawn = 0;
@@ -170,6 +172,30 @@ export class CompositeRenderer {
         // P033 — EMA blend factor: k = 1 - exp(-dt / τ). Same per frame
         // for every layer; hoist outside the loop.
         const emaK = 1 - Math.exp(-frameStepMs / SMOOTH_TAU_MS);
+
+        // P127 — group ramp AABBs by the HIGH layer (the pass that
+        // paints them) so the whole-layer cull can test them per layer.
+        const rampsByHi = new Map<number, { loLayer: number; aabb: AABB }[]>();
+        if (layerTransitions) {
+            for (const t of layerTransitions.getTransitions()) {
+                if (t.fromLayer === t.toLayer) continue;
+                if (t.polygon.length < 4) continue;
+                const aabb = ringAABB(t.polygon);
+                if (!aabb) continue;
+                const lo = Math.min(t.fromLayer, t.toLayer);
+                const hi = Math.max(t.fromLayer, t.toLayer);
+                let list = rampsByHi.get(hi);
+                if (!list) { list = []; rampsByHi.set(hi, list); }
+                list.push({ loLayer: lo, aabb });
+            }
+        }
+        const EMPTY_RAMPS: { loLayer: number; aabb: AABB }[] = [];
+        const EMPTY_LAMPS: import('../decor/streetLamps').StreetLamp[] = [];
+        const EMPTY_ORBS: import('../collectibles/spawn').Collectible[] = [];
+        const cullCanvasW = this.s.canvasSizeRef.width;
+        const cullCanvasH = this.s.canvasSizeRef.height;
+        const viewForRamp = (loLayer: number) =>
+            visibleWorldRect(pivotX, pivotY, cullCanvasW, cullCanvasH, worldScale * factorForLayer(loLayer));
 
         for (const L of layers) {
             const surface = this.s.layerCanvases.get(L);
@@ -256,6 +282,30 @@ export class CompositeRenderer {
             const factor = factorForLayer(L);
             this.s.lastParallaxFactor.set(L, factor);
             const k = worldScale * factor;
+
+            // P127 — whole-layer viewport cull. All fade/EMA + parallax
+            // bookkeeping above still ran (so alphas stay continuous when
+            // the layer scrolls back in); only the draw passes are
+            // skipped. Every test reads cached extents; anything without
+            // a bound forces the layer visible (conservative).
+            if (!layerHasVisibleContent({
+                layer: L,
+                view: visibleWorldRect(pivotX, pivotY, cullCanvasW, cullCanvasH, k),
+                viewForRamp,
+                chunkAABB: track.getLayerChunkAABB(L),
+                blobs: track.getMountainBlobsForLayer(L),
+                ramps: rampsByHi.get(L) ?? EMPTY_RAMPS,
+                lamps: streetLamps ?? EMPTY_LAMPS,
+                nightOverlayActive: nightStrength > 0.02 && !!track.getLightingCanvasForFlat(L),
+                trailBounds: this.s.trailsForLayerOrNull(L)?.getContentBounds() ?? null,
+                collectibles: collectibles ?? EMPTY_ORBS,
+                lightElevation: light ? light.elevation : null,
+                heightPerLayer: HEIGHT_PER_LAYER,
+            })) {
+                if (debugOn) this.s.frameCompStats.layersCulled++;
+                continue;
+            }
+
             ctx.save();
             ctx.setTransform(
                 k, 0, 0, k,
@@ -625,6 +675,7 @@ export class CompositeRenderer {
                     rampTrailDrawn: this.s.frameCompStats.rampTrailDrawn,
                     rampTrailCulled: this.s.frameCompStats.rampTrailCulled,
                     layerIters: this.s.frameCompStats.layerIters,
+                    layersCulled: this.s.frameCompStats.layersCulled,
                     recvLayers: this.s.frameCompStats.recvLayers,
                 },
                 perLayer: this.s.lastFrameCompPerLayer,

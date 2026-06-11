@@ -51,10 +51,10 @@
     "id": "C2",
     "description": "midnight pixel under lamp brighter than 400u along road",
     "measured": {
-      "delta": 51,
+      "delta": 52,
       "on": {
         "r": 87,
-        "g": 80,
+        "g": 81,
         "b": 72,
         "a": 255
       },
@@ -162,8 +162,8 @@
     "id": "C7",
     "description": "rotating the car changes the on-car window pattern",
     "measured": {
-      "totalDiff": 3911,
-      "perPixelDiffAvg": 48.28395061728395,
+      "totalDiff": 177,
+      "perPixelDiffAvg": 2.185185185185185,
       "samples": 81
     },
     "threshold": {
@@ -175,10 +175,10 @@
     "id": "C10",
     "description": "shadow extends past car body (attached pixel has bake cut)",
     "measured": {
-      "drop": 526,
+      "drop": 516,
       "attachLitLum": 625,
-      "attachCompLum": 229,
-      "attachEffective": 99,
+      "attachCompLum": 239,
+      "attachEffective": 109,
       "attach": {
         "x": 1409.320810715912,
         "y": 1495.5588952274234
@@ -237,15 +237,15 @@
           "a": 255
         },
         {
-          "r": 2,
-          "g": 2,
-          "b": 3,
+          "r": 0,
+          "g": 0,
+          "b": 0,
           "a": 255
         },
         {
-          "r": 1,
-          "g": 1,
-          "b": 3,
+          "r": 0,
+          "g": 0,
+          "b": 0,
           "a": 255
         }
       ]
@@ -259,15 +259,15 @@
     "id": "C9",
     "description": "brightness near lamp clearly higher than 320 units away",
     "measured": {
-      "lum0": 239,
+      "lum0": 240,
       "lum80": 235,
       "lum160": 291,
       "lum320": 229,
-      "drop0to320": 10,
+      "drop0to320": 11,
       "drop80to320": 6,
       "r0": {
         "r": 87,
-        "g": 80,
+        "g": 81,
         "b": 72,
         "a": 255
       },
@@ -300,17 +300,17 @@
     "id": "C5",
     "description": "bridge z-order (ramp-eval has no true crossing — DEFERRED)",
     "measured": {
-      "delta": 3,
+      "delta": 4,
       "onL2": {
-        "r": 87,
-        "g": 80,
-        "b": 72,
+        "r": 39,
+        "g": 41,
+        "b": 54,
         "a": 255
       },
       "onL0": {
-        "r": 86,
-        "g": 79,
-        "b": 71,
+        "r": 37,
+        "g": 40,
+        "b": 53,
         "a": 255
       },
       "lamp": {

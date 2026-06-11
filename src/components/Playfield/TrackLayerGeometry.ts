@@ -46,8 +46,16 @@ export interface ExtraRegionInput {
     bridgeOver?: boolean;
 }
 
+// P127 — pad applied to cached chunk AABBs so stroke extensions /
+// seam overshoot drawn slightly outside the boundary rings stay
+// inside the cull box.
+const CHUNK_AABB_PAD = 128;
+
 export class TrackLayerGeometry {
     private extraLayers: Map<number, LayerCollision> = new Map();
+    // P127 — per-layer AABB over every chunk ring at that layer,
+    // padded by CHUNK_AABB_PAD. Rebuilt in setRegions.
+    private layerAABBs: Map<number, [number, number, number, number]> = new Map();
     private extraBoundariesForRender: number[][][][] = [];
     /** Per-region open polylines parallel to boundariesForRender. */
     private extraStrokesForRender: (number[][][] | undefined)[] = [];
@@ -59,6 +67,7 @@ export class TrackLayerGeometry {
 
     setRegions(regions: ExtraRegionInput[]): void {
         this.extraLayers.clear();
+        this.layerAABBs.clear();
         this.extraBoundariesForRender = [];
         this.extraStrokesForRender = [];
         this.extraLayerForRender = [];
@@ -102,7 +111,38 @@ export class TrackLayerGeometry {
             this.extraStrokesForRender.push(region.strokes);
             this.extraLayerForRender.push(region.layer);
             this.extraBridgeOverForRender.push(region.bridgeOver ?? false);
+            // P127 — grow this layer's cached AABB over every ring
+            // (boundaries AND stroke polylines, both get painted).
+            this.growLayerAABB(region.layer, region.boundaries);
+            if (region.strokes) this.growLayerAABB(region.layer, region.strokes);
         }
+    }
+
+    private growLayerAABB(layer: number, rings: number[][][]): void {
+        let box = this.layerAABBs.get(layer);
+        for (const ring of rings) {
+            for (const p of ring) {
+                const x0 = p[0] - CHUNK_AABB_PAD, x1 = p[0] + CHUNK_AABB_PAD;
+                const y0 = p[1] - CHUNK_AABB_PAD, y1 = p[1] + CHUNK_AABB_PAD;
+                if (!box) {
+                    box = [x0, y0, x1, y1];
+                    this.layerAABBs.set(layer, box);
+                } else {
+                    if (x0 < box[0]) box[0] = x0;
+                    if (y0 < box[1]) box[1] = y0;
+                    if (x1 > box[2]) box[2] = x1;
+                    if (y1 > box[3]) box[3] = y1;
+                }
+            }
+        }
+    }
+
+    /**
+     * P127 — padded AABB over every chunk ring at `layer`, or null when
+     * the layer has no chunked regions.
+     */
+    getLayerChunkAABB(layer: number): readonly [number, number, number, number] | null {
+        return this.layerAABBs.get(layer) ?? null;
     }
 
     setSuppressPrimary(suppress: boolean): void { this.suppressPrimary = suppress; }
