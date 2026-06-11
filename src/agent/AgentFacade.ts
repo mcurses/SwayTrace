@@ -289,8 +289,8 @@ export class AgentFacade {
 
     /** PNG data-URL of a per-layer surface canvas. Returns null if unknown layer. */
     dumpLayerCanvas(layer: number): string | null {
-        const c = this.game['trackLayerCanvases']?.get(layer);
-        return c ? c.toDataURL('image/png') : null;
+        const s = this.game['trackLayerCanvases']?.get(layer);
+        return s ? s.canvas.toDataURL('image/png') : null;
     }
 
     /**
@@ -408,9 +408,16 @@ export class AgentFacade {
 
     /** Read pixel from per-layer surface canvas at WORLD XY. */
     samplePixelLayer(layer: number, wx: number, wy: number): { r: number; g: number; b: number; a: number } | null {
-        const c = this.game['trackLayerCanvases']?.get(layer);
-        if (!c) return null;
-        const d = c.getContext('2d')!.getImageData(Math.floor(wx), Math.floor(wy), 1, 1).data;
+        const s = this.game['trackLayerCanvases']?.get(layer);
+        if (!s) return null;
+        // S43.3 — surfaces are content-AABB-sized; map world → local.
+        // Outside the canvas the full-map equivalent was transparent.
+        const lx = Math.floor(wx) - s.originX;
+        const ly = Math.floor(wy) - s.originY;
+        if (lx < 0 || ly < 0 || lx >= s.canvas.width || ly >= s.canvas.height) {
+            return { r: 0, g: 0, b: 0, a: 0 };
+        }
+        const d = s.canvas.getContext('2d')!.getImageData(lx, ly, 1, 1).data;
         return { r: d[0], g: d[1], b: d[2], a: d[3] };
     }
 
@@ -603,8 +610,8 @@ export class AgentFacade {
      */
     dumpLayerSurfaceCanvas(layer: number): string | null {
         const wr: any = this.game['worldRenderer'];
-        const map: Map<number, HTMLCanvasElement> | null = wr?.['layerCanvases'] ?? null;
-        const canvas = map?.get(layer) ?? null;
+        const map: Map<number, import('../render/types').LayerSurface> | null = wr?.['layerCanvases'] ?? null;
+        const canvas = map?.get(layer)?.canvas ?? null;
         if (!canvas) return null;
         return canvas.toDataURL('image/png');
     }

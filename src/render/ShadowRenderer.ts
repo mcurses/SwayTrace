@@ -43,7 +43,7 @@ export class ShadowRenderer {
         pivotX: number,
         pivotY: number,
         layerAlpha: number,
-        surface: HTMLCanvasElement,
+        surface: import('./types').LayerSurface,
         track: Track,
         light: { angle: number; elevation: number },
         players?: { [key: string]: Player },
@@ -317,7 +317,9 @@ export class ShadowRenderer {
             //    keeps the existing destination only where the new shape
             //    (the road mask) covers it.
             sctx.globalCompositeOperation = 'destination-in';
-            sctx.drawImage(surface, 0, 0);
+            // S43.3 — the road mask is content-AABB-sized; draw at its
+            // world origin so the clip lands where the road actually is.
+            sctx.drawImage(surface.canvas, surface.originX, surface.originY);
             // 6. Composite shadow mask back to main ctx with multiply
             //    + a single global alpha (= shadow strength). Reset
             //    transform on main ctx briefly so the drawImage is 1:1.

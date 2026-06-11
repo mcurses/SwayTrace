@@ -26,20 +26,20 @@
 **Findings Reference:** no existing way to see total canvas memory; P125 lesson says verify with data before remediating.
 
 **ACs:**
-- [ ] New pure module `src/debug/canvasMemory.ts`: given a list of `{ category, width, height }` entries, returns per-category and total byte estimates (w × h × 4). Unit-tested.
-- [ ] `AgentFacade` (or `window.__SWAYTRACE_AGENT__`) gains `dumpCanvasMemory()` returning the categorized report for: main canvas, per-layer track canvases, track reference canvas, trail tiles (allocated count vs grid capacity), lighting bake canvases, minimap, shadow/lamp scratch canvases.
-- [ ] When `?debug=1`, a `canvasMemory` event is emitted to live-debug once after each track load (not per frame).
-- [ ] Captured baseline numbers for fixture tracks (`autofig8`, `user-new-track`) recorded in `agent-docs/findings/canvas-memory.md` BEFORE S43.2/S43.3 land (the before/after evidence).
+- [x] New pure module `src/debug/canvasMemory.ts`: given a list of `{ category, width, height }` entries, returns per-category and total byte estimates (w × h × 4). Unit-tested. (5 tests; also supports precomputed `bytes` for sparse tile grids.)
+- [x] `AgentFacade` (or `window.__SWAYTRACE_AGENT__`) gains `dumpCanvasMemory()` returning the categorized report for: main canvas, per-layer track canvases, track reference canvas, trail tiles (allocated count vs grid capacity), lighting bake canvases, minimap, shadow/lamp scratch canvases. (Plus RampTrailGL/rampLightGL as `glPass`.)
+- [x] When `?debug=1`, a `canvasMemory` event is emitted to live-debug once after each track load (not per frame). (`TrackLifecycle.loadTrack` tail.)
+- [x] Captured baseline numbers for fixture tracks (`autofig8`, `user-new-track`) recorded in `agent-docs/findings/canvas-memory.md` BEFORE S43.2/S43.3 land (the before/after evidence). (635.6 MB / 915.3 MB — probe `23-canvas-memory`.)
 
 ### S43.2 — TiledCanvas lazy tile allocation
 
 **Findings Reference:** `TiledCanvas` constructor allocates every tile up front; trails only ever touch tiles the car drove through.
 
 **ACs:**
-- [ ] Tiles are stored sparsely and a tile's backing canvas is created on first `paint()` touch; `drawTo` / `fadeOut` / `getContentBounds` iterate only allocated tiles.
-- [ ] Rendering behavior is byte-identical for painted regions (unit tests with a stubbed `document` assert: painting one corner allocates only the touched tiles; `drawTo` blits exactly the allocated tiles at the same offsets as before; un-painted regions draw nothing).
-- [ ] `dumpCanvasMemory()` reports allocated-tile count and capacity per trail layer.
-- [ ] Existing trail unit tests + visual probe suite stay at baseline (trail probes 02–07 are pre-broken at the harness level — compare against the documented P127 baseline, not zero failures).
+- [x] Tiles are stored sparsely and a tile's backing canvas is created on first `paint()` touch; `drawTo` / `fadeOut` / `getContentBounds` iterate only allocated tiles. (Sparse `Map` keyed `tileY*tilesX+tileX`; `overlayImage` + `extractRegionAsCanvas` also sparse; new `forEachAllocatedTile` iterator; `AgentFacade.dumpTrailsCanvas` migrated off the dense array.)
+- [x] Rendering behavior is byte-identical for painted regions (unit tests with a stubbed `document` assert: painting one corner allocates only the touched tiles; `drawTo` blits exactly the allocated tiles at the same offsets as before; un-painted regions draw nothing). (8 tests in `TiledCanvas.lazy.test.ts`.)
+- [x] `dumpCanvasMemory()` reports allocated-tile count and capacity per trail layer. (Probe shows 2/32 and 2/56 allocated on fixtures → trails 115.4/210.3 MB → 8.4 MB.)
+- [x] Existing trail unit tests + visual probe suite stay at baseline (trail probes 02–07 are pre-broken at the harness level — compare against the documented P127 baseline, not zero failures). (Baseline held; 14-ramp-leak R3 observed flaky pass/fail across runs, pre-existing either way.)
 
 ### S43.3 — Layer canvases sized to content AABB
 

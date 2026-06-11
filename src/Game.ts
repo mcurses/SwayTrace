@@ -108,7 +108,7 @@ class Game {
     // E11.1: per-layer pre-rendered surfaces. WorldRenderer composites them
     // with dynamic alpha so a bridge fades semi-transparent when the local
     // player drives near it from below.
-    private trackLayerCanvases: Map<number, HTMLCanvasElement> | null = null;
+    private trackLayerCanvases: Map<number, import('./render/types').LayerSurface> | null = null;
     private miniMapCanvas: HTMLCanvasElement;
     private miniMapCtx: CanvasRenderingContext2D;
     // E13.2 — per-layer trails canvases (lazy-created on first emission per layer).
@@ -468,9 +468,16 @@ class Game {
         this.miniMapCanvas.width = this.mapSize.width * this.miniMap.scale;
         this.miniMapCanvas.height = this.mapSize.height * this.miniMap.scale;
 
+        // S43.3 — the merged "trackRef" canvas is retired to a 1×1
+        // stub. Its only reader is CompositeRenderer's pre-first-load
+        // fallback (layerCanvases empty), which only ever saw blank
+        // content: getRoadLayers() always yields ≥ layer 0, so layer
+        // canvases exist from the first track load onward. A full-map
+        // backing store here cost 80–210 MB for nothing (see
+        // findings/canvas-memory.md).
         this.trackCanvas = document.createElement('canvas');
-        this.trackCanvas.width = this.mapSize.width;
-        this.trackCanvas.height = this.mapSize.height;
+        this.trackCanvas.width = 1;
+        this.trackCanvas.height = 1;
         this.trackCtx = this.trackCanvas.getContext('2d');
         this.trackCtx.globalAlpha = 1;
         this.rerenderTrack();

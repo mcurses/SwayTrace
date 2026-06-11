@@ -183,7 +183,7 @@ export class WorldRenderer {
     // composite iterates them and applies a step-function alpha to
     // higher-than-player layers so bridges fade only when the player is
     // geometrically under a real bridge crossing.
-    private layerCanvases: Map<number, HTMLCanvasElement> | null = null;
+    private layerCanvases: Map<number, import('./types').LayerSurface> | null = null;
     // E14.3 — last per-frame computed alpha per layer. Diagnostic
     // surface for AgentFacade.getLayerAlphas. Stores the SMOOTHED
     // alpha (the value actually rendered after the P033 EMA).
@@ -323,7 +323,7 @@ export class WorldRenderer {
         this.background = bg;
     }
 
-    setLayerCanvases(map: Map<number, HTMLCanvasElement> | null): void {
+    setLayerCanvases(map: Map<number, import('./types').LayerSurface> | null): void {
         this.layerCanvases = map;
         // P033 — track / chunk set changed, prior fade state is for
         // different geometry. Drop it so the next frame seeds fresh.
@@ -486,7 +486,7 @@ export class WorldRenderer {
         pivotX: number,
         pivotY: number,
         layerAlpha: number,
-        surface: HTMLCanvasElement,
+        surface: import('./types').LayerSurface,
         track: Track,
         light: { angle: number; elevation: number },
         players?: { [key: string]: Player },

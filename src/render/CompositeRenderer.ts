@@ -319,7 +319,9 @@ export class CompositeRenderer {
             let sfcMs = 0, rmpMs = 0, rmpShMs = 0, shMs = 0, trlMs = 0;
             let tSurface = 0;
             if (debugOn) tSurface = performance.now();
-            if (surface) ctx.drawImage(surface, 0, 0);
+            // S43.3 — surface canvases are content-AABB-sized; their
+            // world origin replaces the old (0, 0) map alignment.
+            if (surface) ctx.drawImage(surface.canvas, surface.originX, surface.originY);
             if (debugOn) {
                 sfcMs = performance.now() - tSurface;
                 this.s.frameCompStats.surfaceMs += sfcMs;

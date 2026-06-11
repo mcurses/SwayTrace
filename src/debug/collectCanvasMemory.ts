@@ -46,9 +46,10 @@ export function collectCanvasMemory(game: any): CanvasMemoryDump {
     pushCanvas(entries, 'trackRef', game?.trackCanvas);
     pushCanvas(entries, 'minimap', game?.miniMapCanvas);
 
-    const layerCanvases: Map<number, HTMLCanvasElement> | null = game?.trackLayerCanvases ?? null;
+    // S43.3 — layer surfaces are { canvas, originX, originY } now.
+    const layerCanvases: Map<number, { canvas: HTMLCanvasElement }> | null = game?.trackLayerCanvases ?? null;
     if (layerCanvases) {
-        for (const c of layerCanvases.values()) pushCanvas(entries, 'layerSurface', c);
+        for (const s of layerCanvases.values()) pushCanvas(entries, 'layerSurface', s?.canvas);
     }
 
     const trailsByLayer: Map<number, TiledCanvas> | null = game?.trailsByLayer ?? null;

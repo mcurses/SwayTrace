@@ -30,6 +30,8 @@ import {
 import { applySpawnTo } from './SessionPoseManager';
 import { liveDebug } from '../debug/LiveDebugStream';
 import { collectCanvasMemory } from '../debug/collectCanvasMemory';
+import { computeLayerCanvasRect } from './layerCanvasRect';
+import type { LayerSurface } from '../render/types';
 
 // Game's fields are mostly private; the typed back-ref would either
 // require widening visibility everywhere or duplicating ~30 interface
@@ -247,28 +249,39 @@ export class TrackLifecycle {
 
     rerenderTrack(): void {
         this.renderLayerCanvases();
+        // S43.3 — the merged trackRef copy is retired (trackCanvas is a
+        // 1×1 stub; see Game.setup). The per-layer canvases below are
+        // the only composite source.
         this.g.trackCtx.clearRect(0, 0, this.g.trackCanvas.width, this.g.trackCanvas.height);
-        if (this.g.trackLayerCanvases) {
-            for (const layer of this.g.track.getUsedRenderLayers()) {
-                const c = this.g.trackLayerCanvases.get(layer);
-                if (c) this.g.trackCtx.drawImage(c, 0, 0);
-            }
-        }
         this.g.worldRenderer?.setLayerCanvases(this.g.trackLayerCanvases);
     }
 
     renderLayerCanvases(): void {
         const layers = this.g.track.getRoadLayers();
-        const map = new Map<number, HTMLCanvasElement>();
+        const map = new Map<number, LayerSurface>();
         for (const layer of layers) {
+            // S43.3 — allocate at the layer's padded content AABB
+            // (P127 cache) instead of the full map. A full-map canvas
+            // at the default 5000×4000 is 80 MB; a bridge layer
+            // covering 10% of the map drops to ~8 MB. Null AABB (no
+            // chunk data) falls back to the full map.
+            const rect = computeLayerCanvasRect(
+                this.g.track.getLayerChunkAABB(layer),
+                this.g.mapSize,
+            );
             const c = document.createElement('canvas');
-            c.width = this.g.mapSize.width;
-            c.height = this.g.mapSize.height;
+            c.width = rect.w;
+            c.height = rect.h;
             const cx = c.getContext('2d');
             if (!cx) continue;
             cx.globalAlpha = 1;
+            // drawLayer paints in world coords assuming the canvas
+            // origin is the map origin — shift so content lands in the
+            // smaller canvas at the right place.
+            cx.setTransform(1, 0, 0, 1, -rect.x, -rect.y);
             this.g.track.drawLayer(cx, layer);
-            map.set(layer, c);
+            cx.setTransform(1, 0, 0, 1, 0, 0);
+            map.set(layer, { canvas: c, originX: rect.x, originY: rect.y });
         }
         this.g.trackLayerCanvases = map;
     }

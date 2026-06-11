@@ -14,10 +14,12 @@ export class PlayModeController {
     }
 
     public applyMapSize(size: Dimensions, trackCanvas: HTMLCanvasElement, miniMapCanvas: HTMLCanvasElement): void {
-        // Update track canvas
-        trackCanvas.width = size.width;
-        trackCanvas.height = size.height;
-        
+        // S43.3 — trackCanvas stays a 1×1 stub (see Game.setup); do NOT
+        // re-inflate it to map size on track load. Writers (setBounds
+        // legacy draw, rerenderTrack merge) clip harmlessly; the only
+        // reader is the pre-first-load composite fallback.
+        void trackCanvas;
+
         // Update minimap canvas
         if (this.miniMap) {
             miniMapCanvas.width = size.width * this.miniMap.scale;
