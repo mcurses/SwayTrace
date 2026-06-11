@@ -49,5 +49,5 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 40 | [unified-seam-geometry](epics/40_unified-seam-geometry/STORIES.md) | High | ✅ Complete (2026-06-03) | 39 |
 | 41 | [curved-seam-geometry](epics/41_curved-seam-geometry/STORIES.md) | High | ✅ Complete (2026-06-03) | 40 |
 | 42 | [mobile-racing](epics/42_mobile-racing/STORIES.md) | High | ✅ Complete (2026-06-04) | — |
-| 43 | [canvas-memory-at-map-scale](epics/43_canvas-memory-at-map-scale/STORIES.md) | High | Not Started | — |
+| 43 | [canvas-memory-at-map-scale](epics/43_canvas-memory-at-map-scale/STORIES.md) | High | ✅ Complete (2026-06-11) | — |
 | 44 | [webgl-composite](epics/44_webgl-composite/STORIES.md) | High | Not Started | 43 |
