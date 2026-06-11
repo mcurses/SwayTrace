@@ -5,10 +5,13 @@ Only contains the latest action items — not a history file.
 
 **Source epic:** E41: curved-seam-geometry — 2026-06-03
 
-- [ ] **User gameplay verification (E41.6, deferred).** Load wh00p. Drive the curved bridge sections near (5430, 2200) centroid and (5847, 3559) BLUE/ramp location. Confirm seam visuals are clean (no floating triangles, no popping, smooth transitions). Probe validates geometry; your drive validates UX feel.
-- [ ] **Update PROGRESS.md notation (minor).** Clarify the "6/6 Complete" claim when 1 AC is user-deferred. Suggested: "6/6 stories (18/19 ACs; 1 user-deferred per rules)" or move the deferred AC explanation into the PROGRESS entry itself.
-- [ ] **Decide next epic scope.** E41 completes arc-walk geometry on curves. Options: (A) E34–E37 refactoring splits (partial, 8–12 stories deferred), (B) Gameplay features (leaderboards, achievements), (C) Perf (bundle 35.8 MiB → <25 MiB), (D) Editor polish (lighting preview, undo/redo), (E) Bug hunt (RED light leak post-E40, if still visible).
-- [ ] **Audit bundle size.** Currently 35.8 MiB (E01 target: <25 MiB). E41 adds arc-walk code (negligible, ~100 LOC). Consider profiling next: are static images the bottleneck? Can webpack tree-shake unused probes (AgentFacade is dev-only)? Deferrable to dedicated perf epic.
+- [x] **Update PROGRESS.md notation (minor).** Done 2026-06-11: E41 row now reads "6/6 stories (18/19 ACs; 1 user-deferred per rules)".
+- [x] **Decide next epic scope.** Decided 2026-06-11 by user: performance track. Shipped P126 (lamp glow sprite cache) + P127 (whole-layer viewport cull); queued E43 (canvas-memory-at-map-scale) + E44 (webgl-composite).
+- [x] **Audit bundle size.** Measured 2026-06-11: the 35.8 MiB figure was a DEV-mode artifact (eval-cheap-module-source-map inlines sources; dev bundle.js = 36 MB). Production build (`NODE_ENV=production npm run build`): bundle.js **4.4 MB**, dist total **24 MB** (7.9 MB assets + source map). E01's <25 MiB target is met in production mode. Remaining idea (tree-shake AgentFacade) deferred — low value at 4.4 MB.
+
+## User follow-ups (not agent-executable)
+
+- [ ] **User gameplay verification (E41.6, deferred).** Load wh00p. Drive the curved bridge sections near (5430, 2200) centroid and (5847, 3559) BLUE/ramp location. Confirm seam visuals are clean (no floating triangles, no popping, smooth transitions). Probe validates geometry; your drive validates UX feel. (Kept out of the actionable list per E41 rules — user-deferred ACs don't block.)
 
 ---
 
