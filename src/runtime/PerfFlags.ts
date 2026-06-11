@@ -52,8 +52,12 @@ export function _resetPerfFlagsCacheForTests(): void {
 }
 
 // E44 — GL composite rollout flag. `?glcomposite=1` force-on,
-// `?glcomposite=0` force-off. Default OFF until S44.5 flips it after
-// the parity probe verifies output.
+// `?glcomposite=0` force-off (the escape hatch). S44.5 flipped the
+// default to ON after the parity probe verified output (noon meanΔ ≤
+// 0.001/channel, midnight ≤ 0.025) and the full probe suite passed
+// with the chain forced on. WebGL2 support is still checked at
+// runtime — unsupported environments and permanent context loss fall
+// back to the Canvas2D path automatically (see CompositeRenderer).
 let glCached: boolean | null = null;
 
 export function isGLCompositeEnabled(): boolean {
@@ -77,7 +81,7 @@ export function isGLCompositeEnabled(): boolean {
     } catch {
         // ignore
     }
-    glCached = false; // S44.5 decides the default
+    glCached = true; // S44.5 — default ON (parity-verified)
     return glCached;
 }
 

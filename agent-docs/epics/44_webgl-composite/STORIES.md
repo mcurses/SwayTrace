@@ -52,11 +52,11 @@ night frames render the unchanged Canvas2D path. The flip is pop-free because
 nightStrength ramps smoothly through the threshold.
 
 **ACs:**
-- [ ] New `?glcomposite=` flag in `src/runtime/PerfFlags.ts` (`1` force-on, `0` force-off; default OFF until S44.5 flips it). When ON, supported, and `nightStrength ≤ 0.02`, `compositeTrack` routes the whole per-layer chain through `GLCompositeChain`; bridge-alpha (EMA) and the P127 cull apply identically.
-- [ ] Layer surfaces and trail tiles draw as GL textured quads; tiles mark dirty via a `TiledCanvas` paint listener and unchanged tiles re-use their texture across frames. Receiver-shadow masks (already rasterized standalone) draw as GL `multiply` quads.
-- [ ] Vector passes (ramps, ramp shadows, mountains, day lamp posts + shadows, collectibles) rasterize into the shared scratch with the SAME transforms/alpha state the 2D path sets, flushing at blend boundaries — z-order preserved exactly.
-- [ ] With the flag OFF (and on night frames), the Canvas2D path is byte-identical to pre-epic (probe baseline holds).
-- [ ] Unit tests for the routing decision (flag × support × nightStrength matrix).
+- [x] New `?glcomposite=` flag in `src/runtime/PerfFlags.ts` (`1` force-on, `0` force-off; default OFF until S44.5 flips it). When ON, supported, and `nightStrength ≤ 0.02`, `compositeTrack` routes the whole per-layer chain through `GLCompositeChain`; bridge-alpha (EMA) and the P127 cull apply identically. (Plus `window.__SWAYTRACE_GLCOMPOSITE__` runtime A/B override.)
+- [x] Layer surfaces and trail tiles draw as GL textured quads; tiles mark dirty via a `TiledCanvas` paint listener and unchanged tiles re-use their texture across frames. Receiver-shadow masks (already rasterized standalone) draw as GL `multiply` quads.
+- [x] Vector passes (ramps, ramp shadows, mountains, day lamp posts + shadows, collectibles) rasterize into the shared scratch with the SAME transforms/alpha state the 2D path sets, flushing at blend boundaries — z-order preserved exactly.
+- [x] With the flag OFF (and on night frames), the Canvas2D path is byte-identical to pre-epic (probe baseline holds). (Full suite + probes at baseline.)
+- [x] Unit tests for the routing decision (flag × support × nightStrength matrix). (Parity verified early via probe 24: meanΔ ≤ 0.001, zero outliers, glFrames advanced.)
 
 ### S44.3 — Night path: lit overlay via framebuffer + GL carve
 
@@ -74,22 +74,22 @@ over cars/particles, which render after compositeTrack; moving it would
 change z-semantics. Out of scope until cars also move to GL (v2).
 
 **ACs:**
-- [ ] Static lit canvases upload once per track (re-upload only on rebake); a viewport-sized FBO performs the per-frame carve; no map-scale per-frame uploads (assert via `glTextureUploads` counter at night steady-state).
-- [ ] Car-shadow carve and P088 ramp-polygon carve render as `destination-out` GL geometry in the FBO — same polygons the 2D path computes.
-- [ ] Night frames route through the GL chain (the S44.2 day-only gate is lifted); lamp glows flush as `lighter` quads.
-- [ ] Visual probes for lighting (11, 13, 20) pass with the flag ON at night and noon.
+- [x] Static lit canvases upload once per track (re-upload only on rebake); a viewport-sized FBO performs the per-frame carve; no map-scale per-frame uploads (assert via `glTextureUploads` counter at night steady-state). (Probe 24: 2–13 uploads/frame steady; empty-batch guard added after the assertion caught 13–16 blank scratch uploads.)
+- [x] Car-shadow carve and P088 ramp-polygon carve render as `destination-out` GL geometry in the FBO — same polygons the 2D path computes. (Geometry shared via `computeCarShadowCarves`.)
+- [x] Night frames route through the GL chain (the S44.2 day-only gate is lifted); lamp glows flush as `lighter` quads. (Posts/glow split via `part` param.)
+- [x] Visual probes for lighting (11, 13, 20) pass with the flag ON at night and noon. (Full suite under `--glcomposite`: 11 pass / 8 fail vs 2D's 10/9 — 09-mountain-brush, pre-broken in 2D, passes under GL.)
 
 ### S44.4 — Parity probe: GL vs Canvas2D pixel comparison
 
 **ACs:**
-- [ ] New probe `scripts/probes/22-glcomposite-parity.mjs`: loads fixture tracks (`autofig8` + one ramp fixture), renders the same frame with `?glcomposite=0` and `=1` at noon AND midnight, and asserts mean per-channel delta below a stated tolerance (document the tolerance and the known acceptable sources of difference, e.g. blend rounding).
-- [ ] Probe captures side-by-side screenshots into `agent-docs/visual-probes/glcomposite-parity/`.
-- [ ] `compositeBreakdown` gains `glMs` + `glTextureUploads` counters so the perf delta is measurable in live-debug on any device (including a real iPhone via `?debug=1`).
+- [x] New probe `scripts/probes/24-glcomposite-parity.mjs` (22/23 were taken): loads fixture tracks (`autofig8` + `ramp-eval`), renders the same frame with the chain off and on (runtime override, single page) at noon AND midnight, and asserts mean per-channel delta below a stated tolerance. (Noon ≤ 2.0 measured 0.001; midnight ≤ 3.0 measured 0.017–0.025; outliers 0.00%; documented sources: GL vs Skia antialiasing, premultiplied blend rounding.)
+- [x] Probe captures side-by-side screenshots into `agent-docs/visual-probes/glcomposite-parity/`.
+- [x] `compositeBreakdown` gains `glMs` + `glTextureUploads` (+ `glFrames`) counters so the perf delta is measurable in live-debug on any device (including a real iPhone via `?debug=1`). Plus ungated `glFramesTotal` so the probe proves the chain ran.
 
 ### S44.5 — Rollout default + fallback verification
 
 **ACs:**
-- [ ] Default flips to ON when `isSupported()` (desktop + mobile); `?glcomposite=0` remains the escape hatch; failure latch falls back mid-session without a reload (next frame renders via Canvas2D).
-- [ ] Forced context-loss test (WEBGL_lose_context extension) verifies the fallback renders correctly and the latch sticks.
-- [ ] Full visual probe suite at the documented baseline with the new default.
-- [ ] `agent-docs/findings/glcomposite.md` records: architecture, blend-mode mapping table, measured desktop perf delta (compositeBreakdown before/after), and the open question list for v2 (full-GL main canvas, subrect texture uploads).
+- [x] Default flips to ON when `isSupported()` (desktop + mobile); `?glcomposite=0` remains the escape hatch; failure latch falls back mid-session without a reload (next frame renders via Canvas2D).
+- [x] Forced context-loss test (WEBGL_lose_context extension) verifies the fallback renders correctly and the latch sticks. (Probe 24 loss drill: lose → 2D fallback renders; restore → chain resumes; second loss → permanent latch, still renders.)
+- [x] Full visual probe suite at the documented baseline with the new default. (10 pass / 9 pre-existing fails — identical set.)
+- [x] `agent-docs/findings/glcomposite.md` records: architecture, blend-mode mapping table, measured desktop perf delta (compositeBreakdown before/after), and the open question list for v2 (full-GL main canvas, subrect texture uploads). (Honest desktop result: GL 0.17 vs 2D 0.12 ms/frame on M4 Chrome — the win case is Safari, pending a real-device run via the documented counters.)

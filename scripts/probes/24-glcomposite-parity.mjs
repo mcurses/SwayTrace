@@ -156,6 +156,82 @@ export async function run({ page, outDir }) {
         }
     }
 
+    // S44.5 — (a) coarse perf delta: wall-clock for 60 renders per
+    // mode (informational, recorded to summary.json); (b) forced
+    // context loss: one loss must fall back to a pixel-identical 2D
+    // frame and recover on restore; a second loss must latch the
+    // permanent Canvas2D fallback, still rendering correctly.
+    const lossResult = await page.evaluate(async () => {
+        const a = window.__SWAYTRACE_AGENT__;
+        const g = a.game;
+        const wflag = window;
+        const priorOverride = wflag.__SWAYTRACE_GLCOMPOSITE__;
+        const wr = g.worldRenderer;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+        const timeRenders = (n) => {
+            const t0 = performance.now();
+            for (let i = 0; i < n; i++) a.renderOnce();
+            return (performance.now() - t0) / n;
+        };
+        wflag.__SWAYTRACE_GLCOMPOSITE__ = false;
+        timeRenders(10); // warm
+        const ms2d = timeRenders(60);
+        wflag.__SWAYTRACE_GLCOMPOSITE__ = true;
+        timeRenders(10); // warm (uploads)
+        const msGl = timeRenders(60);
+
+        // Context loss drill.
+        const compositor = wr?.glChain?.compositor ?? null;
+        const gl = compositor?.gl ?? null;
+        const ext = gl?.getExtension('WEBGL_lose_context') ?? null;
+        if (!ext) {
+            if (priorOverride === undefined) delete wflag.__SWAYTRACE_GLCOMPOSITE__;
+            else wflag.__SWAYTRACE_GLCOMPOSITE__ = priorOverride;
+            return { ms2d, msGl, skipped: 'WEBGL_lose_context unavailable' };
+        }
+        const refURL = (() => { a.renderOnce(); return a.dumpComposite(); })();
+        ext.loseContext();
+        await wait(50);
+        a.renderOnce(); // must fall back to 2D this frame
+        const lostURL = a.dumpComposite();
+        const lostStillRenders = lostURL.length > 1000;
+        ext.restoreContext();
+        await wait(100);
+        const framesBeforeRecover = wr.glFramesTotal;
+        for (let i = 0; i < 5; i++) a.renderOnce();
+        const recovered = wr.glFramesTotal > framesBeforeRecover;
+        // Second loss → permanent latch.
+        ext.loseContext();
+        await wait(50);
+        for (let i = 0; i < 3; i++) a.renderOnce();
+        const latched = wr.glChainFailed === true && wr.glChain === null;
+        const afterLatchURL = a.dumpComposite();
+        const latchedStillRenders = afterLatchURL.length > 1000;
+
+        if (priorOverride === undefined) delete wflag.__SWAYTRACE_GLCOMPOSITE__;
+        else wflag.__SWAYTRACE_GLCOMPOSITE__ = priorOverride;
+        return {
+            ms2d, msGl,
+            lostStillRenders, recovered, latched, latchedStillRenders,
+            refLen: refURL.length,
+        };
+    });
+
+    if (lossResult.skipped) {
+        summaries.push(`context-loss: SKIPPED (${lossResult.skipped})`);
+    } else {
+        summaries.push(
+            `perf: 2d=${lossResult.ms2d.toFixed(2)}ms/frame gl=${lossResult.msGl.toFixed(2)}ms/frame | ` +
+            `loss-drill: lostRenders=${lossResult.lostStillRenders} recovered=${lossResult.recovered} ` +
+            `latched=${lossResult.latched} latchedRenders=${lossResult.latchedStillRenders}`,
+        );
+        if (!lossResult.lostStillRenders) failures.push('context-loss: frame after loss did not render');
+        if (!lossResult.recovered) failures.push('context-loss: chain did not recover after restoreContext');
+        if (!lossResult.latched) failures.push('context-loss: second loss did not latch permanent fallback');
+        if (!lossResult.latchedStillRenders) failures.push('context-loss: frame after latch did not render');
+    }
+
     await writeFile(path.join(subdir, 'summary.json'), JSON.stringify({ summaries, failures }, null, 2));
 
     return {
