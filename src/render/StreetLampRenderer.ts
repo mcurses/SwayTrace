@@ -16,9 +16,37 @@ import { HEIGHT_PER_LAYER } from './geometry';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type WR = any;
 
+// P126 — glow color stops never change; only globalAlpha varies per
+// frame, so the radial gradient can be baked once per radius.
+const GLOW_R = 255, GLOW_G = 220, GLOW_B = 150;
+// Bake at 2× world resolution so parallax-scaled draws stay soft.
+const GLOW_SPRITE_SCALE = 2;
+
 export class StreetLampRenderer {
+    private glowSprites = new Map<number, HTMLCanvasElement>();
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     constructor(private wr: any) {}
+
+    private getGlowSprite(radius: number): HTMLCanvasElement {
+        const cached = this.glowSprites.get(radius);
+        if (cached) return cached;
+        const size = Math.ceil(radius * 2 * GLOW_SPRITE_SCALE);
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const sctx = canvas.getContext('2d');
+        if (sctx) {
+            const c = size / 2;
+            const grad = sctx.createRadialGradient(c, c, 0, c, c, radius * GLOW_SPRITE_SCALE);
+            grad.addColorStop(0, `rgb(${GLOW_R}, ${GLOW_G}, ${GLOW_B})`);
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            sctx.fillStyle = grad;
+            sctx.fillRect(0, 0, size, size);
+        }
+        this.glowSprites.set(radius, canvas);
+        return canvas;
+    }
 
     private get s(): WR {
         return this.wr as unknown as WR;
@@ -73,14 +101,12 @@ export class StreetLampRenderer {
                 ctx.save();
                 ctx.globalCompositeOperation = 'lighter';
                 ctx.globalAlpha = 0.55 * t;
-                const grad = ctx.createRadialGradient(
-                    lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 0,
-                    lamp.x + armSign * 6, lamp.y - lamp.bulbHeight, 14,
+                const glowR = 14;
+                ctx.drawImage(
+                    this.getGlowSprite(glowR),
+                    lamp.x + armSign * 6 - glowR, lamp.y - lamp.bulbHeight - glowR,
+                    glowR * 2, glowR * 2,
                 );
-                grad.addColorStop(0, `rgb(${nightR}, ${nightG}, ${nightB})`);
-                grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-                ctx.fillStyle = grad;
-                ctx.fillRect(lamp.x + armSign * 6 - 16, lamp.y - lamp.bulbHeight - 16, 32, 32);
                 ctx.restore();
             }
             ctx.restore();
@@ -175,15 +201,11 @@ export class StreetLampRenderer {
                 ctx.save();
                 ctx.globalCompositeOperation = 'lighter';
                 ctx.globalAlpha = 0.6 * t;
-                const grad = ctx.createRadialGradient(
-                    bulbCx, bulbCy, 0,
-                    bulbCx, bulbCy, VIS_GLOW_R,
+                ctx.drawImage(
+                    this.getGlowSprite(VIS_GLOW_R),
+                    bulbCx - VIS_GLOW_R, bulbCy - VIS_GLOW_R,
+                    VIS_GLOW_R * 2, VIS_GLOW_R * 2,
                 );
-                grad.addColorStop(0, `rgb(${nightR}, ${nightG}, ${nightB})`);
-                grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-                ctx.fillStyle = grad;
-                const gs = VIS_GLOW_R + 4;
-                ctx.fillRect(bulbCx - gs, bulbCy - gs, gs * 2, gs * 2);
                 ctx.restore();
             }
         }
