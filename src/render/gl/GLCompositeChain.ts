@@ -141,6 +141,34 @@ export class GLCompositeChain {
         this.compositor.drawSolid(r, g, b, alpha, blend);
     }
 
+    /**
+     * S44.3 — night lit overlay. Flushes pending scratch (content
+     * UNDER the lit pass), then opens the overlay framebuffer. The
+     * caller draws the static lit texture + carve fans, then
+     * `litOverlayEnd(nightStrength)` composites it with `screen`.
+     */
+    litOverlayBegin(): boolean {
+        if (!this.active) return false;
+        this.flushScratch();
+        return this.compositor.beginOverlay();
+    }
+
+    litOverlayDrawLit(litCanvas: HTMLCanvasElement, rect: ScreenRect): void {
+        if (!this.active) return;
+        this.compositor.drawTexture(litCanvas, rect, 1, 'source-over');
+    }
+
+    litOverlayCarve(points: readonly (readonly [number, number])[], alpha: number): void {
+        if (!this.active) return;
+        this.compositor.carveTriangleFan(points, alpha);
+    }
+
+    litOverlayEnd(nightStrength: number): void {
+        if (!this.active) return;
+        this.compositor.endOverlay();
+        this.compositor.drawOverlay(nightStrength, 'screen');
+    }
+
     /** Finish: flush remaining scratch, return the GL output canvas. */
     end(): HTMLCanvasElement | null {
         if (!this.active) return null;

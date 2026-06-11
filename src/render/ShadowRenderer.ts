@@ -367,47 +367,8 @@ export class ShadowRenderer {
         streetLamps: readonly import('../decor/streetLamps').StreetLamp[] | undefined,
         track: Track,
     ): HTMLCanvasElement {
-        if (!localPlayer || !streetLamps || streetLamps.length === 0) return lit;
-        const car = localPlayer.car;
-        const carLayer = car.layer ?? 0;
-        if (carLayer !== receiverLayer) return lit;
-        // Collect nearby lamps that ILLUMINATE this receiver.
-        // P100 — a lamp illuminates this receiver iff its road plane is
-        // at or above the receiver (matches the bake's filter).
-        // P092 — extend the cull by the car's bounding-radius
-        // (corner-to-center) so we keep drawing the shadow until the
-        // entire body has exited the lit disc. Without this, the near
-        // side of the car is still inside the halo when the center
-        // crosses the radius and the shadow visibly vanishes mid-pool.
-        const dims = car.carType?.dimensions;
-        const carBoundingRadius = dims
-            ? Math.hypot(dims.width, dims.length) * 0.5
-            : 20;
-        // Each in-range lamp gets a per-lamp `weight` ≈ that lamp's
-        // contribution at the car's position, using the same
-        // (1 - r²)² falloff the GL bake uses (`PointLightGL.LAMP_FRAG_SRC`).
-        // Shadow alpha = weight / Σweights — so a lamp whose halo
-        // barely reaches the car only contributes a faint shadow,
-        // and the alpha goes smoothly to 0 as the car leaves the
-        // halo. Fixes both the in-overlap "wrong-side full shadow"
-        // and the "pop when leaving radius" artifacts (P098).
-        const inRange: { lamp: typeof streetLamps[number]; weight: number }[] = [];
-        let totalWeight = 0;
-        for (const lamp of streetLamps) {
-            if (lamp.roadLayer < receiverLayer) continue;
-            const dx = lamp.x - car.position.x;
-            const dy = lamp.y - car.position.y;
-            const distSq = dx * dx + dy * dy;
-            const cutoff = lamp.radius + carBoundingRadius;
-            if (distSq > cutoff * cutoff) continue;
-            // r ∈ [0, 1+]; clamp at 1 since fall is 0 past the radius.
-            const r = Math.min(1, Math.sqrt(distSq) / lamp.radius);
-            const fall = (1 - r * r);
-            const weight = fall * fall;
-            inRange.push({ lamp, weight });
-            totalWeight += weight;
-        }
-        if (inRange.length === 0 || totalWeight <= 0) return lit;
+        const carves = this.computeCarShadowCarves(receiverLayer, localPlayer, streetLamps);
+        if (carves.length === 0) return lit;
 
         if (!this.s.lampShadowScratch) {
             this.s.lampShadowScratch = document.createElement('canvas');
@@ -420,62 +381,17 @@ export class ShadowRenderer {
         sctx.clearRect(0, 0, scratch.width, scratch.height);
         sctx.drawImage(lit, 0, 0);
 
-        const corners = car.getCorners();
         const wr = track.getLightingWorldRect() ?? { x: 0, y: 0, w: track.mapSize.width, h: track.mapSize.height };
         const sx = scratch.width / wr.w;
         const sy = scratch.height / wr.h;
         const ox = wr.x;
         const oy = wr.y;
-        // Car silhouette height above the receiver. Small but non-zero
-        // so the projected shadow extends past the car footprint.
-        const carZ = receiverLayer * HEIGHT_PER_LAYER + 8;
-        const recvZ = receiverLayer * HEIGHT_PER_LAYER;
 
         sctx.save();
         sctx.globalCompositeOperation = 'destination-out';
         sctx.fillStyle = 'rgb(0,0,0)';
-        for (const { lamp, weight } of inRange) {
-            // P098 — proportional shadow strength. A lamp that's
-            // barely reaching the car contributes a faint shadow;
-            // a dominant lamp gets near-full opacity. Goes smoothly
-            // to 0 at the lamp's radius edge (fall=0 there) so no
-            // pop on exit.
-            sctx.globalAlpha = weight / totalWeight;
-            // P100 — shadow-projection mast height is intentionally
-            // HIGHER than the lighting bulb Z. The physical bulb has to
-            // sit BELOW HEIGHT_PER_LAYER so a bridge above its own road
-            // doesn't occlude its light (bug this patch fixed), but the
-            // VISIBLE lamp sprite (post + arm + bulb) reads as ~1 layer
-            // tall. Projecting car shadows from the lower bulb gives 2×+
-            // longer shadows than the visible lamp suggests. Restore the
-            // pre-fix shadow length by projecting from
-            // `(roadLayer + 1) * H + bulbHeight` — the value the bake
-            // used to use, which the user's eye already calibrated to.
-            const lampZ = (lamp.roadLayer + 1) * HEIGHT_PER_LAYER + lamp.bulbHeight;
-            // Project the four car corners. Skip if degenerate (lamp
-            // at the same Z as the car silhouette would divide by 0).
-            if (lampZ <= carZ) continue;
-            const p0 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[0].x, y: corners[0].y, z: carZ }, recvZ);
-            const p1 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[1].x, y: corners[1].y, z: carZ }, recvZ);
-            const p2 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[3].x, y: corners[3].y, z: carZ }, recvZ);
-            const p3 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[2].x, y: corners[2].y, z: carZ }, recvZ);
-            // E27.2 — instead of drawing the projected polygon alone
-            // (which leaves a gap between the car body and the
-            // far-end shadow), draw the convex hull of (car corners
-            // ∪ projected corners). The hull is a single connected
-            // polygon covering from the car silhouette out to the
-            // far edge — the shadow stays attached.
-            const pts: [number, number][] = [
-                [corners[0].x, corners[0].y],
-                [corners[1].x, corners[1].y],
-                [corners[3].x, corners[3].y],
-                [corners[2].x, corners[2].y],
-                [p0[0], p0[1]],
-                [p1[0], p1[1]],
-                [p2[0], p2[1]],
-                [p3[0], p3[1]],
-            ];
-            const hull = convexHull(pts);
+        for (const { hull, alpha } of carves) {
+            sctx.globalAlpha = alpha;
             sctx.beginPath();
             sctx.moveTo((hull[0][0] - ox) * sx, (hull[0][1] - oy) * sy);
             for (let i = 1; i < hull.length; i++) {
@@ -486,6 +402,79 @@ export class ShadowRenderer {
         }
         sctx.restore();
         return scratch;
+    }
+
+    /**
+     * S44.3 — the car-shadow carve GEOMETRY, shared by the Canvas2D
+     * scratch carve above and the GL overlay carve (world-space convex
+     * hulls + per-lamp proportional alpha). Extracted verbatim from
+     * applyCarShadowToLitCanvas; see P092/P098/P100/E27.2 notes inline.
+     */
+    computeCarShadowCarves(
+        receiverLayer: number,
+        localPlayer: Player | undefined,
+        streetLamps: readonly import('../decor/streetLamps').StreetLamp[] | undefined,
+    ): { hull: [number, number][]; alpha: number }[] {
+        if (!localPlayer || !streetLamps || streetLamps.length === 0) return [];
+        const car = localPlayer.car;
+        const carLayer = car.layer ?? 0;
+        if (carLayer !== receiverLayer) return [];
+        // P100 — a lamp illuminates this receiver iff its road plane is
+        // at or above the receiver (matches the bake's filter).
+        // P092 — extend the cull by the car's bounding-radius so the
+        // shadow survives until the whole body exits the lit disc.
+        const dims = car.carType?.dimensions;
+        const carBoundingRadius = dims
+            ? Math.hypot(dims.width, dims.length) * 0.5
+            : 20;
+        // P098 — per-lamp (1 − r²)² weight; alpha = weight / Σweights.
+        const inRange: { lamp: typeof streetLamps[number]; weight: number }[] = [];
+        let totalWeight = 0;
+        for (const lamp of streetLamps) {
+            if (lamp.roadLayer < receiverLayer) continue;
+            const dx = lamp.x - car.position.x;
+            const dy = lamp.y - car.position.y;
+            const distSq = dx * dx + dy * dy;
+            const cutoff = lamp.radius + carBoundingRadius;
+            if (distSq > cutoff * cutoff) continue;
+            const r = Math.min(1, Math.sqrt(distSq) / lamp.radius);
+            const fall = (1 - r * r);
+            const weight = fall * fall;
+            inRange.push({ lamp, weight });
+            totalWeight += weight;
+        }
+        if (inRange.length === 0 || totalWeight <= 0) return [];
+
+        const corners = car.getCorners();
+        // Car silhouette height above the receiver. Small but non-zero
+        // so the projected shadow extends past the car footprint.
+        const carZ = receiverLayer * HEIGHT_PER_LAYER + 8;
+        const recvZ = receiverLayer * HEIGHT_PER_LAYER;
+        const carves: { hull: [number, number][]; alpha: number }[] = [];
+        for (const { lamp, weight } of inRange) {
+            // P100 — project from the VISIBLE mast height
+            // ((roadLayer + 1) × H + bulbHeight), not the physical bulb.
+            const lampZ = (lamp.roadLayer + 1) * HEIGHT_PER_LAYER + lamp.bulbHeight;
+            if (lampZ <= carZ) continue;
+            const p0 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[0].x, y: corners[0].y, z: carZ }, recvZ);
+            const p1 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[1].x, y: corners[1].y, z: carZ }, recvZ);
+            const p2 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[3].x, y: corners[3].y, z: carZ }, recvZ);
+            const p3 = projectShadowVertex({ x: lamp.x, y: lamp.y, z: lampZ }, { x: corners[2].x, y: corners[2].y, z: carZ }, recvZ);
+            // E27.2 — hull of (car corners ∪ projected corners) keeps
+            // the shadow attached to the car body.
+            const pts: [number, number][] = [
+                [corners[0].x, corners[0].y],
+                [corners[1].x, corners[1].y],
+                [corners[3].x, corners[3].y],
+                [corners[2].x, corners[2].y],
+                [p0[0], p0[1]],
+                [p1[0], p1[1]],
+                [p2[0], p2[1]],
+                [p3[0], p3[1]],
+            ];
+            carves.push({ hull: convexHull(pts), alpha: weight / totalWeight });
+        }
+        return carves;
     }
 
 

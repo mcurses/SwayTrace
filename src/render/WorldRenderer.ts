@@ -615,8 +615,9 @@ export class WorldRenderer {
         lamps: readonly import('../decor/streetLamps').StreetLamp[],
         layer: number,
         nightStrength: number,
+        part: 'all' | 'posts' | 'glow' = 'all',
     ): void {
-        this.streetLampRenderer.drawStreetLampsAtLayer(ctx, lamps, layer, nightStrength);
+        this.streetLampRenderer.drawStreetLampsAtLayer(ctx, lamps, layer, nightStrength, part);
     }
 
     /**

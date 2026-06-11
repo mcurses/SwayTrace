@@ -11,13 +11,13 @@
     "id": "A2-host-changes-joiner-follows",
     "pass": true,
     "detail": {
-      "p1Track": "shared_5558dcn0pw",
-      "p2Track": "shared_5558dcn0pw",
+      "p1Track": "shared_3t9rkhaqt0",
+      "p2Track": "shared_3t9rkhaqt0",
       "debugTracks": {
-        "p1LocalTrack": "shared_5558dcn0pw",
-        "p1OutboundTrack": "shared_5558dcn0pw",
-        "p2LocalTrack": "shared_5558dcn0pw",
-        "p2OutboundTrack": "shared_5558dcn0pw"
+        "p1LocalTrack": "shared_3t9rkhaqt0",
+        "p1OutboundTrack": "shared_3t9rkhaqt0",
+        "p2LocalTrack": "shared_3t9rkhaqt0",
+        "p2OutboundTrack": "shared_3t9rkhaqt0"
       }
     }
   },
@@ -42,16 +42,16 @@
     "detail": {
       "board": [
         {
-          "sessionId": "zx6yoy7en4vvk4gc",
+          "sessionId": "58ywdpjtkm6lps2a",
           "playerName": "",
           "bestMs": 28000,
-          "updatedAt": 1781213686060
+          "updatedAt": 1781214792906
         },
         {
-          "sessionId": "ln5ukw59i3toe9l6",
+          "sessionId": "b0iuuqf65ywav49t",
           "playerName": "",
           "bestMs": 32000,
-          "updatedAt": 1781213684805
+          "updatedAt": 1781214791313
         }
       ]
     }

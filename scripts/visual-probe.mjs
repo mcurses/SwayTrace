@@ -118,6 +118,14 @@ async function main() {
         const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
         const page = await ctx.newPage();
 
+        // S44.3 — `--glcomposite` runs the WHOLE suite with the GL
+        // composite chain forced on (runtime override, see PerfFlags).
+        // Lets the lighting/ramp probes double as GL regression checks.
+        if (process.argv.includes('--glcomposite')) {
+            await page.addInitScript(() => { window.__SWAYTRACE_GLCOMPOSITE__ = true; });
+            console.log('  → GL composite chain FORCED ON for this run');
+        }
+
         // Surface page console for diagnostics
         page.on('console', (msg) => {
             const t = msg.type();

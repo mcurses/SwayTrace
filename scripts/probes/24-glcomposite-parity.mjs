@@ -22,8 +22,15 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
 const FIXTURES = [
-    { id: 'custom_qceju9r0v', label: 'autofig8' },
-    { id: 'custom_rampeval', label: 'ramp-eval' },
+    { id: 'custom_qceju9r0v', label: 'autofig8', time: 0.5 },
+    { id: 'custom_rampeval', label: 'ramp-eval', time: 0.5 },
+    // S44.3 — midnight runs exercise the framebuffer lit overlay, the
+    // car-shadow + P088 ramp carves, and the additive lamp glows. The
+    // GL lit path intentionally differs sub-LSB from the 2D one
+    // (premultiplied screen blend + linear FBO sampling vs Skia), so
+    // night tolerances are looser but still tight.
+    { id: 'custom_qceju9r0v', label: 'autofig8-midnight', time: 0.0, meanMax: 3.0, outlierMax: 0.03 },
+    { id: 'custom_rampeval', label: 'ramp-eval-midnight', time: 0.0, meanMax: 3.0, outlierMax: 0.03 },
 ];
 
 const MEAN_DELTA_MAX = 2.0;
@@ -41,11 +48,12 @@ export async function run({ page, outDir }) {
             const a = window.__SWAYTRACE_AGENT__;
             const g = a.game;
             const wflag = window;
+            const priorOverride = wflag.__SWAYTRACE_GLCOMPOSITE__;
 
             wflag.__SWAYTRACE_GLCOMPOSITE__ = false;
             g.loadTrack(args.id);
             a.enterPlayMode();
-            a.setTimeOfDay(0.5); // noon — day frame
+            a.setTimeOfDay(args.time ?? 0.5);
             // Aim at the first ramp polygon when one exists (exercises
             // the warp + ramp-shadow passes); else the map center.
             const ramps = g.track.getRampPolygons?.() ?? [];
@@ -66,7 +74,16 @@ export async function run({ page, outDir }) {
             for (let i = 0; i < 10; i++) a.renderOnce();
             const onURL = a.dumpComposite();
             const glFramesAfter = g.worldRenderer?.glFramesTotal ?? 0;
-            wflag.__SWAYTRACE_GLCOMPOSITE__ = false;
+            // S44.3 — steady-state texture uploads. Static sources
+            // (surfaces, lit bakes) uploaded during warmup; a settled
+            // frame re-uploads only the shared scratch batches + the
+            // per-layer shadow mask. Map-scale per-frame uploads would
+            // blow well past this cap.
+            a.renderOnce();
+            const steadyUploads = g.worldRenderer?.glChain?.getTextureUploadsThisFrame?.() ?? -1;
+            // Restore whatever the harness had set (e.g. --glcomposite).
+            if (priorOverride === undefined) delete wflag.__SWAYTRACE_GLCOMPOSITE__;
+            else wflag.__SWAYTRACE_GLCOMPOSITE__ = priorOverride;
 
             // Compare in-page.
             const load = (url) => new Promise((resolve, reject) => {
@@ -100,6 +117,7 @@ export async function run({ page, outDir }) {
                 meanDelta: sum / n,
                 outlierFraction: outliers / n,
                 glFramesRan: glFramesAfter - glFramesBefore,
+                steadyUploads,
                 width: w, height: h,
                 offURL, onURL,
             };
@@ -111,17 +129,30 @@ export async function run({ page, outDir }) {
         await writeFile(path.join(subdir, `${fixture.label}-gl.png`), onBuf);
 
         const summary = `${fixture.label}: meanΔ=${result.meanDelta.toFixed(3)} ` +
-            `outliers=${(result.outlierFraction * 100).toFixed(2)}% glFrames=${result.glFramesRan}`;
+            `outliers=${(result.outlierFraction * 100).toFixed(2)}% glFrames=${result.glFramesRan} uploads/frame=${result.steadyUploads}`;
         summaries.push(summary);
+
+        // Cap rationale: a settled frame re-uploads only content
+        // scratch batches (≤ ~10 on a lamp+mountain multi-layer
+        // fixture) plus, in full-suite runs, trail tiles re-dirtied by
+        // the periodic fadeOut wash from earlier probes' stamps. 20
+        // still catches the failure mode this guards (map-scale lit
+        // canvases re-uploading per layer per frame would also show as
+        // multi-second frame times in glMs).
+        if (result.steadyUploads < 0 || result.steadyUploads > 20) {
+            failures.push(`${fixture.label}: steady-state uploads/frame ${result.steadyUploads} (expected 0–20; map-scale per-frame uploads?)`);
+        }
 
         if (result.glFramesRan <= 0) {
             failures.push(`${fixture.label}: GL chain never ran (glFramesTotal did not advance — silent fallback?)`);
         }
-        if (result.meanDelta > MEAN_DELTA_MAX) {
-            failures.push(`${fixture.label}: mean |Δ| ${result.meanDelta.toFixed(3)} > ${MEAN_DELTA_MAX}`);
+        const meanMax = fixture.meanMax ?? MEAN_DELTA_MAX;
+        const outlierMax = fixture.outlierMax ?? OUTLIER_FRACTION_MAX;
+        if (result.meanDelta > meanMax) {
+            failures.push(`${fixture.label}: mean |Δ| ${result.meanDelta.toFixed(3)} > ${meanMax}`);
         }
-        if (result.outlierFraction > OUTLIER_FRACTION_MAX) {
-            failures.push(`${fixture.label}: outlier fraction ${(result.outlierFraction * 100).toFixed(2)}% > ${OUTLIER_FRACTION_MAX * 100}%`);
+        if (result.outlierFraction > outlierMax) {
+            failures.push(`${fixture.label}: outlier fraction ${(result.outlierFraction * 100).toFixed(2)}% > ${outlierMax * 100}%`);
         }
     }
 

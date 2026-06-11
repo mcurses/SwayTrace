@@ -82,11 +82,12 @@ export function isGLCompositeEnabled(): boolean {
 }
 
 /**
- * S44.2 — pure routing decision for the GL composite chain. Night
- * frames (lit overlay + lamp glows active) stay on Canvas2D until
- * S44.3 ships the framebuffer lit pass. The 0.02 threshold matches
- * the lit overlay's own activation gate, so the path flip is pop-free.
+ * S44.2/S44.3 — pure routing decision for the GL composite chain.
+ * S44.2 shipped day frames only; S44.3's framebuffer lit pass lifted
+ * the night gate, so the chain now covers every frame when the flag is
+ * on and WebGL2 works. `nightStrength` stays in the signature so a
+ * future regression can re-gate without touching callers.
  */
 export function shouldUseGLChain(input: { flagOn: boolean; supported: boolean; nightStrength: number }): boolean {
-    return input.flagOn && input.supported && input.nightStrength <= 0.02;
+    return input.flagOn && input.supported;
 }

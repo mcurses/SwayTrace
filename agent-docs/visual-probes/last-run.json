@@ -1,119 +1,119 @@
 {
-  "at": "2026-06-11T21:35:20.092Z",
+  "at": "2026-06-11T21:53:48.691Z",
   "results": [
     {
       "name": "02-trails-visible-on-bridge",
       "pass": false,
       "message": "page.evaluate: TypeError: Cannot read properties of undefined (reading 'map')\n    at eval (eval at evaluate (:302:30), <anonymous>:16:39)\n    at UtilityScript.evaluate (<anonymous>:304:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)",
-      "durationMs": 28
+      "durationMs": 109
     },
     {
       "name": "03-trails-survive-wash-on-bridge",
       "pass": false,
       "message": "page.evaluate: TypeError: Cannot read properties of undefined (reading 'map')\n    at eval (eval at evaluate (:302:30), <anonymous>:13:35)\n    at UtilityScript.evaluate (<anonymous>:304:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)",
-      "durationMs": 22
+      "durationMs": 30
     },
     {
       "name": "04-trails-on-bridge-coverage-theory",
       "pass": false,
       "message": "page.evaluate: TypeError: Cannot read properties of undefined (reading 'length')\n    at eval (eval at evaluate (:302:30), <anonymous>:20:37)\n    at UtilityScript.evaluate (<anonymous>:304:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)",
-      "durationMs": 19
+      "durationMs": 12
     },
     {
       "name": "05-trails-hard-cut-at-bridge-boundary",
       "pass": false,
       "message": "page.evaluate: TypeError: Cannot read properties of undefined (reading 'length')\n    at eval (eval at evaluate (:302:30), <anonymous>:15:37)\n    at UtilityScript.evaluate (<anonymous>:304:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)",
-      "durationMs": 14
+      "durationMs": 13
     },
     {
       "name": "07-trails-under-bridge-2.5d",
       "pass": false,
       "message": "page.evaluate: TypeError: Cannot read properties of undefined (reading 'length')\n    at eval (eval at evaluate (:302:30), <anonymous>:15:37)\n    at UtilityScript.evaluate (<anonymous>:304:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)",
-      "durationMs": 50
+      "durationMs": 390
     },
     {
       "name": "08-replay-trace",
       "pass": false,
-      "message": "[wallhit] PASS — no layer flips across 1258 samples (layers=0/1/2)\n  [flicker] FAIL — 1994/1994 sampled stationary-under-bridge frames had wrong alpha; first off: {\"at\":299,\"alpha\":1,\"pos\":{\"x\":4580.4,\"y\":4130},\"dist1\":-63.6}; first5=[1,1,1,1,1]; last5=[1,1,1,1,1]\n  [leave] PASS — skipped (trace has no bundle; mapSize 9822x6618 doesn't match the wallhit/flicker bundle)",
-      "durationMs": 2902
+      "message": "[wallhit] PASS — no layer flips across 1258 samples (layers=0/1/2)\n  [flicker] FAIL — 1504/1994 sampled stationary-under-bridge frames had wrong alpha; first off: {\"at\":506,\"alpha\":0.409,\"pos\":{\"x\":4383.9,\"y\":3582.6},\"dist1\":-474.1}; first5=[0.35,0.35,0.35,0.35,0.35]; last5=[1,1,1,1,1]\n  [leave] PASS — skipped (trace has no bundle; mapSize 9822x6618 doesn't match the wallhit/flicker bundle)",
+      "durationMs": 9895
     },
     {
       "name": "09-mountain-brush",
-      "pass": false,
-      "message": "mountains NOT visible. pixA={\"r\":0,\"g\":0,\"b\":0,\"a\":0} pixB={\"r\":0,\"g\":0,\"b\":0,\"a\":0} mid={\"r\":0,\"g\":0,\"b\":0,\"a\":0} layers=0/1/2/3/4/5/6/7/8/9/10 mountainA=false mountainB=false",
-      "durationMs": 964
+      "pass": true,
+      "message": "mountains visible: A={\"r\":84,\"g\":81,\"b\":60,\"a\":255} B={\"r\":86,\"g\":90,\"b\":62,\"a\":255} mid={\"r\":0,\"g\":0,\"b\":0,\"a\":255}; layers=0/1/2/3/4/5/6/7/8/9/10",
+      "durationMs": 1250
     },
     {
       "name": "10-ramp-eval",
       "pass": true,
       "message": "wrote 10 shots across 2 ramp(s); 0 leftover pixel samples (>0 alpha past polygon edge in chunker overlap band)",
-      "durationMs": 859
+      "durationMs": 1094
     },
     {
       "name": "11-lighting-eval",
       "pass": true,
       "message": "12/12 assertions passed",
-      "durationMs": 336
+      "durationMs": 776
     },
     {
       "name": "12-hoonicat-render",
       "pass": true,
       "message": "hoonicat active, sprite=assets/cars/hoonicat.png, dims={\"width\":55,\"length\":64}",
-      "durationMs": 85
+      "durationMs": 118
     },
     {
       "name": "13-ramp-lighting",
       "pass": true,
       "message": "3/3 assertions passed",
-      "durationMs": 227
+      "durationMs": 533
     },
     {
       "name": "14-ramp-leak",
       "pass": false,
       "message": "1/3 FAILED — [R3] — see /Users/max/code/SwayTrace/agent-docs/visual-probes/ramp-leak/checklist.json",
-      "durationMs": 454
+      "durationMs": 2192
     },
     {
       "name": "15-session-reload",
       "pass": false,
       "message": "failed: A2-trackId, A3-pose-x, A4-pose-y, A5-pose-layer, A6-best-lap-ms, A7-time-of-day-continuous",
-      "durationMs": 896
+      "durationMs": 1153
     },
     {
       "name": "16-multiplayer-loop",
       "pass": true,
       "message": "5/5 assertions passed",
-      "durationMs": 16169
+      "durationMs": 16960
     },
     {
       "name": "19-rooms",
       "pass": true,
       "message": "4/4 assertions passed",
-      "durationMs": 17407
+      "durationMs": 18013
     },
     {
       "name": "20-wh00p-lighting",
       "pass": true,
       "message": "15/16 L=0 lamps lit; rampLitCanvas after load: OK; noon bridge shadow: darkest road pixel 75 lum below ref (OK); ramp feet inside L=0 chunk (E39.2): 2/2 (OK); bake 0.3ms",
-      "durationMs": 795
+      "durationMs": 1046
     },
     {
       "name": "21-screenspace-bug-inspector",
       "pass": true,
       "message": "1 capture(s) at (5469,2166) — see /Users/max/code/SwayTrace/agent-docs/visual-probes/screenspace-bug-inspector",
-      "durationMs": 196
+      "durationMs": 449
     },
     {
       "name": "23-canvas-memory",
       "pass": true,
-      "message": "autofig8: 167.8 MB total, layerSurface=92.4MB×3 lighting=36.3MB×4 scratch=14.6MB×2 glPass=11.0MB×2 trails=8.0MB×1 main=5.5MB×1 minimap=0.1MB×1 trackRef=0.0MB×1 | user-new-track: 262.5 MB total, layerSurface=180.3MB×2 lighting=39.1MB×3 scratch=18.5MB×2 glPass=11.0MB×2 trails=8.0MB×1 main=5.5MB×1 minimap=0.1MB×1 trackRef=0.0MB×1",
-      "durationMs": 256
+      "message": "autofig8: 150.7 MB total, layerSurface=92.4MB×3 lighting=36.3MB×4 glPass=11.0MB×2 main=5.5MB×1 scratch=5.5MB×1 minimap=0.1MB×1 trackRef=0.0MB×1 | user-new-track: 241.5 MB total, layerSurface=180.3MB×2 lighting=39.1MB×3 glPass=11.0MB×2 main=5.5MB×1 scratch=5.5MB×1 minimap=0.1MB×1 trackRef=0.0MB×1",
+      "durationMs": 209
     },
     {
       "name": "24-glcomposite-parity",
       "pass": true,
-      "message": "autofig8: meanΔ=0.001 outliers=0.00% glFrames=10 | ramp-eval: meanΔ=0.000 outliers=0.00% glFrames=10",
-      "durationMs": 555
+      "message": "autofig8: meanΔ=0.001 outliers=0.00% glFrames=10 uploads/frame=10 | ramp-eval: meanΔ=0.000 outliers=0.00% glFrames=10 uploads/frame=2 | autofig8-midnight: meanΔ=0.017 outliers=0.00% glFrames=10 uploads/frame=13 | ramp-eval-midnight: meanΔ=0.024 outliers=0.00% glFrames=10 uploads/frame=2",
+      "durationMs": 823
     }
   ]
 }

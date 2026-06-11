@@ -157,6 +157,10 @@ export class StreetLampRenderer {
         lamps: readonly import('../decor/streetLamps').StreetLamp[],
         layer: number,
         nightStrength: number,
+        // S44.3 — the GL chain renders posts (source-over batch) and
+        // glows (lighter batch) into separately-tagged scratches so
+        // the additive glow composites against the real frame.
+        part: 'all' | 'posts' | 'glow' = 'all',
     ): void {
         const dayR = 90, dayG = 90, dayB = 95;
         const nightR = 255, nightG = 220, nightB = 150;
@@ -180,24 +184,26 @@ export class StreetLampRenderer {
             // Lamp post draws during the (roadLayer + 1) iteration so it
             // visually sits atop its road surface and covers same-layer cars.
             if (lamp.roadLayer + 1 !== layer) continue;
-            // Post: thin dark rectangle from lamp.y upward.
-            ctx.fillStyle = 'rgb(35, 35, 40)';
-            ctx.fillRect(lamp.x - VIS_POST_W / 2, lamp.y - VIS_POST_H, VIS_POST_W, VIS_POST_H);
-            // Arm reaching toward road centre.
             const armSign = lamp.y > 0 ? -1 : 1;
-            ctx.fillRect(lamp.x, lamp.y - VIS_POST_H, armSign * VIS_ARM_LEN, VIS_ARM_W);
-            // Bulb.
             const bulbCx = lamp.x + armSign * VIS_ARM_LEN;
             const bulbCy = lamp.y - VIS_POST_H;
-            ctx.fillStyle = bulbFill;
-            ctx.beginPath();
-            ctx.arc(bulbCx, bulbCy, VIS_BULB_R, 0, Math.PI * 2);
-            ctx.fill();
-            // Dark bulb housing edge for definition.
-            ctx.strokeStyle = 'rgb(20, 20, 25)';
-            ctx.lineWidth = 2;
-            ctx.stroke();
-            if (t > 0.1) {
+            if (part !== 'glow') {
+                // Post: thin dark rectangle from lamp.y upward.
+                ctx.fillStyle = 'rgb(35, 35, 40)';
+                ctx.fillRect(lamp.x - VIS_POST_W / 2, lamp.y - VIS_POST_H, VIS_POST_W, VIS_POST_H);
+                // Arm reaching toward road centre.
+                ctx.fillRect(lamp.x, lamp.y - VIS_POST_H, armSign * VIS_ARM_LEN, VIS_ARM_W);
+                // Bulb.
+                ctx.fillStyle = bulbFill;
+                ctx.beginPath();
+                ctx.arc(bulbCx, bulbCy, VIS_BULB_R, 0, Math.PI * 2);
+                ctx.fill();
+                // Dark bulb housing edge for definition.
+                ctx.strokeStyle = 'rgb(20, 20, 25)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            if (part !== 'posts' && t > 0.1) {
                 ctx.save();
                 ctx.globalCompositeOperation = 'lighter';
                 ctx.globalAlpha = 0.6 * t;

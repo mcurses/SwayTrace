@@ -15,7 +15,7 @@ import { HEIGHT_PER_LAYER } from './geometry';
 import { liveDebug } from '../debug/LiveDebugStream';
 import { layerHasVisibleContent, ringAABB, visibleWorldRect, type AABB } from './layerCull';
 import { GLCompositeChain } from './gl/GLCompositeChain';
-import { worldRectToScreenRect } from './gl/compositorMath';
+import { worldPointToScreen, worldRectToScreenRect } from './gl/compositorMath';
 import { isGLCompositeEnabled, shouldUseGLChain } from '../runtime/PerfFlags';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -352,7 +352,7 @@ export class CompositeRenderer {
             // flushes batches at blend boundaries. `glCam` maps world
             // rects to the screen rects Canvas2D drawImage would cover.
             const glCam = { worldScale, factor, pivotX, pivotY, canvasCenterX, canvasCenterY };
-            const vctx = (blend: 'source-over' | 'multiply' = 'source-over'): CanvasRenderingContext2D => {
+            const vctx = (blend: 'source-over' | 'multiply' | 'lighter' = 'source-over'): CanvasRenderingContext2D => {
                 const s = glChain!.scratchCtx(blend)!;
                 s.setTransform(
                     k, 0, 0, k,
@@ -402,7 +402,12 @@ export class CompositeRenderer {
             // road immediately; the low edge already meets the low
             // layer's road because that layer was painted earlier at
             // the same low factor we use here.
-            if (layerTransitions) {
+            // S44.3 — in GL mode, gate each vector pass on having
+            // content at this layer; an unconditional vctx() would
+            // upload an EMPTY viewport-sized scratch per pass per layer
+            // (probe 24 caught 13–16 uploads/frame before this gate).
+            const rampsAtL = rampsByHi.get(L);
+            if (layerTransitions && (!useGL || (rampsAtL && rampsAtL.length > 0))) {
                 let tRmp = 0;
                 if (debugOn) tRmp = performance.now();
                 this.s.drawRampSurfaces(
@@ -484,7 +489,9 @@ export class CompositeRenderer {
             const lvMinY = pivotY - lvHalfH, lvMaxY = pivotY + lvHalfH;
             // S44.2 — mountains are vector fills; route to the chain
             // scratch in GL mode (same transform/alpha via vctx).
-            const mctx = useGL ? vctx() : ctx;
+            // Lazy: only request the scratch when a blob actually
+            // survives the cull (else an empty batch would upload).
+            let mctx: CanvasRenderingContext2D | null = useGL ? null : ctx;
             for (const blob of blobs) {
                 const a = blob.aabb;
                 if (a[2] < lvMinX || a[0] > lvMaxX || a[3] < lvMinY || a[1] > lvMaxY) {
@@ -492,6 +499,7 @@ export class CompositeRenderer {
                     continue;
                 }
                 if (blob.polygon.length < 3) continue;
+                if (mctx === null) mctx = vctx();
                 const path = this.s.getOrBuildBlobPath(blob);
                 mctx.fillStyle = blob.fillCss;
                 mctx.fill(path);
@@ -583,7 +591,54 @@ export class CompositeRenderer {
                 const litCanvas = dbgDisableClip
                     ? track.getLightingCanvas(L)
                     : track.getLightingCanvasForFlat(L);
-                if (litCanvas) {
+                if (litCanvas && useGL) {
+                    // S44.3 — GL night path. The STATIC lit canvas
+                    // uploads once (texture cache keyed by canvas
+                    // identity — a rebake mints a new canvas and thus a
+                    // new texture); the per-frame car-shadow carve and
+                    // the P088 ramp carve render as destination-out
+                    // fans in a viewport-sized framebuffer, which then
+                    // composites with `screen` × nightStrength. No
+                    // map-scale per-frame uploads.
+                    const wr = track.getLightingWorldRect() ?? { x: 0, y: 0, w: track.mapSize.width, h: track.mapSize.height };
+                    if (glChain!.litOverlayBegin()) {
+                        glChain!.litOverlayDrawLit(litCanvas, worldRectToScreenRect(wr, glCam));
+                        // Car-shadow carve (same geometry as the 2D
+                        // path's applyCarShadowToLitCanvas).
+                        const carves = this.s.shadowRenderer.computeCarShadowCarves(L, localPlayer, streetLamps);
+                        for (const carve of carves) {
+                            const screenHull = carve.hull.map((p): [number, number] => {
+                                const s = worldPointToScreen(p[0], p[1], glCam);
+                                return [s.x, s.y];
+                            });
+                            glChain!.litOverlayCarve(screenHull, carve.alpha);
+                        }
+                        // P088 — ramp polygons at MIXED parallax.
+                        if (!dbgDisableClip && layerTransitions) {
+                            for (const t of layerTransitions.getTransitions()) {
+                                if (t.fromLayer === t.toLayer) continue;
+                                const poly = t.polygon;
+                                if (poly.length < 4) continue;
+                                const lo = Math.min(t.fromLayer, t.toLayer);
+                                const hi = Math.max(t.fromLayer, t.toLayer);
+                                const kLoR = worldScale * factorForLayer(lo);
+                                const kHiR = worldScale * factorForLayer(hi);
+                                const fromIsLo = t.fromLayer === lo;
+                                const kFor = (vIdx: number): number => {
+                                    const isFromSide = vIdx === 0 || vIdx === 3;
+                                    const onLowSide = isFromSide ? fromIsLo : !fromIsLo;
+                                    return onLowSide ? kLoR : kHiR;
+                                };
+                                const pts: [number, number][] = [0, 1, 2, 3].map((i): [number, number] => [
+                                    canvasCenterX + (poly[i][0] - pivotX) * kFor(i),
+                                    canvasCenterY + (poly[i][1] - pivotY) * kFor(i),
+                                ]);
+                                glChain!.litOverlayCarve(pts, 1);
+                            }
+                        }
+                        glChain!.litOverlayEnd(nightStrength);
+                    }
+                } else if (litCanvas) {
                     const composited = this.s.applyCarShadowToLitCanvas(
                         litCanvas, L, localPlayer, streetLamps, track,
                     );
@@ -655,16 +710,40 @@ export class CompositeRenderer {
             // surfaces paint AFTER this in the loop, naturally
             // occluding lower-layer lamps from the player on the
             // bridge.
-            if (streetLamps && streetLamps.length > 0) {
+            // S44.3 — lamp passes only touch lamps whose sprite layer
+            // is L; in GL mode skip entirely when none match so no
+            // empty scratch batch uploads.
+            let lampsAtL = false;
+            if (useGL && streetLamps) {
+                for (const lamp of streetLamps) {
+                    if (lamp.roadLayer + 1 === L) { lampsAtL = true; break; }
+                }
+            }
+            if (streetLamps && streetLamps.length > 0 && (!useGL || lampsAtL)) {
                 if (light) {
                     // S44.2 — day lamp shadows multiply against the
                     // composed frame. In GL mode the helper rasterizes
                     // its mask into a 'multiply'-tagged scratch (2D
                     // multiply onto transparent ≡ source), and the
                     // chain applies it as one GL multiply quad — exact.
-                    this.s.drawStreetLampShadowsAtLayer(useGL ? vctx('multiply') : ctx, streetLamps, L, light, nightStrength);
+                    // (Skipped at full night: dayFactor < 0.05 no-ops.)
+                    if (!useGL || nightStrength <= 0.95) {
+                        this.s.drawStreetLampShadowsAtLayer(useGL ? vctx('multiply') : ctx, streetLamps, L, light, nightStrength);
+                    }
                 }
-                this.s.drawStreetLampsAtLayer(useGL ? vctx() : ctx, streetLamps, L, nightStrength);
+                if (useGL) {
+                    // S44.3 — posts batch source-over; glows batch
+                    // 'lighter' so the additive light composites
+                    // against the real frame (additive is associative,
+                    // so accumulating glows in a transparent scratch
+                    // and adding once is exact).
+                    this.s.drawStreetLampsAtLayer(vctx(), streetLamps, L, nightStrength, 'posts');
+                    if (nightStrength > 0.1) {
+                        this.s.drawStreetLampsAtLayer(vctx('lighter'), streetLamps, L, nightStrength, 'glow');
+                    }
+                } else {
+                    this.s.drawStreetLampsAtLayer(ctx, streetLamps, L, nightStrength);
+                }
             }
             // E21.2 — render any collectibles whose layer matches L.
             // Drawn within this layer's parallax transform so the orb
@@ -672,9 +751,11 @@ export class CompositeRenderer {
             // sits visibly on top of any trail wash, before the next
             // layer's surface so any higher layer (bridge) can cover it.
             if (collectibles && collectibles.length > 0) {
-                const octx = useGL ? vctx() : ctx;
+                // Lazy scratch request (S44.3 empty-batch guard).
+                let octx: CanvasRenderingContext2D | null = useGL ? null : ctx;
                 for (const orb of collectibles) {
                     if (orb.layer !== L) continue;
+                    if (octx === null) octx = vctx();
                     this.s.drawCollectibleOrb(octx, orb.x, orb.y, tNow);
                 }
             }

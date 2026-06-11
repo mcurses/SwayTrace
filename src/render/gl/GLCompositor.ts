@@ -73,6 +73,12 @@ export class GLCompositor {
     private whiteTex: WebGLTexture | null = null;
 
     private textures = new Map<TexImageSource, TexEntry>();
+    // S44.3 — reusable overlay framebuffer (night lit pass): static lit
+    // texture + carve geometry render here, then composite as one quad.
+    private overlayFbo: WebGLFramebuffer | null = null;
+    private overlayTex: WebGLTexture | null = null;
+    private overlayW = 0;
+    private overlayH = 0;
     private enabled = false;
     private contextLost = false;
     private failedPermanently = false;
@@ -108,6 +114,10 @@ export class GLCompositor {
             // S44.1 — two losses → permanent fallback to Canvas2D.
             if (this.lossCount >= 2) this.failedPermanently = true;
             this.textures.clear();
+            this.overlayFbo = null;
+            this.overlayTex = null;
+            this.overlayW = 0;
+            this.overlayH = 0;
         });
         this.canvas.addEventListener('webglcontextrestored', () => {
             if (this.failedPermanently) return;
@@ -263,6 +273,11 @@ export class GLCompositor {
         if (!gl) return null;
         let entry = this.textures.get(source);
         if (!entry) {
+            // Leak guard: sources are keyed by canvas identity; manual
+            // lighting rebakes mint new canvases, stranding old entries.
+            // Past the cap, drop everything — next frame re-uploads the
+            // live set (rare event, bounded cost).
+            if (this.textures.size > 64) this.clearTextureCache();
             const tex = gl.createTexture();
             if (!tex) return null;
             entry = { tex, dirty: true, width: 0, height: 0 };
@@ -325,6 +340,117 @@ export class GLCompositor {
         );
         gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STREAM_DRAW);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+
+    /**
+     * S44.3 — bind the reusable overlay framebuffer (canvas-sized,
+     * cleared transparent). Subsequent drawTexture/drawSolid/
+     * drawTriangleFan calls render into it until endOverlay().
+     */
+    beginOverlay(): boolean {
+        const gl = this.gl;
+        if (!gl || !this.isSupported()) return false;
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        if (!this.overlayFbo || !this.overlayTex || this.overlayW !== w || this.overlayH !== h) {
+            if (this.overlayTex) gl.deleteTexture(this.overlayTex);
+            if (this.overlayFbo) gl.deleteFramebuffer(this.overlayFbo);
+            const tex = gl.createTexture();
+            const fbo = gl.createFramebuffer();
+            if (!tex || !fbo) return false;
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.bindTexture(gl.TEXTURE_2D, null);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                gl.deleteTexture(tex);
+                gl.deleteFramebuffer(fbo);
+                return false;
+            }
+            this.overlayTex = tex;
+            this.overlayFbo = fbo;
+            this.overlayW = w;
+            this.overlayH = h;
+        } else {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, this.overlayFbo);
+        }
+        gl.viewport(0, 0, w, h);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        return true;
+    }
+
+    /** Rebind the default framebuffer (the output canvas). */
+    endOverlay(): void {
+        const gl = this.gl;
+        if (!gl) return;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    }
+
+    /**
+     * Composite the overlay framebuffer onto the current target as a
+     * full-canvas quad. V is flipped: FBO row 0 is the BOTTOM in GL,
+     * but our quad convention puts v=0 at the screen TOP.
+     */
+    drawOverlay(alpha: number, blend: GLBlendMode): void {
+        const gl = this.gl;
+        if (!gl || !this.isSupported() || !this.overlayTex || alpha <= 0) return;
+        gl.bindTexture(gl.TEXTURE_2D, this.overlayTex);
+        this.applyBlend(blend);
+        gl.uniform1f(this.uAlpha, alpha);
+        gl.uniform1f(this.uUseSolid, 0);
+        const verts = new Float32Array([
+            // x, y, u, v — full clip-space quad, v flipped.
+            -1, 1, 0, 1,
+            -1, -1, 0, 0,
+            1, 1, 1, 1,
+            1, 1, 1, 1,
+            -1, -1, 0, 0,
+            1, -1, 1, 0,
+        ]);
+        gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STREAM_DRAW);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+
+    /**
+     * S44.3 — fill a convex polygon (screen-space points) with
+     * destination-out: dst ← dst × (1 − α). Used for the car-shadow
+     * and ramp carves inside the overlay framebuffer.
+     */
+    carveTriangleFan(points: readonly (readonly [number, number])[], alpha: number): void {
+        const gl = this.gl;
+        if (!gl || !this.isSupported() || points.length < 3 || alpha <= 0) return;
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        const toClipX = (x: number) => (x / w) * 2 - 1;
+        const toClipY = (y: number) => 1 - (y / h) * 2;
+        const triCount = points.length - 2;
+        const verts = new Float32Array(triCount * 3 * 4);
+        let o = 0;
+        for (let i = 1; i <= triCount; i++) {
+            const tri = [points[0], points[i], points[i + 1]];
+            for (const p of tri) {
+                verts[o++] = toClipX(p[0]);
+                verts[o++] = toClipY(p[1]);
+                verts[o++] = 0;
+                verts[o++] = 0;
+            }
+        }
+        gl.bindTexture(gl.TEXTURE_2D, this.whiteTex);
+        // destination-out: zero source contribution, scale dest by 1−αs.
+        gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+        gl.uniform1f(this.uAlpha, alpha);
+        gl.uniform1f(this.uUseSolid, 1);
+        gl.uniform3f(this.uColor, 0, 0, 0);
+        gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STREAM_DRAW);
+        gl.drawArrays(gl.TRIANGLES, 0, triCount * 3);
     }
 
     /** Finish the frame; the returned canvas is drawImage-able. */
