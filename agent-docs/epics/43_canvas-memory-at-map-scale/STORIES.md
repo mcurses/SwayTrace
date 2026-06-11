@@ -46,18 +46,18 @@
 **Findings Reference:** `TrackLifecycle.renderLayerCanvases` + `CompositeRenderer` origin assumption + `ShadowRenderer` mask usage.
 
 **ACs:**
-- [ ] Per-layer track canvases allocate at the layer's padded chunk AABB (`track.getLayerChunkAABB(L)`, clamped to map bounds) instead of full `mapSize`; each carries its world origin.
-- [ ] Layer 0 with legacy primary bounds keeps correct sizing (AABB includes primary boundaries — P127 already merged them).
-- [ ] `CompositeRenderer.compositeTrack` draws each surface at its origin; `ShadowRenderer`'s road-mask `source-in` pass and the lit-canvas pass produce identical output (probe-verified).
-- [ ] `Track.drawLayer` (and any other writer into layer canvases) paints with the origin offset applied; a layer whose AABB equals the map keeps byte-identical behavior.
-- [ ] Fallback: when a layer has no chunk AABB (null), allocate at `mapSize` as today (conservative).
-- [ ] Full visual probe suite identical to the P127 baseline (8 pass / 9 pre-existing fails); lighting probes 11/13/20 must stay green.
+- [x] Per-layer track canvases allocate at the layer's padded chunk AABB (`track.getLayerChunkAABB(L)`, clamped to map bounds) instead of full `mapSize`; each carries its world origin. (`computeLayerCanvasRect` + `LayerSurface` type.)
+- [x] Layer 0 with legacy primary bounds keeps correct sizing (AABB includes primary boundaries — P127 already merged them).
+- [x] `CompositeRenderer.compositeTrack` draws each surface at its origin; `ShadowRenderer`'s road-mask `destination-in` pass and the lit-canvas pass produce identical output (probe-verified: 10/11/13/20/21 green).
+- [x] `Track.drawLayer` (and any other writer into layer canvases) paints with the origin offset applied; a layer whose AABB equals the map keeps byte-identical behavior. (Offset via `setTransform` in `renderLayerCanvases`; `samplePixelLayer` maps world→local.)
+- [x] Fallback: when a layer has no chunk AABB (null), allocate at `mapSize` as today (conservative). (4 unit tests on the rect helper.)
+- [x] Full visual probe suite identical to the P127 baseline (8 pass / 9 pre-existing fails); lighting probes 11/13/20 must stay green. (Held; bonus: merged `trackRef` canvas retired to a 1×1 stub after consumer audit — write-only in practice.)
 
 ### S43.4 — Before/after verification + budget doc
 
 **Findings Reference:** `agent-docs/findings/canvas-memory.md` (created in S43.1).
 
 **ACs:**
-- [ ] `dumpCanvasMemory()` after-numbers recorded for the same fixtures; multi-layer fixture shows a ≥40% total canvas memory reduction (if the measured reduction is lower, document why and what dominates).
-- [ ] `agent-docs/findings/canvas-memory.md` documents: per-category before/after, the iOS Safari canvas-budget rationale, and what remains map-sized (and why).
-- [ ] Jest suite + typecheck + build green at baseline.
+- [x] `dumpCanvasMemory()` after-numbers recorded for the same fixtures; multi-layer fixture shows a ≥40% total canvas memory reduction (if the measured reduction is lower, document why and what dominates). (autofig8 −75.0%, user-new-track −72.7%.)
+- [x] `agent-docs/findings/canvas-memory.md` documents: per-category before/after, the iOS Safari canvas-budget rationale, and what remains map-sized (and why). (Plus the probe-ordering caveat for trails detail.)
+- [x] Jest suite + typecheck + build green at baseline.

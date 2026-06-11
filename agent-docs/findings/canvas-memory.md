@@ -32,6 +32,41 @@ Observations:
    acceptable, leave alone (as scoped).
 5. Single-canvas categories (main, minimap, scratch, GL passes) are small.
 
-## AFTER
+## AFTER (2026-06-11, S43.2 + S43.3 shipped)
 
-_(to be filled by S43.4 after S43.2 + S43.3 land)_
+| Fixture | Total | Δ | layerSurface | trackRef | trails | lighting | rest |
+|---|---|---|---|---|---|---|---|
+| autofig8 | **158.7 MB** | **−75.0%** | 92.4 MB × 3 | 0.0 MB (1×1 stub) | 8.0 MB (2/32 tiles) | 36.3 MB × 4 | ~22 MB |
+| user-new-track | **249.5 MB** | **−72.7%** | 180.3 MB × 2 | 0.0 MB (1×1 stub) | 8.0 MB (2/56 tiles) | 39.1 MB × 3 | ~27 MB |
+
+What landed:
+
+- **S43.2** — TiledCanvas tiles allocate lazily on first `paint()` touch
+  (sparse `Map`); trails dropped 115/210 MB → 8 MB on the fixtures. Trails now
+  scale with *where the cars actually drove*, not with map area.
+- **S43.3** — per-layer track canvases allocate at the layer's padded chunk
+  AABB (`computeLayerCanvasRect`); each `LayerSurface` carries its world
+  origin, applied at the composite blit, the shadow `destination-in` road
+  mask, and `samplePixelLayer`. The merged `trackRef` canvas is retired to a
+  1×1 stub (write-only in practice; see commit 0584d20).
+
+What remains map-scale and why:
+
+- **layerSurface** is now content-bounded, but a track whose layer-0 ribbon
+  spans the whole map keeps a near-map AABB (user-new-track layer 0 ≈ 90 MB).
+  Shrinking further means tiling the road surface like trails — deliberately
+  out of scope here; becomes natural as a texture-region scheme in E44.
+- **lighting** bakes were already content-rect-sized at 0.5× (~36–39 MB).
+- Scratch / GL / main / minimap are viewport- or constant-sized (small).
+
+iOS context: both fixtures previously exceeded any plausible per-page canvas
+budget (635/915 MB); they now sit at 159/250 MB. Real-device verification
+still requires a drive with `?debug=1` and reading the `canvasMemory`
+live-debug event (the instrumentation works on any client).
+
+Probe-suite note: trails detail in `report.json` is reliable when probe 23
+runs in isolation (`node scripts/visual-probe.mjs 23-canvas-memory`); in a
+full-suite run the preceding multiplayer probes (16/19) can leave the local
+player in a state where the trail-stamp drive lands on no player, so the
+trails category may legitimately read empty. Structural assertions are
+unaffected.
