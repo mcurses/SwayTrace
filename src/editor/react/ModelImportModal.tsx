@@ -259,7 +259,26 @@ export function ModelImportModal({ opened, onClose, onPlace, seed }: ModelImport
                         />
                     </div>
                     <div style={{ position: 'relative' }}>
-                        <canvas ref={previewRef} width={300} height={280} style={{ borderRadius: 6, width: '100%' }} />
+                        {/* The global `canvas { position: fixed; width: 100vw;
+                            height: 100vh }` rule (index.html P116, for the
+                            fullscreen game canvas) applies to EVERY in-DOM
+                            canvas — including this preview, which it would
+                            blow up to a black full-viewport overlay. Override
+                            every hijacked property inline. */}
+                        <canvas
+                            ref={previewRef}
+                            width={300}
+                            height={280}
+                            style={{
+                                position: 'static',
+                                inset: 'auto',
+                                display: 'block',
+                                width: '100%',
+                                height: 'auto',
+                                background: '#101218',
+                                borderRadius: 6,
+                            }}
+                        />
                         {busy && (
                             <Loader size="sm" style={{ position: 'absolute', top: 8, right: 8 }} />
                         )}
