@@ -72,22 +72,22 @@ the full composite — byte-identical to today.
 ### S46.1 — Split-at-car-layer composite seam
 
 **ACs:**
-- [ ] Pure helper `splitLayers(layers, splitLayer)` in a testable module: returns
+- [x] Pure helper `splitLayers(layers, splitLayer)` in a testable module: returns
   `{ below, above }` partition (`below` = `L <= splitLayer`, `above` = `L > splitLayer`).
   Unit tests: car below all, car above all, car mid-stack, empty layers, negative layers.
-- [ ] `WorldRenderer.drawCars(...)` extracted verbatim from the `drawFrame` car loop (pure
+- [x] `WorldRenderer.drawCars(...)` extracted verbatim from the `drawFrame` car loop (pure
   code move; behavior identical). The decoration-shadow + `drawBelow` + particle + car block
   becomes an `overlay(ctx)` closure passed to `compositeTrack`.
-- [ ] `compositeTrack` accepts an optional `overlayAtCarLayer?: (ctx) => void`. Canvas2D
+- [x] `compositeTrack` accepts an optional `overlayAtCarLayer?: (ctx) => void`. Canvas2D
   path: paints layers ≤ split, runs the overlay, paints layers > split. GL path: flushes
   (`end`+blit), runs overlay, `begin`s a fresh segment for the above layers. Car-on-top
   case (no layer > split): overlay fires after the full composite.
-- [ ] GL diagnostics stay correct: `glMs` excludes the overlay (car-draw) time;
+- [x] GL diagnostics stay correct: `glMs` excludes the overlay (car-draw) time;
   `glFrames`/`glTextureUploads` account both segments; texture uploads do NOT increase vs
   single-pass for the same scene (assert via probe counter).
-- [ ] With the overlay wired but the car on the top layer, output is byte-identical to
+- [x] With the overlay wired but the car on the top layer, output is byte-identical to
   pre-epic (replay-trace / glcomposite probes at baseline).
-- [ ] `build`, `typecheck`, `lint`, full suite green (no baseline regressions).
+- [x] `build`, `typecheck`, `lint`, full suite green (no baseline regressions).
 
 ### S46.2 — Environment fade (models/mountains fade like bridges)
 
@@ -115,8 +115,8 @@ semi-transparent (so the car shows through) exactly like a bridge. The bridge fa
 ### S46.3 — Docs, perf capture, self-rate
 
 **ACs:**
-- [ ] `agent-docs/findings/car-layer-occlusion.md`: the split mechanism, the
+- [x] `agent-docs/findings/car-layer-occlusion.md`: the split mechanism, the
   local-player-centric limitation, the fade interaction, and the measured per-frame GL
   overhead (compositeBreakdown `glMs` single-pass vs split on the dev machine).
-- [ ] EPICS.md / PROGRESS.md updated; NOTES.md finalized with deviations.
-- [ ] `/self-rate` green (no dimension ≤ 2).
+- [x] EPICS.md / PROGRESS.md updated; NOTES.md finalized with deviations.
+- [x] `/self-rate` green (no dimension ≤ 2).
