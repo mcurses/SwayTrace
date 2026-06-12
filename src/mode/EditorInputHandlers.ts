@@ -16,6 +16,7 @@ import { applyBridgeWizard } from '../editor/bridgeWizard';
 import { showToast } from '../editor/toast';
 import type { TerrainFeature } from '../editor/EditorState';
 import { featureFootprintRadius } from '../editor/terrainFeatureUtil';
+import { pointInModelFeature } from '../editor/modelFeature';
 
 // Mirrored from EditorManager (was a private static there).
 const INSERTION_THRESHOLD_PX = 45;
@@ -824,19 +825,25 @@ export class EditorInputHandlers {
 
     hitTestTerrainFeature(worldX: number, worldY: number): string | null {
         if (!this.s.editorState) return null;
-        // Iterate in reverse so the most recently placed mountain wins.
+        // Iterate in reverse so the most recently placed feature wins.
         for (let i = this.s.editorState.terrainFeatures.length - 1; i >= 0; i--) {
             const f = this.s.editorState.terrainFeatures[i];
+            if (f.kind === 'model') {
+                // P129 — a model is one discrete object: clicking anywhere
+                // on its visible silhouette selects it (point-in-polygon
+                // over the sliced shape). The small center-disc target
+                // used for mountains made the outer half of the footprint
+                // un-grabbable, which read as "can't move/modify".
+                if (pointInModelFeature(f, worldX, worldY)) return f.id;
+                continue;
+            }
             // SMALL hit target around the peak — clicking anywhere within
             // ~30% of the base radius selects the mountain. The rest of
             // the visible footprint stays available for marquee selection
             // (otherwise 20 large mountains would block every empty-space
             // click). Y is squashed by 0.7 to match the preview ellipse.
-            // E45.4 — kind-generic footprint radius (mountain baseRadius
-            // or model scale/2). Models get a slightly bigger hit factor:
-            // their center isn't a "peak", it's the whole shape.
             const r = featureFootprintRadius(f);
-            const hitR = f.kind === 'model' ? Math.min(r * 0.5, 120) : Math.min(r * 0.3, 80);
+            const hitR = Math.min(r * 0.3, 80);
             const dx = worldX - f.x;
             const dy = (worldY - f.y) / 0.7;
             if (dx * dx + dy * dy <= hitR * hitR) return f.id;

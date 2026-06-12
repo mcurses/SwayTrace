@@ -14,6 +14,50 @@ import { decimatePolygon, MountainBlob, SIMPLE_TARGET } from './mountainMetaball
 
 const MODEL_STROKE = 'hsla(0, 0%, 0%, 0.35)'; // same as mountain rings
 
+/** Ray-cast even-odd point-in-ring test (ring = unclosed [x,y] list). */
+function pointInRing(wx: number, wy: number, ring: number[][]): boolean {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const xi = ring[i][0], yi = ring[i][1];
+        const xj = ring[j][0], yj = ring[j][1];
+        const intersect = (yi > wy) !== (yj > wy)
+            && wx < ((xj - xi) * (wy - yi)) / (yj - yi) + xi;
+        if (intersect) inside = !inside;
+    }
+    return inside;
+}
+
+/**
+ * E45 P129 — true iff the world point lands on the model's visible
+ * silhouette (any slice's outer ring, minus that slice's holes). Used
+ * for click-to-select so the whole shape is grabbable — not just a
+ * small center disc like mountains. Applies the same scale/yaw/
+ * translate transform as the blob bake.
+ */
+export function pointInModelFeature(feature: SlicedModelFeature, wx: number, wy: number): boolean {
+    const rad = (feature.yawDeg * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    // Inverse-transform the query point into local space (cheaper than
+    // transforming every ring vertex, and avoids per-call allocation).
+    const lx0 = (wx - feature.x) / feature.scale;
+    const ly0 = (wy - feature.y) / feature.scale;
+    const lx = c * lx0 + s * ly0;   // inverse rotation (transpose)
+    const ly = -s * lx0 + c * ly0;
+    for (const slice of feature.slices) {
+        for (const poly of slice.polygons) {
+            if (!poly.outer || poly.outer.length < 3) continue;
+            if (!pointInRing(lx, ly, poly.outer)) continue;
+            let inHole = false;
+            for (const hole of poly.holes ?? []) {
+                if (pointInRing(lx, ly, hole)) { inHole = true; break; }
+            }
+            if (!inHole) return true;
+        }
+    }
+    return false;
+}
+
 export function expandSlicedModelBlobs(feature: SlicedModelFeature): MountainBlob[] {
     const gap = Math.max(1, Math.round(feature.layerGap ?? 1));
     const rad = (feature.yawDeg * Math.PI) / 180;

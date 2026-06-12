@@ -141,3 +141,43 @@ describe('bundle round-trip', () => {
         expect((bundle.terrainFeatures![0] as SlicedModelFeature).slices[0].polygons[0].outer[0][0]).toBe(-0.5);
     });
 });
+
+describe('pointInModelFeature (P129 click-to-select)', () => {
+    const { pointInModelFeature } = require('../modelFeature');
+    const square = (over = {}) => ({
+        id: 'm', kind: 'model', x: 1000, y: 500, scale: 200, yawDeg: 0, baseLayer: 0,
+        slices: [{ polygons: [{ outer: SQUARE }], fillCss: '#fff' }],
+        ...over,
+    });
+
+    it('hits anywhere inside the full footprint, not just the center', () => {
+        const f = square();
+        expect(pointInModelFeature(f, 1000, 500)).toBe(true);   // center
+        expect(pointInModelFeature(f, 1090, 590)).toBe(true);   // near corner (footprint ±100)
+        expect(pointInModelFeature(f, 1099, 401)).toBe(true);   // near edge
+    });
+
+    it('misses outside the footprint', () => {
+        const f = square();
+        expect(pointInModelFeature(f, 1200, 500)).toBe(false);
+        expect(pointInModelFeature(f, 1000, 650)).toBe(false);
+    });
+
+    it('respects yaw rotation', () => {
+        const f = square({ yawDeg: 45 });
+        // Rotated 45°: the axis-aligned corner (1090,590) of the unrotated
+        // square now sticks out past the rotated silhouette near the old
+        // corner, but a point on the rotated diagonal is inside.
+        expect(pointInModelFeature(f, 1000, 500)).toBe(true);   // center always in
+        expect(pointInModelFeature(f, 1130, 500)).toBe(true);   // +x apex of the rotated square (half-diag ≈ 141)
+        expect(pointInModelFeature(f, 1095, 595)).toBe(false);  // old axis corner now outside
+    });
+
+    it('misses inside a hole', () => {
+        const f = square({
+            slices: [{ polygons: [{ outer: SQUARE, holes: [SQUARE.map(p => [p[0] * 0.3, p[1] * 0.3])] }], fillCss: '#fff' }],
+        });
+        expect(pointInModelFeature(f, 1000, 500)).toBe(false);  // dead center is in the hole
+        expect(pointInModelFeature(f, 1080, 500)).toBe(true);   // on the ring body
+    });
+});
