@@ -20,6 +20,7 @@
 
 import { TerrainFeature } from './EditorState';
 import { expandMountainRings, MountainRing } from './mountainTerrain';
+import { expandSlicedModelBlobs } from './modelFeature';
 import { liveDebug } from '../debug/LiveDebugStream';
 import { contours as d3contours } from 'd3-contour';
 
@@ -49,6 +50,13 @@ export interface MountainBlob {
     fillCss: string;
     strokeCss: string;
     /**
+     * E45.3 — optional hole rings (sliced-model features). Wound
+     * opposite to `polygon` (GeoJSON convention), so appending them as
+     * extra Path2D subpaths carves holes under the default nonzero
+     * fill rule — no fill-rule changes at the draw sites.
+     */
+    holes?: number[][][];
+    /**
      * P054 — Path2D cache, lazily populated by the renderer on first
      * fill (kept here so it lives + dies with the blob). DOM type but
      * never constructed in this pure module; render layer fills it in.
@@ -72,7 +80,7 @@ const FIELD_Y_SQUISH = 0.7;
 // count. 64 keeps silhouettes faithful for shadow purposes (where
 // only the outline matters) while cutting 5000-vert peak blobs
 // down 80×.
-const SIMPLE_TARGET = 64;
+export const SIMPLE_TARGET = 64;
 
 /**
  * P066 — step-decimate a polygon to ~target verts. Keeps every Nth
@@ -80,7 +88,7 @@ const SIMPLE_TARGET = 64;
  * Fast (O(n)) and good enough for silhouette work; if the perceptual
  * loss ever shows up we can swap in Douglas-Peucker.
  */
-function decimatePolygon(poly: number[][], target: number): number[][] {
+export function decimatePolygon(poly: number[][], target: number): number[][] {
     if (poly.length <= target) return poly;
     const step = Math.ceil(poly.length / target);
     const out: number[][] = [];
@@ -156,6 +164,19 @@ export function computeMountainBlobs(features: TerrainFeature[]): Map<number, Mo
         const { blobs, stats } = marchAndStitch(sources, layer, debugOn);
         if (blobs.length > 0) out.set(layer, blobs);
         if (debugOn && stats) layerStats.push(stats);
+    }
+
+    // E45.3 — sliced-model features skip the metaball field entirely:
+    // their polygons were baked at import time, so they just transform
+    // into blobs and append into the same per-layer map (after the
+    // mountain loop so neither kind clobbers the other's layers).
+    for (const f of features) {
+        if (f.kind !== 'model') continue;
+        for (const blob of expandSlicedModelBlobs(f)) {
+            let arr = out.get(blob.layer);
+            if (!arr) { arr = []; out.set(blob.layer, arr); }
+            arr.push(blob);
+        }
     }
 
     if (debugOn) {

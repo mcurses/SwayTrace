@@ -10,9 +10,9 @@
 import { TerrainFeature } from '../../editor/EditorState';
 import {
     expandMountainRings,
-    mountainLayers,
     MountainRing,
 } from '../../editor/mountainTerrain';
+import { featureLayers } from '../../editor/terrainFeatureUtil';
 import { computeMountainBlobs, MountainBlob } from '../../editor/mountainMetaball';
 
 export class TrackTerrainFeatures {
@@ -82,7 +82,7 @@ export class TrackTerrainFeatures {
     getUsedLayers(): number[] {
         const set = new Set<number>();
         for (const t of this.features) {
-            for (const L of mountainLayers(t)) set.add(L);
+            for (const L of featureLayers(t)) set.add(L);
         }
         return [...set];
     }

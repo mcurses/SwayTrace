@@ -75,8 +75,11 @@ export interface TrackRegion {
  * from `baseLayer` (largest, darkest) up to `peakLayer` (smallest,
  * lightest). The 2.5D composite stacks them so the silhouette feels
  * like elevation.
+ *
+ * E45.3 — `TerrainFeature` became a discriminated union (mountain |
+ * model). Code that reads mountain-specific fields narrows on `kind`.
  */
-export interface TerrainFeature {
+export interface MountainFeature {
     id: string;
     kind: 'mountain';
     x: number;             // world x of peak/center
@@ -112,6 +115,61 @@ export interface TerrainFeature {
      * to 0.75 so existing tracks render unchanged.
      */
     steepness?: number;
+}
+
+/**
+ * E45.3 — one baked slice of an imported 3D model: closed contours in
+ * normalized local units (footprint's larger dimension = 1, centered
+ * at the feature origin) plus the slice's mono fill color. Hole rings
+ * are wound opposite to the outer ring (GeoJSON convention from
+ * d3-contour) so the nonzero fill rule carves them for free.
+ */
+export interface SlicedModelSlice {
+    polygons: { outer: number[][]; holes?: number[][][] }[];
+    /** CSS hex. Null only on empty slices (no polygons). */
+    fillCss: string | null;
+}
+
+/**
+ * E45.3 — a 3D model imported through the render-based slicer
+ * (epic 45). Stores ONLY the baked slice polygons + colors — never
+ * mesh data. Visual only (no collision), exactly like mountains.
+ * Slice i renders on layer `baseLayer + i * layerGap`. Yaw/scale are
+ * cheap 2D transforms applied at blob-bake time; changing them never
+ * requires re-slicing the source model.
+ */
+export interface SlicedModelFeature {
+    id: string;
+    kind: 'model';
+    x: number;             // world x of footprint center
+    y: number;             // world y of footprint center
+    /** World units per normalized local unit (≈ footprint width). */
+    scale: number;
+    /** Rotation in degrees around the feature center (y-down world). */
+    yawDeg: number;
+    baseLayer: number;
+    /** Vertical step between slices, in layers. Default 1. */
+    layerGap?: number;
+    slices: SlicedModelSlice[];
+    /** Original file name — metadata for re-import, never loaded. */
+    sourceName?: string;
+    /**
+     * Import-dialog settings that produced `slices` (shape mirrors the
+     * slicer's SliceParams). Stored so "Re-slice…" can seed the dialog.
+     */
+    importParams?: Record<string, unknown>;
+}
+
+export type TerrainFeature = MountainFeature | SlicedModelFeature;
+
+/**
+ * E45.3 — kind-aware clone. Mountains are flat (legacy shallow spread
+ * preserved exactly); model features carry nested slice arrays that
+ * must not alias between EditorState and bundles.
+ */
+export function cloneTerrainFeature<T extends TerrainFeature>(f: T): T {
+    if (f.kind === 'model') return JSON.parse(JSON.stringify(f)) as T;
+    return { ...f };
 }
 
 /**
@@ -325,7 +383,7 @@ export class EditorState {
                 : undefined,
             deepBackground: this.deepBackground ? { ...this.deepBackground } : undefined,
             terrainFeatures: this.terrainFeatures.length > 0
-                ? this.terrainFeatures.map(t => ({ ...t }))
+                ? this.terrainFeatures.map(cloneTerrainFeature)
                 : undefined,
             backgroundLayers: this.backgroundLayers.length > 0
                 ? this.backgroundLayers.map(b => ({ ...b }))
@@ -389,7 +447,7 @@ export class EditorState {
             })
             : [];
         this.deepBackground = bundle.deepBackground ? { ...bundle.deepBackground } : undefined;
-        this.terrainFeatures = bundle.terrainFeatures ? bundle.terrainFeatures.map(t => ({ ...t })) : [];
+        this.terrainFeatures = bundle.terrainFeatures ? bundle.terrainFeatures.map(cloneTerrainFeature) : [];
         // E20 — auto-migrate legacy preset string to editable layers
         // when `backgroundLayers` is absent. Visible tracks rendered with
         // a named preset before E20 keep their look without any explicit
@@ -488,7 +546,7 @@ export class EditorState {
     }
 
     public addTerrainFeature(feature: TerrainFeature): void {
-        this.terrainFeatures.push({ ...feature });
+        this.terrainFeatures.push(cloneTerrainFeature(feature));
         this.markDirty();
     }
 

@@ -64,3 +64,21 @@ To add a field to `Session`:
 2. Add a `GameState.updateField(value)` method that mutates and emits `session:updated` (and a more specific event if appropriate)
 3. Subscribe in any place that needs to react — never read `Session` defensively in a hot loop
 4. Update this file
+
+## TerrainFeature union (E45.3, 2026-06-12)
+
+`TerrainFeature` is now a discriminated union: `MountainFeature | SlicedModelFeature`
+(`src/editor/EditorState.ts`). `kind: 'model'` features store baked slice polygons
+(normalized local units) + one color per slice — never mesh data. Contract points:
+
+- **Narrow on `kind === 'model'`**, and route everything else through the mountain
+  path. Legacy code was lenient about unknown kinds (`expandMountainRings` returns []);
+  kind-generic helpers live in `src/editor/terrainFeatureUtil.ts` and preserve that.
+- Bundle serialization: model features are deep-copied (`cloneTerrainFeature`) —
+  mountains keep the legacy shallow spread.
+- Editor→world scaling at load (`TrackLifecycle.applyExtraRegions`): mountains scale
+  `baseRadius`, models scale `scale`; slice polygons stay normalized.
+- Render: model slices become `MountainBlob`s inside `computeMountainBlobs` (no
+  metaball field), so game composite + editor preview + blob shadows all work with
+  zero per-frame changes. Blobs may now carry `holes` (opposite winding, carved by
+  the nonzero fill rule at both Path2D build sites).

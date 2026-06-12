@@ -280,6 +280,17 @@ export class WorldRenderer {
         path.moveTo(poly[0][0], poly[0][1]);
         for (let i = 1; i < poly.length; i++) path.lineTo(poly[i][0], poly[i][1]);
         path.closePath();
+        // E45.3 — hole rings (sliced-model features) are wound opposite
+        // to the outer ring, so extra subpaths carve holes under the
+        // default nonzero fill rule. Mountains never set `holes`.
+        if (blob.holes) {
+            for (const hole of blob.holes) {
+                if (hole.length < 3) continue;
+                path.moveTo(hole[0][0], hole[0][1]);
+                for (let i = 1; i < hole.length; i++) path.lineTo(hole[i][0], hole[i][1]);
+                path.closePath();
+            }
+        }
         blob.path = path;
         return path;
     }

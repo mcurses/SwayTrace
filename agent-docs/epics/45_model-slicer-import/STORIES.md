@@ -97,21 +97,21 @@ runtime cost model is identical to mountains.
 New pure modules under `src/editor/slicer/`:
 
 **ACs:**
-- [ ] `maskToSlicePolygons(mask, w, h, opts)`: binary mask → polygon rings **with holes**
+- [x] `maskToSlicePolygons(mask, w, h, opts)`: binary mask → polygon rings **with holes**
   via `d3-contour`, Douglas-Peucker simplification with configurable tolerance, min-area
   cull, and pixel→normalized-local-coords mapping (footprint centered at origin, unit
   scale). Unit tests: filled disk → 1 ring no holes; annulus → ring + hole (kept in
   cross-section mode, droppable via fillHoles); two disjoint blobs → 2 polygons; speck
   below min-area culled; simplify tolerance monotonically reduces vertex count; a known
   square mask maps to expected coords.
-- [ ] `extractSliceColor(rgba, opts)`: average and dominant (coarse histogram) modes over
+- [x] `extractSliceColor(rgba, opts)`: average and dominant (coarse histogram) modes over
   covered pixels only, plus saturation/lightness adjustment; deterministic unit tests on
   synthetic buffers (solid color → itself; half red/half blue → average vs dominant
   differ as expected; empty coverage → null so caller can fall back to nearest non-empty
   slice).
-- [ ] Slice plan math as pure functions: N slice heights from a bbox + axis/flip choice,
+- [x] Slice plan math as pure functions: N slice heights from a bbox + axis/flip choice,
   per-slice slab bounds, ortho frustum extents, world-pixel mapping — unit-tested.
-- [ ] `npm run build`, `typecheck`, `lint`, full suite green (no baseline regressions).
+- [x] `npm run build`, `typecheck`, `lint`, full suite green (no baseline regressions).
 
 ### S45.2 — ModelSlicer (three.js offscreen renderer, lazy chunk)
 
@@ -123,22 +123,22 @@ change: `"module": "es2020"` for the build, with a `ts-jest` tsconfig override
 explicit `chunkFilename`. This is NOT a tsconfig-flag loosening (no checks weakened).
 
 **ACs:**
-- [ ] Build plumbing: tsconfig `module: es2020` + ts-jest/ts-node commonjs overrides;
+- [x] Build plumbing: tsconfig `module: es2020` + ts-jest/ts-node commonjs overrides;
   webpack `chunkFilename`; `npm run build`, `typecheck`, `npm test`, and a `ts-node`
   server smoke all green after the change (committed separately as its own chore).
-- [ ] `three` added as a dependency; all editor code reaches it only through dynamic
+- [x] `three` added as a dependency; all editor code reaches it only through dynamic
   `import()` — webpack emits a separate async chunk; the game-entry asset (`bundle.js`)
   size is unchanged within noise (compare webpack asset output before/after).
-- [ ] `ModelSlicer.slice(file, params): Promise<SlicePlan>` — loads .glb/.gltf via
+- [x] `ModelSlicer.slice(file, params): Promise<SlicePlan>` — loads .glb/.gltf via
   GLTFLoader, normalizes (bbox-center, unit footprint), renders per-slice mask pass
   (cross-section backface-capping mode AND silhouette slab mode) and color pass (unlit,
   textures/vertex-colors intact) at fixed offscreen resolution, feeds S45.1 cores, returns
   slices (polygons+holes+fillCss) + model stats. Empty slabs are skipped with layer
   indices preserved.
-- [ ] Renderer/context lifecycle: one shared WebGL context, disposed on dialog close;
+- [x] Renderer/context lifecycle: one shared WebGL context, disposed on dialog close;
   re-slicing reuses it; load/parse errors surface as user-readable messages (bad file,
   unsupported compression) — never an unhandled rejection.
-- [ ] Pure parts (param plumbing, slice loop ordering, fallback color chaining) unit-tested
+- [x] Pure parts (param plumbing, slice loop ordering, fallback color chaining) unit-tested
   with an injected fake render backend; real-GL correctness is covered by the S45.5 probe
   (jsdom has no WebGL — exception noted per workflow).
 

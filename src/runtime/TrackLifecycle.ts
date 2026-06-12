@@ -374,12 +374,12 @@ export class TrackLifecycle {
         }));
         this.g.track.setExtraRegions(scaled);
         this.g.track.setSuppressPrimary(suppressPrimary);
-        const terrain = (bundle.terrainFeatures ?? []).map((t) => ({
-            ...t,
-            x: t.x * s,
-            y: t.y * s,
-            baseRadius: t.baseRadius * s,
-        }));
+        // E45.3 — kind-aware editor→world scaling: mountains scale their
+        // baseRadius, sliced models scale their footprint `scale` (the
+        // slice polygons stay in normalized local units).
+        const terrain = (bundle.terrainFeatures ?? []).map((t) => t.kind === 'model'
+            ? { ...t, x: t.x * s, y: t.y * s, scale: t.scale * s }
+            : { ...t, x: t.x * s, y: t.y * s, baseRadius: t.baseRadius * s });
         this.g.track.setTerrainFeatures(terrain);
 
         // P104 — lighting bake moved to loadTrack (post-applyLayerTransitions)

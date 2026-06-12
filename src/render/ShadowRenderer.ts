@@ -20,6 +20,7 @@ import { HEIGHT_PER_LAYER } from './geometry';
 import { projectShadowVertex } from './PointLightGL';
 import { worldToUV } from './RampTrailGL';
 import { liveDebug } from '../debug/LiveDebugStream';
+import { featureBottomLayer, featureFootprintRadius, featureTopLayer } from '../editor/terrainFeatureUtil';
 import { convexHull } from './convexHull';
 
 // Buddy-class back-ref. Same pattern as TrackLifecycle / GameLoopDriver.
@@ -55,7 +56,8 @@ export class ShadowRenderer {
         // fill + multiply-blend back to ctx per layer per frame.
         let hasStaticCaster = false;
         for (const f of track.getTerrainFeatures()) {
-            if (f.kind === 'mountain' && Math.max(f.baseLayer, f.peakLayer) > L) {
+            // E45.3 — kind-generic: sliced models cast like mountains.
+            if (featureTopLayer(f) > L) {
                 hasStaticCaster = true;
                 break;
             }
@@ -160,19 +162,21 @@ export class ShadowRenderer {
         // from baseRadius at L=baseL to baseRadius/4 at L=peakL, same
         // logic as the legacy ellipse path.
         for (const f of track.getTerrainFeatures()) {
-            if (f.kind !== 'mountain') continue;
-            const peakL = Math.max(f.baseLayer, f.peakLayer);
-            const baseL = Math.min(f.baseLayer, f.peakLayer);
+            // E45.3 — kind-generic: model features anchor with their
+            // footprint radius (scale/2), mountains with baseRadius.
+            const peakL = featureTopLayer(f);
+            const baseL = featureBottomLayer(f);
+            const baseRadius = featureFootprintRadius(f);
             if (peakL <= L) continue;
             const featureSpan = peakL - baseL;
             if (featureSpan <= 0) continue;
             const maxHeight = peakL - L;
-            const padX = f.baseRadius + Math.abs(sx) * maxHeight * HEIGHT_PER_LAYER;
-            const padY = f.baseRadius + Math.abs(sy) * maxHeight * HEIGHT_PER_LAYER;
+            const padX = baseRadius + Math.abs(sx) * maxHeight * HEIGHT_PER_LAYER;
+            const padY = baseRadius + Math.abs(sy) * maxHeight * HEIGHT_PER_LAYER;
             if (f.x + padX < viewMinX || f.x - padX > viewMaxX) continue;
             if (f.y + padY < viewMinY || f.y - padY > viewMaxY) continue;
             const tCut = Math.max(0, Math.min(1, (L - baseL) / featureSpan));
-            const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
+            const cutRadius = baseRadius * (1 - 0.75 * tCut);
             if (cutRadius > 0) {
                 ellipsesPath.moveTo(f.x + cutRadius, f.y);
                 ellipsesPath.ellipse(f.x, f.y, cutRadius, cutRadius * 0.7, 0, 0, Math.PI * 2);
@@ -710,21 +714,22 @@ export class ShadowRenderer {
         // projection handles the warp tilt.
         const minRampL = Math.min(fromLayer, toLayer);
         for (const f of track.getTerrainFeatures()) {
-            if (f.kind !== 'mountain') continue;
-            const peakL = Math.max(f.baseLayer, f.peakLayer);
-            const baseL = Math.min(f.baseLayer, f.peakLayer);
+            // E45.3 — kind-generic (see receiver loop above).
+            const peakL = featureTopLayer(f);
+            const baseL = featureBottomLayer(f);
+            const baseRadius = featureFootprintRadius(f);
             if (peakL <= minRampL) continue;
             const featureSpan = peakL - baseL;
             if (featureSpan <= 0) continue;
             const worstHeight = (peakL - minRampL) * HEIGHT_PER_LAYER;
-            const padX = f.baseRadius + Math.abs(lightDirX) * worstHeight;
-            const padY = f.baseRadius + Math.abs(lightDirY) * worstHeight;
+            const padX = baseRadius + Math.abs(lightDirX) * worstHeight;
+            const padY = baseRadius + Math.abs(lightDirY) * worstHeight;
             if (f.x + padX < warpMinX || f.x - padX > warpMaxX) continue;
             if (f.y + padY < warpMinY || f.y - padY > warpMaxY) continue;
             const t_center = tFor(f.x, f.y);
             const L_recv_center = recvLayer(t_center);
             const tCut = Math.max(0, Math.min(1, (L_recv_center - baseL) / featureSpan));
-            const cutRadius = f.baseRadius * (1 - 0.75 * tCut);
+            const cutRadius = baseRadius * (1 - 0.75 * tCut);
             if (cutRadius > 0) {
                 if (tracePolygon(
                     ctx,

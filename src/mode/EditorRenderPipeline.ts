@@ -283,6 +283,16 @@ export class EditorRenderPipeline {
                 ctx.moveTo(poly[0][0], poly[0][1]);
                 for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
                 ctx.closePath();
+                // E45.3 — opposite-wound hole subpaths carve under the
+                // nonzero fill rule (model features only).
+                if (blob.holes) {
+                    for (const hole of blob.holes) {
+                        if (hole.length < 3) continue;
+                        ctx.moveTo(hole[0][0], hole[0][1]);
+                        for (let i = 1; i < hole.length; i++) ctx.lineTo(hole[i][0], hole[i][1]);
+                        ctx.closePath();
+                    }
+                }
                 ctx.fillStyle = blob.fillCss;
                 ctx.fill();
                 ctx.lineWidth = 1.5;
