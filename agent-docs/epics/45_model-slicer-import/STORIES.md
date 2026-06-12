@@ -170,22 +170,22 @@ explicit `chunkFilename`. This is NOT a tsconfig-flag loosening (no checks weake
 ### S45.4 — Editor: import dialog, placement, post-placement editing
 
 **ACs:**
-- [ ] Import dialog per UX design above: file pick + dialog drop zone (canvas drag-drop is
+- [x] Import dialog per UX design above: file pick + dialog drop zone (canvas drag-drop is
   optional polish), param controls, debounced live stacked preview through the real blob
   bake, per-slice swatch strip, vertex-budget warning, last-used params persisted.
   Wiring follows the established chrome pattern: new `EditorUICallbacks` entries +
   `EditorChromeAdapter` state, modal hosted by `EditorChrome`.
-- [ ] "Place" inserts the feature at viewport center via `EditorState.addTerrainFeature`
+- [x] "Place" inserts the feature at viewport center via `EditorState.addTerrainFeature`
   + `commitHistory` (undoable); feature is selectable (`selectedTerrainFeatureIds` set —
   hit test extended for model footprints), draggable, deletable like a mountain. Edit ops
   live in a new `EditorModelOps` mirroring `EditorMountainOps`.
-- [ ] Inspector gains a model-feature panel (pattern: `MountainStatsPanel`): x/y, scale,
+- [x] Inspector gains a model-feature panel (pattern: `MountainStatsPanel`): x/y, scale,
   yaw, baseLayer, layerGap, per-slice color swatches with picker override (mutates
   `slices[i].fillCss`), "Re-slice…" reopening the dialog seeded from stored
   `importParams`.
-- [ ] Editor preview canvas renders sliced features through the same blob path as the game
+- [x] Editor preview canvas renders sliced features through the same blob path as the game
   (no editor-only divergence).
-- [ ] State changes go through EditorState/history (undo/redo covered by a test at the
+- [x] State changes go through EditorState/history (undo/redo covered by a test at the
   state level); UI smoke-level tests where the existing panel test patterns allow.
 
 ### S45.5 — Fixture, end-to-end probe, perf + docs

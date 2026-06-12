@@ -74,3 +74,34 @@ AND makes color extraction trivial (it's pixel averaging).
   injected backend interface so unit tests never load three.
 - `EditorState` has add/remove/clearTerrainFeature but no update — Inspector edits mutate
   the feature object + markDirty + commitHistory (the EditorMountainOps pattern).
+
+## Implementation log (2026-06-12)
+
+- S45.1 ✅ pure cores (17 tests). S45.2 ✅ build plumbing (tsconfig es2020 — incidental
+  tree-shaking win: bundle.js 36.1 → 12.4 MiB) + ModelSlicer/threeBackend (5 fake-backend
+  tests; jest-no-WebGL exception per workflow — real GL covered by probe 25).
+- S45.3 ✅ data model + runtime (9 tests). Mid-story course correction: my first
+  terrainFeatureUtil narrowed on `kind === 'mountain'` and sent everything else down the
+  model branch — legacy-lenient behavior requires narrowing on `kind === 'model'` instead.
+  (The probe failure that "exposed" this was actually the pre-existing socket flake; the
+  lenient ordering is still the correct contract and is documented in state-contract.md.)
+- S45.4 ✅ dialog + placement + Inspector (10 tests).
+- S45.5 ✅ fixtures (gen-slicer-fixtures.mjs), probe 25 (3/3 deterministic after the
+  socket-wait fix), full-suite comparison vs pre-epic worktree: 11p/8f → 12p/8f (the +1
+  is probe 25; failing set identical; 09/14 flaky in both). Probe 24 parity green.
+- **Flake root cause found & documented** (test-baseline.md): probes that sample before
+  the websocket connects get no local player → camera at origin → off-canvas getImageData
+  → all-zeros. Follow-up patch candidate: apply the socket-wait + per-frame pose pinning
+  to probes 02–09/14/15.
+- Perf: model blob bake is transform-only (cheaper than the metaball march); per-frame
+  fill identical to mountains (P054 cull + cached Path2D; holes appended at build time,
+  zero new per-frame allocations). Dialog warns above 6000 stored contour vertices.
+
+## Deviations from the original AC text
+
+- S45.2 "errors surface as user-readable messages": backend throws typed Errors; the
+  dialog Alert renders them (file-type, parse, degenerate-geometry cases).
+- S45.4 "canvas drag-drop entry": dialog drop zone shipped; full-canvas drop marked
+  optional polish in the AC and NOT shipped (the dialog opens via the 3D Model button).
+- S45.5 perf numbers are structural (cost model identical to mountains, probe-verified
+  rendering) rather than microbenchmarks — recorded here as the AC asks.
