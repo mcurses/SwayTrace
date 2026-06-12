@@ -805,8 +805,78 @@ export class WorldRenderer {
         return this.lastShadowStats;
     }
 
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[], nightStrength: number = 0, streetLamps?: readonly import('../decor/streetLamps').StreetLamp[]): void {
-        this.compositeRenderer.compositeTrack(ctx, track, localPlayer, localPlayerLayer, frameStepMs, worldScale, layerTransitions, light, players, collectibles, nightStrength, streetLamps);
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[], nightStrength: number = 0, streetLamps?: readonly import('../decor/streetLamps').StreetLamp[], overlayAtCarLayer?: (octx: CanvasRenderingContext2D) => void): void {
+        this.compositeRenderer.compositeTrack(ctx, track, localPlayer, localPlayerLayer, frameStepMs, worldScale, layerTransitions, light, players, collectibles, nightStrength, streetLamps, overlayAtCarLayer);
+    }
+
+    /**
+     * E46 — draw every player's car with its own per-layer parallax
+     * factor. Extracted verbatim from drawFrame so it can run as the
+     * car-layer overlay injected into compositeTrack (cars draw between
+     * the below-car and above-car layer segments). Behavior unchanged.
+     */
+    private drawCars(
+        ctx: CanvasRenderingContext2D,
+        players: { [key: string]: Player },
+        localPlayer: Player | undefined,
+        ghostFrame: DrawFrameArgs['ghostFrame'],
+        worldScale: number,
+        light?: { angle: number; elevation: number },
+    ): void {
+        // E15 follow-up — each car renders with the parallax factor of its
+        // own layer, so a car on a higher layer (bridge) appears bigger
+        // than a car on the road below, matching the per-layer surface
+        // scaling done in compositeTrack.
+        const cs = this.canvasSizeRef;
+        const cam = this.camera.position;
+        const carPivotX = cs.width / (2 * worldScale) - cam.x;
+        const carPivotY = cs.height / (2 * worldScale) - cam.y;
+        // KEEP IN SYNC with compositeTrack's perspective constants.
+        const CAMERA_HEIGHT_CARS = 20;
+        const MAX_FACTOR_CARS = 10;
+        for (const id in players) {
+            const player = players[id];
+            // E18.1 — prefer the fractional renderLayer (updated each
+            // frame by LayerTransitionController.apply); falls back to
+            // the integer layer for cars not on a ramp this frame.
+            const carLayer = player.car?.renderLayer ?? player.car?.layer ?? 0;
+            const carDistance = CAMERA_HEIGHT_CARS - carLayer;
+            const minDistance = CAMERA_HEIGHT_CARS / MAX_FACTOR_CARS;
+            const f = carDistance < minDistance ? MAX_FACTOR_CARS : CAMERA_HEIGHT_CARS / carDistance;
+            const k = worldScale * f;
+            ctx.save();
+            ctx.setTransform(
+                k, 0, 0, k,
+                Math.floor(cs.width / 2 - carPivotX * k),
+                Math.floor(cs.height / 2 - carPivotY * k),
+            );
+            // E23.3 — draw the local player's ghost first, in the same
+            // parallax transform as the live car, so any overlap is
+            // won by the live car (which paints right after).
+            if (player === localPlayer && ghostFrame) {
+                this.drawGhost(ctx, ghostFrame, player.car);
+            }
+            player.car.render(ctx, light);
+            // E29.4 — boost flash for remote players. The local boost
+            // already self-renders via spawnPickupBurst; remotes only
+            // see the broadcast `boosting` flag, so we draw a ring
+            // around their car for the flash duration.
+            if (player !== localPlayer) {
+                const boostUntil = (player as any).remoteBoostUntilMs ?? 0;
+                const remaining = boostUntil - Date.now();
+                if (remaining > 0) {
+                    const alpha = Math.min(1, remaining / 800);
+                    ctx.save();
+                    ctx.strokeStyle = `rgba(255, 220, 80, ${(0.45 * alpha).toFixed(3)})`;
+                    ctx.lineWidth = 4 / k;
+                    ctx.beginPath();
+                    ctx.arc(player.car.position.x, player.car.position.y, 30 + 18 * (1 - alpha), 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            }
+            ctx.restore();
+        }
     }
 
     // E35.2 — popup state + draw moved to PopupRenderer; the per-frame
@@ -906,119 +976,71 @@ export class WorldRenderer {
         // E13.4 — composite renders surface and trails interleaved per
         // layer, so trails get covered by higher layers but revealed
         // alongside the surface when those layers fade.
-        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light, players, args.collectibles, args.nightStrength ?? 0, args.streetLamps);
+        // E46 — the car + ground overlay (decoration shadows, drawBelow,
+        // particles, cars) is INJECTED into the composite at the local
+        // car's layer, so higher track/bridge/model layers paint OVER
+        // the car (with their existing fade alpha → bridge stays
+        // semi-transparent). When the car is on the top layer the overlay
+        // fires after the full composite — identical to the pre-E46 order.
+        let ovDecorParticlesMs = 0;
+        let ovCarsMs = 0;
+        const particleDebugOn = liveDebug.enabled();
+        const overlayAtCarLayer = (octx: CanvasRenderingContext2D) => {
+            const d0 = mark();
+            // E19.4 — decoration shadows. Drawn BEFORE the decoration
+            // sprite (drawBelow next) so the sprite overlays its own shadow.
+            // E19.5 — viewport for cull: world rect visible right now.
+            if (decorations.length > 0 && light) {
+                const viewport = {
+                    camX: -this.camera.position.x,
+                    camY: -this.camera.position.y,
+                    halfW: this.canvasSizeRef.width / (2 * worldScale),
+                    halfH: this.canvasSizeRef.height / (2 * worldScale),
+                };
+                this.decorationRenderer.drawShadows(octx, decorations, light, viewport);
+            }
+            if (decorations.length > 0) {
+                this.decorationRenderer.drawBelow(octx, this.camera, decorations, localPlayerLayer);
+            }
+            // Skip particles in fast mode. Pass the world-space view rect
+            // so off-screen particles skip their per-particle radial-
+            // gradient allocation (TOP-LEFT in world = -camera.position,
+            // matching Game.applyPhysicsStep's update-side viewRect).
+            if (this.performanceMode === 'normal' && this.particleSystem) {
+                const pStats = this.particleSystem.draw(octx, {
+                    x: -this.camera.position.x,
+                    y: -this.camera.position.y,
+                    w: this.canvasSizeRef.width / worldScale,
+                    h: this.canvasSizeRef.height / worldScale,
+                });
+                if (particleDebugOn) {
+                    this.lastParticleStats = {
+                        smokeMs: +pStats.smokeMs.toFixed(2),
+                        smokeDrawn: pStats.smokeDrawn,
+                        sparkMs: +pStats.sparkMs.toFixed(2),
+                        sparkDrawn: pStats.sparkDrawn,
+                        total: +pStats.total.toFixed(2),
+                    };
+                }
+            } else if (particleDebugOn) {
+                this.lastParticleStats = null;
+            }
+            const d1 = mark();
+            this.drawCars(octx, players, localPlayer, args.ghostFrame, worldScale, light);
+            const c1 = mark();
+            ovDecorParticlesMs += d1 - d0;
+            ovCarsMs += c1 - d1;
+        };
+        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light, players, args.collectibles, args.nightStrength ?? 0, args.streetLamps, overlayAtCarLayer);
         const tCompositeEnd = mark();
 
-        // E19.4 — decoration shadows. Drawn BEFORE the decoration
-        // itself (drawBelow next) so the sprite overlays its own shadow.
-        // E19.5 — viewport for cull: world rect visible right now.
-        if (decorations.length > 0 && light) {
-            const viewport = {
-                camX: -this.camera.position.x,
-                camY: -this.camera.position.y,
-                halfW: this.canvasSizeRef.width / (2 * worldScale),
-                halfH: this.canvasSizeRef.height / (2 * worldScale),
-            };
-            this.decorationRenderer.drawShadows(ctx, decorations, light, viewport);
-        }
-        if (decorations.length > 0) {
-            this.decorationRenderer.drawBelow(ctx, this.camera, decorations, localPlayerLayer);
-        }
+        // E25.3 — lamp day shadows + street lamps render inside
+        // compositeTrack's per-layer loop, so higher surfaces occlude
+        // lower-layer lamps automatically.
 
-        // E25.3 — lamp day shadows moved into compositeTrack's per-layer
-        // loop. Higher layers' road surfaces now paint over lower-layer
-        // lamps automatically, fixing the bridge z-order.
-
-        // Skip particles in fast mode
-        const particleDebugOn = liveDebug.enabled();
-        if (this.performanceMode === 'normal' && this.particleSystem) {
-            // Pass the world-space view rect so off-screen particles
-            // skip their per-particle radial-gradient allocation. The
-            // rect's TOP-LEFT in world is `-camera.position` (same
-            // convention Game.applyPhysicsStep uses for the update-side
-            // viewRect — keep these aligned or the cull boundaries
-            // disagree and particles pop in/out of existence while
-            // still on screen).
-            const pStats = this.particleSystem.draw(ctx, {
-                x: -this.camera.position.x,
-                y: -this.camera.position.y,
-                w: this.canvasSizeRef.width / worldScale,
-                h: this.canvasSizeRef.height / worldScale,
-            });
-            if (particleDebugOn) {
-                this.lastParticleStats = {
-                    smokeMs: +pStats.smokeMs.toFixed(2),
-                    smokeDrawn: pStats.smokeDrawn,
-                    sparkMs: +pStats.sparkMs.toFixed(2),
-                    sparkDrawn: pStats.sparkDrawn,
-                    total: +pStats.total.toFixed(2),
-                };
-            }
-        } else if (particleDebugOn) {
-            this.lastParticleStats = null;
-        }
-        const tDecorParticlesEnd = mark();
-
-        // E15 follow-up — each car renders with the parallax factor of its
-        // own layer, so a car on a higher layer (bridge) appears bigger
-        // than a car on the road below, matching the per-layer surface
-        // scaling done in compositeTrack.
-        const cs = this.canvasSizeRef;
-        const cam = this.camera.position;
-        const carPivotX = cs.width / (2 * worldScale) - cam.x;
-        const carPivotY = cs.height / (2 * worldScale) - cam.y;
-        // KEEP IN SYNC with compositeTrack's perspective constants.
-        const CAMERA_HEIGHT_CARS = 20;
-        const MAX_FACTOR_CARS = 10;
-        for (let id in players) {
-            const player = players[id];
-            // E18.1 — prefer the fractional renderLayer (updated each
-            // frame by LayerTransitionController.apply); falls back to
-            // the integer layer for cars not on a ramp this frame.
-            const carLayer = player.car?.renderLayer ?? player.car?.layer ?? 0;
-            const carDistance = CAMERA_HEIGHT_CARS - carLayer;
-            const minDistance = CAMERA_HEIGHT_CARS / MAX_FACTOR_CARS;
-            const f = carDistance < minDistance ? MAX_FACTOR_CARS : CAMERA_HEIGHT_CARS / carDistance;
-            const k = worldScale * f;
-            ctx.save();
-            ctx.setTransform(
-                k, 0, 0, k,
-                Math.floor(cs.width / 2 - carPivotX * k),
-                Math.floor(cs.height / 2 - carPivotY * k),
-            );
-            // E23.3 — draw the local player's ghost first, in the same
-            // parallax transform as the live car, so any overlap is
-            // won by the live car (which paints right after).
-            if (player === localPlayer && args.ghostFrame) {
-                this.drawGhost(ctx, args.ghostFrame, player.car);
-            }
-            player.car.render(ctx, light);
-            // E29.4 — boost flash for remote players. The local boost
-            // already self-renders via spawnPickupBurst; remotes only
-            // see the broadcast `boosting` flag, so we draw a ring
-            // around their car for the flash duration.
-            if (player !== localPlayer) {
-                const boostUntil = (player as any).remoteBoostUntilMs ?? 0;
-                const remaining = boostUntil - Date.now();
-                if (remaining > 0) {
-                    const alpha = Math.min(1, remaining / 800);
-                    ctx.save();
-                    ctx.strokeStyle = `rgba(255, 220, 80, ${(0.45 * alpha).toFixed(3)})`;
-                    ctx.lineWidth = 4 / k;
-                    ctx.beginPath();
-                    ctx.arc(player.car.position.x, player.car.position.y, 30 + 18 * (1 - alpha), 0, Math.PI * 2);
-                    ctx.stroke();
-                    ctx.restore();
-                }
-            }
-            ctx.restore();
-        }
-        const tCarsEnd = mark();
-
-        // E25.3 — street lamps moved into compositeTrack's per-layer
-        // loop so a layer-1 bridge surface occludes layer-0 lamps
-        // underneath it (the "Layer 0.9" effect the user wanted).
-
+        // E07 — canopies / bridge-undersides draw OVER the car when their
+        // aboveLayer exceeds the car's layer. Stays last (above the
+        // above-car track layers too).
         if (decorations.length > 0) {
             this.decorationRenderer.drawAbove(ctx, this.camera, decorations, localPlayerLayer);
         }
@@ -1049,7 +1071,7 @@ export class WorldRenderer {
             ctx.globalCompositeOperation = 'multiply';
             ctx.globalAlpha = atm.a;
             ctx.fillStyle = `rgb(${atm.r | 0}, ${atm.g | 0}, ${atm.b | 0})`;
-            ctx.fillRect(0, 0, cs.width, cs.height);
+            ctx.fillRect(0, 0, this.canvasSizeRef.width, this.canvasSizeRef.height);
             ctx.restore();
         }
 
@@ -1073,10 +1095,14 @@ export class WorldRenderer {
             this.perfProfiler.record({
                 bg: tBgEnd - tBgStart,
                 trailDrain: tTrailDrainEnd - tBgEnd,
-                composite: tCompositeEnd - tTrailDrainEnd,
-                decorParticles: tDecorParticlesEnd - tCompositeEnd,
-                cars: tCarsEnd - tDecorParticlesEnd,
-                decorAbove: tDecorAboveEnd - tCarsEnd,
+                // E46 — the decor/particle/car overlay now runs INSIDE
+                // compositeTrack (injected at the car layer); its sub-
+                // timings are captured separately and subtracted so
+                // `composite` stays pure layer-compositing time.
+                composite: (tCompositeEnd - tTrailDrainEnd) - ovDecorParticlesMs - ovCarsMs,
+                decorParticles: ovDecorParticlesMs,
+                cars: ovCarsMs,
+                decorAbove: tDecorAboveEnd - tCompositeEnd,
                 total: tEnd - tStart,
             }, tEnd);
         }

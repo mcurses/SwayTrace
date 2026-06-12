@@ -29,7 +29,7 @@ export class CompositeRenderer {
         return this.wr as unknown as WR;
     }
 
-    compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[], nightStrength: number = 0, streetLamps?: readonly import('../decor/streetLamps').StreetLamp[]): void {
+    compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[], nightStrength: number = 0, streetLamps?: readonly import('../decor/streetLamps').StreetLamp[], overlayAtCarLayer?: (octx: CanvasRenderingContext2D) => void): void {
         // P024 — reset diagnostics; drawShadowsForReceiver appends per call.
         this.s.lastShadowStats = [];
         const MIN_ALPHA = 0.35;
@@ -229,7 +229,51 @@ export class CompositeRenderer {
         let glMsT0 = 0;
         if (debugOn && useGL) glMsT0 = performance.now();
 
+        // E46 — car-layer occlusion. The local car + ground overlay
+        // (decoration shadows, drawBelow, particles, cars) is injected
+        // into the per-layer loop at the first layer ABOVE the car, so
+        // higher track/bridge/model layers paint OVER the car (keeping
+        // their existing fade alpha → the bridge stays semi-transparent).
+        // GL path: flush the below-car segment to ctx, draw the overlay,
+        // then begin a fresh GL segment for the above-car layers. The
+        // texture cache survives begin(), so no extra uploads.
+        let carOverlayDone = false;
+        let overlayMs = 0;
+        const endGLSegmentToCtx = () => {
+            if (!useGL) return;
+            this.s.glFramesTotal++; // ungated — probe evidence the chain ran
+            const out = glChain!.end();
+            if (out) {
+                ctx.save();
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.globalAlpha = 1;
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.drawImage(out, 0, 0);
+                ctx.restore();
+            }
+            if (debugOn) {
+                this.s.frameCompStats.glTextureUploads += glChain!.getTextureUploadsThisFrame();
+                this.s.frameCompStats.glFrames++;
+            }
+        };
+        const drawCarOverlay = () => {
+            ctx.globalAlpha = 1.0;
+            const ot0 = debugOn ? performance.now() : 0;
+            overlayAtCarLayer!(ctx);
+            if (debugOn) overlayMs += performance.now() - ot0;
+        };
+
         for (const L of layers) {
+            // E46 — first layer above the car: flush below-car composite,
+            // draw the car/ground overlay, start a fresh segment for the
+            // layers that should occlude the car. Runs BEFORE the cull
+            // check so it fires even if that above-car layer is culled.
+            if (overlayAtCarLayer && !carOverlayDone && L > localPlayerLayer) {
+                endGLSegmentToCtx();
+                drawCarOverlay();
+                if (useGL) glChain!.begin(cullCanvasW, cullCanvasH);
+                carOverlayDone = true;
+            }
             const surface = this.s.layerCanvases.get(L);
             // surface may be null for TERRAIN-ONLY layers (no road chunks).
             // We still iterate them so mountain rings + trails paint at
@@ -772,23 +816,17 @@ export class CompositeRenderer {
                 });
             }
         }
-        // S44.2 — land the whole GL chain on the main ctx as ONE blit.
-        if (useGL) {
-            this.s.glFramesTotal++; // ungated — probe evidence the chain ran
-            const out = glChain!.end();
-            if (out) {
-                ctx.save();
-                ctx.setTransform(1, 0, 0, 1, 0, 0);
-                ctx.globalAlpha = 1;
-                ctx.globalCompositeOperation = 'source-over';
-                ctx.drawImage(out, 0, 0);
-                ctx.restore();
-            }
-            if (debugOn) {
-                this.s.frameCompStats.glMs += performance.now() - glMsT0;
-                this.s.frameCompStats.glTextureUploads += glChain!.getTextureUploadsThisFrame();
-                this.s.frameCompStats.glFrames++;
-            }
+        // S44.2 — land the GL chain (final / above-car segment) on the
+        // main ctx as ONE blit.
+        endGLSegmentToCtx();
+        // E46 — glMs measures GL work only; subtract the injected overlay
+        // (car/particle/decor draw) time so the v2-gating metric stays clean.
+        if (debugOn && useGL) this.s.frameCompStats.glMs += (performance.now() - glMsT0) - overlayMs;
+        // E46 — car-on-top case: no layer was above the car, so the
+        // overlay never fired in the loop. Draw it now, over the full
+        // composite (identical to the pre-epic "cars after composite" order).
+        if (overlayAtCarLayer && !carOverlayDone) {
+            drawCarOverlay();
         }
         ctx.globalAlpha = 1.0;
 
