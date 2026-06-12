@@ -191,15 +191,15 @@ explicit `chunkFilename`. This is NOT a tsconfig-flag loosening (no checks weake
 ### S45.5 — Fixture, end-to-end probe, perf + docs
 
 **ACs:**
-- [ ] Committed test fixtures: small generated .glb files (vertex-colored cone; torus for
+- [x] Committed test fixtures: small generated .glb files (vertex-colored cone; torus for
   holes; a "tree" — narrow trunk + wide canopy — for the undercut case) + the generator
   script under `scripts/`.
-- [ ] New probe `scripts/probes/25-model-slicer.mjs`: drives the editor headless, imports
+- [x] New probe `scripts/probes/25-model-slicer.mjs`: drives the editor headless, imports
   the fixtures, asserts slice count / hole presence / extracted colors within tolerance,
   places the feature, screenshots editor + game render, and verifies the mountain
   baseline probes still pass (blob path untouched for mountains).
-- [ ] Perf sanity: bake time for a placed feature and per-frame composite cost recorded in
+- [x] Perf sanity: bake time for a placed feature and per-frame composite cost recorded in
   NOTES; per-frame cost must be mountain-equivalent (no new per-frame allocations in the
   fill loop).
-- [ ] Docs: findings file `agent-docs/findings/model-slicer.md` (architecture, mask-mode
+- [x] Docs: findings file `agent-docs/findings/model-slicer.md` (architecture, mask-mode
   tradeoffs, known limitations), EPICS/PROGRESS updated, NOTES finalized.

@@ -4,8 +4,8 @@
     "description": "sessionStorage id preserved across reload",
     "pass": true,
     "detail": {
-      "before": "zuglo8x7ii8epbr0",
-      "after": "zuglo8x7ii8epbr0"
+      "before": "xgdl0cow2z92yahi",
+      "after": "xgdl0cow2z92yahi"
     }
   },
   {
@@ -59,7 +59,7 @@
     "pass": false,
     "detail": {
       "before": 0,
-      "after": 0.9469733333332897
+      "after": 0.6695899999999995
     }
   }
 ]

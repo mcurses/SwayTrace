@@ -3,8 +3,8 @@
     "autofig8: meanΔ=0.001 outliers=0.00% glFrames=10 uploads/frame=10",
     "ramp-eval: meanΔ=0.000 outliers=0.00% glFrames=10 uploads/frame=2",
     "autofig8-midnight: meanΔ=0.017 outliers=0.00% glFrames=10 uploads/frame=13",
-    "ramp-eval-midnight: meanΔ=0.024 outliers=0.00% glFrames=10 uploads/frame=2",
-    "perf: 2d=0.11ms/frame gl=0.15ms/frame | loss-drill: lostRenders=true recovered=true latched=true latchedRenders=true"
+    "ramp-eval-midnight: meanΔ=0.025 outliers=0.00% glFrames=10 uploads/frame=2",
+    "perf: 2d=0.15ms/frame gl=0.16ms/frame | loss-drill: lostRenders=true recovered=true latched=true latchedRenders=true"
   ],
   "failures": []
 }
