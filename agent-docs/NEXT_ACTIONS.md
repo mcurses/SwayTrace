@@ -3,15 +3,20 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** E44: webgl-composite — 2026-06-11
+**Source epic:** 45_model-slicer-import — 2026-06-12
 
-- [x] **Decide v2 scope (full-GL main canvas vs other perf vectors).** Resolved 2026-06-12: user directed the next epic to editor feature work (E45 model-slicer-import, branch B-iv "editor polish/features"). The full-GL-main-canvas decision stays parked until the Safari glMs data lands (user follow-up below); the epic number E45 is now taken by model-slicer-import — a future full-GL epic gets its own number.
-- [x] ~~Agent-side Safari glMs measurement + glTextureUploads audit~~ — not agent-executable (requires USB-attached iPhone). Moved to "User follow-ups" below (they were already mirrored there); kept verbatim so nothing is lost. (2026-06-12)
+- [ ] **Collect real-device data on Safari glMs (E44 gate, still pending).** E45 completed successfully; E44's critical blocker (Safari real-device run with `?debug=1` on autofig8, compare glMs chain-on vs ?glcomposite=0) remains user-executable. E45 landing creates space for user drive-test.
+- [ ] **Validate gameplay with sliced features.** Probe 25 is green (import + place + pixel-match), but gameplay verification is user-deferred: load wh00p or a custom track with placed sliced features and confirm visuals are clean (no layer-transition pops, no lighting artifacts, proper ramp-shadow behavior). User eyes validate what pixels alone cannot.
+- [ ] **Decide scope of next epic.** Options:
+  - (A) **E46: finish E34/35/36/37 refactoring** (track/worldrenderer/game/editormanager split, deferred since 2026-06-02).
+  - (B) **E46: full-GL main canvas** (if Safari glMs data shows >20% win; otherwise defer to E47+).
+  - (C) **E46: gameplay features** (leaderboards, achievements, cosmetics, track stats, practice mode).
+  - (D) **E46: editor polish** (undo/redo improvements, better copy/paste, lighting preview).
+  - Current recommendation: prioritize user glMs data collection; decision gates on that result.
 
 ## User follow-ups (not agent-executable)
 
-- [ ] **User real-device Safari run (E44.5 open question, CRITICAL).** Drive on target iPhone with ?debug=1, load autofig8 (multi-layer), 30s steady state, then in USB-connected Safari DevTools call `window.__SWAYTRACE_AGENT__.dumpCanvasMemory()` and capture compositeBreakdown. Compare `glMs` (chain ON, default) vs the `composite` field; repeat with `?glcomposite=0` to isolate GL chain cost. >20% win justifies a full-GL-main-canvas epic; negligible/worse → document and stay on the current path.
-- [ ] **User real-device: audit compositeBreakdown.glTextureUploads churn.** Same session: watch glTextureUploads during a night-mode drive. Steady-state target 2–13 uploads/frame; >20/frame means texture-cache eviction or scratch re-paints are excessive → file a diagnostics story.
-- [ ] **User gameplay verification.** E44 visual probes are all green, but load the track you use for day-mode racing (wh00p, custom) and confirm the composite visuals are clean: no pop/flicker on layer transitions, no lighting artifacts. The chain is pixel-parity (proven by probe 24), but your eyes validate the feel.
-- [ ] **User gameplay verification (E41.6, deferred — carried forward).** Load wh00p. Drive the curved bridge sections near (5430, 2200) centroid and (5847, 3559) BLUE/ramp location. Confirm seam visuals are clean (no floating triangles, no popping, smooth transitions).
-- [ ] **iPhone canvas-memory check (E43, carried forward).** Same drive session as the Safari glMs run: call `window.__SWAYTRACE_AGENT__.dumpCanvasMemory()` and compare against agent-docs/findings/canvas-memory.md (fixtures dropped from 635/915 MB to 159/250 MB locally).
+- [ ] **User real-device Safari run (E44.5 open question, CRITICAL for v2 gate).** Drive on target iPhone with `?debug=1`. Load autofig8 (multi-layer), drive for 30s at steady state. Open Safari DevTools (USB-connected), call `window.__SWAYTRACE_AGENT__.dumpCanvasMemory()` in console. Capture compositeBreakdown object. Compare `glMs` (chain ON, default) vs `composite` field. Repeat with `?glcomposite=0` to isolate GL chain cost. If glMs win > 20% on Safari, v2 (full-GL main canvas) is justified.
+- [ ] **User gameplay verification (E45, model-slicer placement).** Load wh00p or a custom track. Place a sliced model feature via the import dialog. Drive near the feature. Confirm: no pop/flicker on layer transitions, proper shadow behavior with ramps, natural blending with mountains. E45 visual probes are green, but your gameplay eyes validate the feel.
+- [ ] **User gameplay verification (E41.6, deferred — carried forward).** Load wh00p. Drive curved bridge sections near (5430, 2200) and (5847, 3559). Confirm seam visuals are clean (no floating triangles, no popping, smooth transitions).
+- [ ] **iPhone canvas-memory check (E43, carried forward).** Same drive session as Safari glMs run: call `dumpCanvasMemory()` and compare against agent-docs/findings/canvas-memory.md (−75%/−72.7% reductions locally; verify on target device).
