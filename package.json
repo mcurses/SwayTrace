@@ -31,6 +31,7 @@
     "@types/d3-contour": "^3.0.6",
     "@types/node": "^24.3.1",
     "@types/rbush": "^3.0.4",
+    "@types/three": "^0.184.1",
     "@uiw/react-color-sketch": "^2.10.3",
     "better-sqlite3": "^12.10.0",
     "cors": "^2.8.5",
@@ -46,6 +47,7 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-jss": "^10.10.0",
+    "three": "^0.184.0",
     "ts-morph": "^18.0.0",
     "wheel-gestures": "^2.2.48",
     "ws": "^8.18.3"
