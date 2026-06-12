@@ -16,3 +16,14 @@ The starting point for this refactor effort. **Only failures NEW relative to thi
 - Bundle: 19.3 MiB (target reduction in E01)
 
 When this file is updated (e.g., the Score tests are fixed), document the change here.
+
+## Known-flaky visual probes (2026-06-12, E45)
+
+- `09-mountain-brush` intermittently samples all-transparent pixels
+  (`{r:0,g:0,b:0,a:0}` for every sample incl. background) — ~1 in 5 runs.
+  Reproduced at pre-E45 commit 204808d (5-run worktree check), so it is
+  NOT an E45 regression. Looks like a readiness race between the probe's
+  `renderOnce` loop and layer-canvas/composite warm-up. Probe-level retry
+  or readiness wait is the likely fix (candidate for E45.5 probe work or
+  a follow-up patch). A probe FAIL with this exact signature should be
+  re-run before being treated as a regression.
