@@ -60,35 +60,35 @@ is drawn at `renderLayer` (smooth scale ✓), but two things still key off the d
 ### S47.1 — Occlusion follows the ramp (car stays on the ramp surface)
 
 **ACs:**
-- [ ] `LayerTransitionController.rampHiForPoint(x, y)`: `max(fromLayer, toLayer)` of the
+- [x] `LayerTransitionController.rampHiForPoint(x, y)`: `max(fromLayer, toLayer)` of the
   transition polygon containing the point, or `null` if none. Unit tests (point inside an
   up ramp, inside a down ramp — same polygon, both return hi; outside → null; same-layer
   transition skipped).
-- [ ] `compositeTrack` takes a separate `splitLayer` param for the overlay injection
+- [x] `compositeTrack` takes a separate `splitLayer` param for the overlay injection
   (`L > splitLayer`); `localPlayerLayer` still drives the fade gate + `playerInOwnLayer`
   unchanged. `WorldRenderer.drawFrame` threads it; `GameLoopDriver` computes
   `splitLayer = layerTransitions.rampHiForPoint(carPos) ?? car.layer`.
-- [ ] Probe 27: the DOWN-ramp car is no longer hidden (composite pixel at the car is the car,
+- [x] Probe 27: the DOWN-ramp car is no longer hidden (composite pixel at the car is the car,
   not road-grey); UP-ramp unchanged (still visible). Both directions: car sits ON the ramp.
-- [ ] glcomposite parity (probe 24) unchanged; `build`/`typecheck`/`lint`/tests green.
+- [x] glcomposite parity (probe 24) unchanged; `build`/`typecheck`/`lint`/tests green.
 
 ### S47.2 — Shadow tracks the car continuously
 
 **ACs:**
-- [ ] Both car-shadow passes in `ShadowRenderer` compute the car's height from
+- [x] Both car-shadow passes in `ShadowRenderer` compute the car's height from
   `car.renderLayer ?? car.layer` (continuous), not the snapped integer `car.layer`, so the
   shadow climbs smoothly across the ramp instead of jumping at entry.
-- [ ] Off-ramp behavior identical (renderLayer == layer when not transitioning).
-- [ ] Probe 27 (or an extension): the car shadow offset at mid-ramp is consistent with
+- [x] Off-ramp behavior identical (renderLayer == layer when not transitioning).
+- [x] Probe 27 (or an extension): the car shadow offset at mid-ramp is consistent with
   `renderLayer` (≈ halfway), not the destination layer; no detached shadow. Spot-checked
   via screenshot + sample.
 
 ### S47.3 — Smoothness verification + docs + self-rate
 
 **ACs:**
-- [ ] Probe drives the car across a ramp at several `t` (renderLayer 0→hi) and asserts the
+- [x] Probe drives the car across a ramp at several `t` (renderLayer 0→hi) and asserts the
   car is visible (not clipped) and the shadow offset grows monotonically — i.e. continuous,
   no discontinuity at the `car.layer` flip point.
-- [ ] `agent-docs/findings/ramp-transition-rendering.md`; EPICS/PROGRESS updated; NOTES
+- [x] `agent-docs/findings/ramp-transition-rendering.md`; EPICS/PROGRESS updated; NOTES
   finalized.
-- [ ] `/self-rate` green (no dimension ≤ 2).
+- [x] `/self-rate` green (no dimension ≤ 2).

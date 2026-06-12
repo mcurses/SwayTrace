@@ -32,3 +32,18 @@ off car.layer → jump/clip. Fix: drive all car RENDERING off renderLayer.
   globally would break decoration occlusion at the ramp bottom). Only the occlusion SPLIT
   uses rampHi.
 - car.layer stays the discrete gameplay/collision layer; only rendering follows renderLayer.
+
+## Implementation log (2026-06-13)
+
+- S47.1 ✅ rampHiForPoint + carOcclusionLayer split (6 unit tests). Probe 27: down car
+  visible (was road-grey/hidden). Parity 24 + occlusion 26 unchanged.
+- S47.2 ✅ shadow height → renderLayer (3 sites; lamp gate left integer). Lighting 11 still
+  12/12. Screenshot: up-ramp shadow tucked against the car (was detached blob).
+- S47.3 ✅ probe 27 made gating: sweeps renderLayer 0.2/0.5/0.8 × both directions, asserts
+  car never clips. PASS.
+
+## Deviation
+
+- Kept the occlusion split SEPARATE from localPlayerLayer (new carOcclusionLayer / splitLayer
+  param) rather than changing localPlayerLayer globally — changing it to ramp-hi would break
+  decoration occlusion at the ramp bottom and perturb the fade gate. Surgical.
