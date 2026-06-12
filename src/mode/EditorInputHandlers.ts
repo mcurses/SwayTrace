@@ -15,6 +15,7 @@ import { computeBrushStamps, stampsToDecorations } from '../editor/brushTool';
 import { applyBridgeWizard } from '../editor/bridgeWizard';
 import { showToast } from '../editor/toast';
 import type { TerrainFeature } from '../editor/EditorState';
+import { featureFootprintRadius } from '../editor/terrainFeatureUtil';
 
 // Mirrored from EditorManager (was a private static there).
 const INSERTION_THRESHOLD_PX = 45;
@@ -437,12 +438,16 @@ export class EditorInputHandlers {
             const f = this.s.editorState.terrainFeatures.find(t => t.id === this.s.selectedTerrainFeatureId);
             if (f) {
                 const moved = f.x !== this.s.mountainDragAnchor.originX || f.y !== this.s.mountainDragAnchor.originY;
-                const scaled = f.baseRadius !== this.s.mountainDragAnchor.originRadius;
+                const scaled = featureFootprintRadius(f) !== this.s.mountainDragAnchor.originRadius;
                 const n = this.s.mountainDragAnchor.partners.size;
                 if (scaled) {
                     this.s.commitHistory('scale-mountain');
                     showToast(
-                        n > 1 ? `Scaled ${n} mountains` : `Mountain radius: ${Math.round(f.baseRadius)}`,
+                        n > 1
+                            ? `Scaled ${n} features`
+                            : (f.kind === 'model'
+                                ? `Model width: ${Math.round(f.scale)}`
+                                : `Mountain radius: ${Math.round(f.baseRadius)}`),
                         'info', 1200,
                     );
                 } else if (moved) {
@@ -594,14 +599,14 @@ export class EditorInputHandlers {
                     const partners = new Map<string, { x: number; y: number; r: number }>();
                     for (const id of this.s.selectedTerrainFeatureIds) {
                         const p = this.s.editorState.terrainFeatures.find(t => t.id === id);
-                        if (p) partners.set(id, { x: p.x, y: p.y, r: p.baseRadius });
+                        if (p) partners.set(id, { x: p.x, y: p.y, r: featureFootprintRadius(p) });
                     }
                     this.s.mountainDragAnchor = {
                         offsetX: x - f.x,
                         offsetY: y - f.y,
                         originX: f.x,
                         originY: f.y,
-                        originRadius: f.baseRadius,
+                        originRadius: featureFootprintRadius(f),
                         partners,
                     };
                     this.s.isDragging = true;
@@ -688,7 +693,11 @@ export class EditorInputHandlers {
                 const ratio = r / Math.max(1, anchor.originRadius);
                 for (const [id, p] of anchor.partners) {
                     const f = features.find(t => t.id === id);
-                    if (f) f.baseRadius = Math.max(20, p.r * ratio);
+                    if (!f) continue;
+                    // E45.4 — scale writes to the kind's size field
+                    // (model footprintRadius = scale/2 ⇒ scale = 2r).
+                    if (f.kind === 'model') f.scale = Math.max(20, p.r * ratio) * 2;
+                    else f.baseRadius = Math.max(20, p.r * ratio);
                 }
             } else {
                 // Move: derive delta from anchor's original pose + click offset.
@@ -823,7 +832,11 @@ export class EditorInputHandlers {
             // the visible footprint stays available for marquee selection
             // (otherwise 20 large mountains would block every empty-space
             // click). Y is squashed by 0.7 to match the preview ellipse.
-            const hitR = Math.min(f.baseRadius * 0.3, 80);
+            // E45.4 — kind-generic footprint radius (mountain baseRadius
+            // or model scale/2). Models get a slightly bigger hit factor:
+            // their center isn't a "peak", it's the whole shape.
+            const r = featureFootprintRadius(f);
+            const hitR = f.kind === 'model' ? Math.min(r * 0.5, 120) : Math.min(r * 0.3, 80);
             const dx = worldX - f.x;
             const dy = (worldY - f.y) / 0.7;
             if (dx * dx + dy * dy <= hitR * hitR) return f.id;

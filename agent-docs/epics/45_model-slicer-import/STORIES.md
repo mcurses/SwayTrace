@@ -145,26 +145,26 @@ explicit `chunkFilename`. This is NOT a tsconfig-flag loosening (no checks weake
 ### S45.3 — `SlicedModelFeature` in the bundle + runtime rendering
 
 **ACs:**
-- [ ] `TerrainFeature` becomes a discriminated union: existing mountain shape (unchanged
+- [x] `TerrainFeature` becomes a discriminated union: existing mountain shape (unchanged
   serialization) + `kind: 'model'` carrying `x, y, scale, yawDeg, baseLayer, layerGap?,
   slices: { polygon, holes?, fillCss }[]` in normalized local coords, plus `sourceName?` /
   `importParams?` metadata. Existing tracks load byte-identical.
-- [ ] Blob bake handles the new kind **inside `computeMountainBlobs`** (slices transform
+- [x] Blob bake handles the new kind **inside `computeMountainBlobs`** (slices transform
   scale/yaw/translate into world-space `MountainBlob`s on `baseLayer + i * layerGap`, no
   metaball field) — this single seam covers BOTH the game (`TrackTerrainFeatures.
   setFeatures`) and the editor preview (`EditorRenderPipeline` line ~143) automatically.
   `aabb` + `simplePolygon` populated; bake is pure and unit-tested (transform correctness,
   layer assignment, holes carried through).
-- [ ] `MountainBlob` gains optional `holes`; BOTH path-build sites render them evenodd —
+- [x] `MountainBlob` gains optional `holes`; BOTH path-build sites render them evenodd —
   the lazy `getOrBuildBlobPath` (game) and `EditorRenderPipeline`'s inline path build
   (~line 279). Mountains (no holes) render byte-identical (probe baseline holds).
-- [ ] `TrackTerrainFeatures.getUsedLayers()` includes sliced-feature layers. Shadows: the
+- [x] `TrackTerrainFeatures.getUsedLayers()` includes sliced-feature layers. Shadows: the
   blob-projection loops (`getAllMountainBlobs`) pick up model blobs with zero changes;
   the work is (a) the static-caster early-exit (`ShadowRenderer` ~line 57) recognizes
   model features via their top layer, (b) the two per-feature anchor-ellipse loops
   (~162, ~712) emit an equivalent footprint-radius ellipse for model features (prevents
   the P040 high-layer speck artifact), unit-tested at the pure-math level where possible.
-- [ ] Serializer round-trip test (bundle with a sliced feature survives export → import);
+- [x] Serializer round-trip test (bundle with a sliced feature survives export → import);
   `agent-docs/findings/state-contract.md` updated.
 
 ### S45.4 — Editor: import dialog, placement, post-placement editing

@@ -10,6 +10,7 @@ import {
     IconArrowForwardUp,
     IconBrush,
     IconCircleDot,
+    IconCube,
     IconDownload,
     IconFlag,
     IconHammer,
@@ -31,6 +32,7 @@ import { Sidebar, SidebarTab } from '../../ui/Sidebar';
 import { LayerPanelReact } from './LayerPanelReact';
 import { SpritePaletteReact } from './SpritePaletteReact';
 import { TrackSettingsPanel } from './TrackSettingsPanel';
+import { ModelImportModal, ModelImportSeed } from './ModelImportModal';
 
 interface EditorChromeProps {
     state: EditorChromeState;
@@ -38,6 +40,9 @@ interface EditorChromeProps {
     onOpenHelp: () => void;
     onCloseHelp: () => void;
     onSidebarTabChange: (id: 'inspector' | 'layers' | 'track' | 'sprites') => void;
+    // E45.4 — model import dialog open/close (state lives in the adapter).
+    onOpenModelImport: (seed: ModelImportSeed | null) => void;
+    onCloseModelImport: () => void;
 }
 
 // Clear height for the ActionBar in TC — Sidebar's `topOffset` should
@@ -75,7 +80,7 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
     // sidebarTabId on tool change). Layer panel + Sprites need bundle
     // context; skip Layers tab entirely until a track is loaded.
     const tabs: SidebarTab[] = [
-        { id: 'inspector', label: 'Inspector', node: <Inspector state={props.state} callbacks={props.callbacks} /> },
+        { id: 'inspector', label: 'Inspector', node: <Inspector state={props.state} callbacks={props.callbacks} onOpenModelImport={props.onOpenModelImport} /> },
     ];
     if (props.state.layers && props.state.bundleId) {
         tabs.push({
@@ -125,6 +130,12 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
                 <div id="editor-toast-host" />
             </PanelSlot>
             <HotkeyHelpModal opened={props.state.helpOpen} onClose={props.onCloseHelp} />
+            <ModelImportModal
+                opened={props.state.modelImport.open}
+                seed={props.state.modelImport.seed}
+                onClose={props.onCloseModelImport}
+                onPlace={props.callbacks.onModelFeaturePlace}
+            />
         </>
     );
 }
@@ -163,7 +174,7 @@ function ToolPalette({ state, callbacks }: EditorChromeProps): React.ReactElemen
     );
 }
 
-function ActionBar({ state, callbacks, onOpenHelp }: EditorChromeProps): React.ReactElement {
+function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport }: EditorChromeProps): React.ReactElement {
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     return (
         <Paper
@@ -241,6 +252,15 @@ function ActionBar({ state, callbacks, onOpenHelp }: EditorChromeProps): React.R
                         e.target.value = '';
                     }}
                 />
+                <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<IconCube size={14} />}
+                    onClick={() => onOpenModelImport(null)}
+                    title="Slice a 3D model (.glb/.gltf) into stacked layers"
+                >
+                    3D Model
+                </Button>
                 <Button
                     size="xs"
                     color="red"

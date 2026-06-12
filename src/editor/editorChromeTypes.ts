@@ -28,6 +28,21 @@ export interface MountainSettings {
     steepness: number;
 }
 
+/** E45.4 — selection stats for sliced-model features. */
+export interface SelectedModelStats {
+    count: number;
+    scale: number | null;      // null = values differ across selection
+    yawDeg: number | null;
+    baseLayer: number | null;
+    layerGap: number | null;
+    /** Source file name; null when absent or multi-selection. */
+    sourceName: string | null;
+    /** Per-slice swatches; null unless exactly one feature is selected. */
+    slices: { fillCss: string }[] | null;
+    /** Stored import params (single selection) — seeds "Re-slice…". */
+    importParams: Record<string, unknown> | null;
+}
+
 export interface SelectedMountainStats {
     count: number;
     baseLayer: number | null;  // null = values differ across selection
@@ -60,6 +75,8 @@ export interface IEditorChrome {
         trackName: string;
     }): void;
     updateMountainSelection(stats: SelectedMountainStats | null): void;
+    // E45.4 — push sliced-model selection stats (null = none selected).
+    updateModelSelection(stats: SelectedModelStats | null): void;
     updateNodeSelection(
         selectedNodeId: string | null,
         nodes: { id: string; type?: string; widthScale?: number; layer?: number; handleIn?: unknown; handleOut?: unknown }[],
@@ -157,4 +174,12 @@ export interface EditorUICallbacks {
     onRebakeLighting: () => void;
     // E32.5 — sprite palette pick
     onSpritePick: (entry: { src: string; label: string; defaultScale: number } | null) => void;
+    /**
+     * E45.4 — model import dialog places a freshly sliced feature.
+     * EditorManager drops it at the viewport center, selected.
+     */
+    onModelFeaturePlace: (feature: import('./EditorState').SlicedModelFeature) => void;
+    // E45.4 — Inspector edits on selected sliced-model features.
+    onSelectedModelsEdit: (field: 'scale' | 'yawDeg' | 'baseLayer' | 'layerGap', value: number) => void;
+    onSelectedModelSliceColorEdit: (sliceIndex: number, hex: string) => void;
 }

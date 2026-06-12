@@ -72,7 +72,7 @@ export class EditorMountainOps {
         let changed = 0;
         for (const id of this.s.selectedTerrainFeatureIds) {
             const f = this.s.editorState.terrainFeatures.find(t => t.id === id);
-            if (!f) continue;
+            if (!f || f.kind !== 'mountain') continue; // E45.4
             if (f[field] === value) continue;
             f[field] = value;
             changed++;
@@ -93,7 +93,7 @@ export class EditorMountainOps {
         let changed = 0;
         for (const id of this.s.selectedTerrainFeatureIds) {
             const f = this.s.editorState.terrainFeatures.find(t => t.id === id);
-            if (!f) continue;
+            if (!f || f.kind !== 'mountain') continue; // E45.4 — models have their own ops
             if (field === 'layerGap') {
                 if ((f.layerGap ?? 1) === value) continue;
                 f.layerGap = value;
@@ -121,7 +121,8 @@ export class EditorMountainOps {
             this.s.editorUI.updateMountainSelection(null);
             return;
         }
-        const selected = this.s.editorState.terrainFeatures.filter(f => this.s.selectedTerrainFeatureIds.has(f.id));
+        // E45.4 — model features have their own panel; keep mountain stats mountain-only.
+        const selected = this.s.editorState.terrainFeatures.filter(f => f.kind === 'mountain' && this.s.selectedTerrainFeatureIds.has(f.id));
         if (selected.length === 0) {
             this.s.editorUI.updateMountainSelection(null);
             return;

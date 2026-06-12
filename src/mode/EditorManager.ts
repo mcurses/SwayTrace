@@ -9,6 +9,7 @@ import { EditorRenderPipeline } from './EditorRenderPipeline';
 import { EditorPersistence } from './EditorPersistence';
 import { EditorInputHandlers } from './EditorInputHandlers';
 import { EditorMountainOps } from './EditorMountainOps';
+import { EditorModelOps } from './EditorModelOps';
 import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
 import { LayerPanelAdapter, DEFAULT_LAYER_STATE } from '../editor/react/LayerPanelReact';
 import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/depthLookup';
@@ -99,6 +100,8 @@ export class EditorManager {
     private input = new EditorInputHandlers(this);
     // E37.5 — mountain edit helpers.
     private mountainOps = new EditorMountainOps(this);
+    // E45.4 — sliced-model edit helpers.
+    private modelOps = new EditorModelOps(this);
     // EditorState.updatedAt at the moment of the last successful save.
     // Drives the Save button's dirty asterisk (E14 follow-up UX cleanup).
     private lastSavedAt: number | null = null;
@@ -395,6 +398,15 @@ export class EditorManager {
                 }
                 if (entry) this.activateTool('decor');
             },
+            // E45.4 — model import dialog "Place": drop at the viewport
+            // center so the feature lands where the user is looking.
+            onModelFeaturePlace: (feature) => {
+                const center = this.viewportCenterWorld();
+                this.modelOps.placeModelFeature(feature, center);
+                this.rerenderRequested = true;
+            },
+            onSelectedModelsEdit: (field, value) => this.modelOps.applySelectedModelsEdit(field, value),
+            onSelectedModelSliceColorEdit: (i, hex) => this.modelOps.applySelectedModelSliceColor(i, hex),
         });
     }
 
@@ -421,8 +433,22 @@ export class EditorManager {
     // 15.5 — push the current mountain selection into the EditorUI panel.
     // Walks the selected mountains and reports per-field aggregate value
     // (or `null` when values differ across the selection).
+    /** E45.4 — world coords at the center of the editor viewport. */
+    private viewportCenterWorld(): { x: number; y: number } {
+        if (this.editorViewport && this.editorCanvas) {
+            return this.editorViewport.screenToWorld(
+                this.editorCanvas.width / 2,
+                this.editorCanvas.height / 2,
+            );
+        }
+        return { x: 0, y: 0 };
+    }
+
     private updateMountainEditUI(): void {
         this.mountainOps.updateMountainEditUI();
+        // E45.4 — terrain selection is shared between kinds; keep the
+        // model panel in sync from the same call sites.
+        this.modelOps.updateModelEditUI();
     }
 
     private setupInput(): void {

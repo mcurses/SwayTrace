@@ -20,8 +20,10 @@ import {
     EditorTool,
     EditorUICallbacks,
     IEditorChrome,
+    SelectedModelStats,
     SelectedMountainStats,
 } from '../editorChromeTypes';
+import type { ModelImportSeed } from './ModelImportModal';
 import { BackgroundLayer } from '../EditorState';
 import { EditorChrome } from './EditorChrome';
 import { computeSidebarTabAfterToolChange } from './sidebarTabPolicy';
@@ -64,6 +66,9 @@ export interface EditorChromeState {
     nodeControls: NodeControlSummary;
     seamOverride: SeamOverrideSummary;
     mountainSelection: SelectedMountainStats | null;
+    // E45.4 — sliced-model selection + import dialog state.
+    modelSelection: SelectedModelStats | null;
+    modelImport: { open: boolean; seed: ModelImportSeed | null };
     light: { angle: number; elevation: number; usingGlobal: boolean };
     /**
      * E21 — day cycle. `t` ∈ [0, 1) is the slider's current value.
@@ -101,6 +106,8 @@ const INITIAL_STATE: EditorChromeState = {
     nodeControls: { widthEnabled: false, widthValue: 1.0, layerEnabled: false, layerValue: 0 },
     seamOverride: { visible: false },
     mountainSelection: null,
+    modelSelection: null,
+    modelImport: { open: false, seed: null },
     light: { angle: 135, elevation: 0.6, usingGlobal: true },
     dayCycle: { t: 0.5, auto: true },
     backgroundLayers: [],
@@ -142,6 +149,8 @@ export class EditorChromeAdapter implements IEditorChrome {
                     onOpenHelp={() => this.patch({ helpOpen: true })}
                     onCloseHelp={() => this.patch({ helpOpen: false })}
                     onSidebarTabChange={(id) => this.setSidebarTab(id)}
+                    onOpenModelImport={(seed) => this.patch({ modelImport: { open: true, seed } })}
+                    onCloseModelImport={() => this.patch({ modelImport: { open: false, seed: null } })}
                 />
             </MantineProvider>
         );
@@ -189,6 +198,11 @@ export class EditorChromeAdapter implements IEditorChrome {
 
     public updateMountainSelection(stats: SelectedMountainStats | null): void {
         this.patch({ mountainSelection: stats });
+    }
+
+    /** E45.4 — push sliced-model selection stats. */
+    public updateModelSelection(stats: SelectedModelStats | null): void {
+        this.patch({ modelSelection: stats });
     }
 
     // EditorManager passes the centerline node list as a structural type;

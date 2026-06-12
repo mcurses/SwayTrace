@@ -8,83 +8,28 @@
 import React, { useEffect, useState } from 'react';
 import {
     Button,
-    Checkbox,
-    Divider,
     Group,
     NumberInput,
     Paper,
-    Popover,
     Stack,
     Text,
-    TextInput,
     Title,
-    UnstyledButton,
 } from '@mantine/core';
-import Sketch from '@uiw/react-color-sketch';
 import { EditorUICallbacks } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
-import { LabeledSlider, toNum } from './inspectorWidgets';
-
-/**
- * P036 — Sketch-style color picker (react-color SketchPicker look) shown
- * in a Mantine popover behind a small swatch button. `value` may be
- * empty string (no current color, e.g. "mixed" selection); in that
- * case the swatch reads as a checkerboard and the picker seeds itself
- * with a sensible fallback. `onChange` fires with the picker's hex
- * every time the user moves the saturation rectangle / hue slider /
- * types in a field — same firing model as Mantine ColorInput.
- */
-function SketchColorPicker(props: {
-    label: string;
-    value: string;
-    placeholder?: string;
-    onChange: (hex: string) => void;
-}): React.ReactElement {
-    const seed = props.value || '#888888';
-    const isMixed = !props.value;
-    return (
-        <Stack gap={2}>
-            <Text size="xs" c="dimmed">{props.label}</Text>
-            <Popover position="left-start" withArrow shadow="md" trapFocus>
-                <Popover.Target>
-                    <UnstyledButton
-                        title={isMixed ? (props.placeholder ?? 'mixed') : props.value}
-                        style={{
-                            width: '100%',
-                            height: 26,
-                            borderRadius: 4,
-                            border: '1px solid #444',
-                            background: isMixed
-                                ? 'repeating-conic-gradient(#666 0% 25%, #aaa 0% 50%) 50% / 12px 12px'
-                                : props.value,
-                            cursor: 'pointer',
-                        }}
-                    >
-                        {isMixed
-                            ? <Text size="xs" c="white" style={{ textShadow: '0 0 3px #000' }}>{props.placeholder ?? 'mixed'}</Text>
-                            : null}
-                    </UnstyledButton>
-                </Popover.Target>
-                <Popover.Dropdown p={0}>
-                    <Sketch
-                        color={seed}
-                        disableAlpha
-                        onChange={(c) => props.onChange(c.hex)}
-                    />
-                </Popover.Dropdown>
-            </Popover>
-        </Stack>
-    );
-}
+import { LabeledSlider, SketchColorPicker, toNum } from './inspectorWidgets';
 
 interface InspectorProps {
     state: EditorChromeState;
     callbacks: EditorUICallbacks;
+    /** E45.4 — opens the model import dialog (null = fresh import). */
+    onOpenModelImport?: (seed: { params: Record<string, unknown>; sourceName?: string } | null) => void;
 }
 
-export function Inspector({ state, callbacks }: InspectorProps): React.ReactElement {
+export function Inspector({ state, callbacks, onOpenModelImport }: InspectorProps): React.ReactElement {
     const showMountainBrush = state.currentTool === 'mountain';
     const showMountainStats = (state.mountainSelection?.count ?? 0) > 0;
+    const showModelStats = (state.modelSelection?.count ?? 0) > 0;
     const showNodePanel = !!state.nodeSelection.selectedNodeId;
 
     // Lifted here so brush settings survive tool / selection changes
@@ -99,7 +44,7 @@ export function Inspector({ state, callbacks }: InspectorProps): React.ReactElem
     // selected and no contextual tool is active, render an empty
     // placeholder so the sidebar tab still occupies a visible slot
     // rather than disappearing.
-    const hasAnything = showMountainBrush || showMountainStats || showNodePanel;
+    const hasAnything = showMountainBrush || showMountainStats || showModelStats || showNodePanel;
 
     return (
         <Paper
@@ -123,13 +68,16 @@ export function Inspector({ state, callbacks }: InspectorProps): React.ReactElem
                 {showMountainStats && (
                     <MountainStatsPanel state={state} callbacks={callbacks} />
                 )}
+                {showModelStats && (
+                    <ModelStatsPanel state={state} callbacks={callbacks} onOpenModelImport={onOpenModelImport} />
+                )}
                 {showNodePanel && (
                     <NodePanel state={state} callbacks={callbacks} />
                 )}
                 {!hasAnything && (
                     <Text size="xs" c="dimmed">
-                        Select a node, mountain, or pick the Mountain tool to
-                        edit its properties here.
+                        Select a node, mountain, or model — or pick the
+                        Mountain tool — to edit properties here.
                     </Text>
                 )}
             </Stack>
@@ -324,3 +272,74 @@ function SeamOverrideRow({ state, callbacks }: InspectorProps): React.ReactEleme
     );
 }
 
+
+// ---- Sliced model stats (E45.4, one OR many selected) ----
+
+function ModelStatsPanel({ state, callbacks, onOpenModelImport }: InspectorProps): React.ReactElement | null {
+    const stats = state.modelSelection;
+    if (!stats || stats.count === 0) return null;
+    const header = stats.count === 1
+        ? `Selected model${stats.sourceName ? ` (${stats.sourceName})` : ''}`
+        : `${stats.count} models selected`;
+    const numField = (
+        label: string,
+        field: 'scale' | 'yawDeg' | 'baseLayer' | 'layerGap',
+        min: number,
+        max: number,
+        step: number,
+    ) => (
+        <NumberInput
+            key={field}
+            label={label}
+            value={stats[field] ?? ''}
+            min={min}
+            max={max}
+            step={step}
+            placeholder="—"
+            onChange={(val) => {
+                if (val === '' || val === null || val === undefined) return;
+                callbacks.onSelectedModelsEdit(field, toNum(val, 0));
+            }}
+            size="xs"
+        />
+    );
+    return (
+        <Stack gap={6}>
+            <Title order={6} c="cyan.4">{header}</Title>
+            {numField('Footprint width', 'scale', 20, 5000, 10)}
+            {numField('Rotation °', 'yawDeg', -180, 180, 5)}
+            {numField('Base layer', 'baseLayer', -100, 10, 1)}
+            {numField('Layer gap', 'layerGap', 1, 20, 1)}
+            {stats.slices && (
+                <Stack gap={2}>
+                    <Text size="xs" c="dimmed">Slice colors (bottom → top)</Text>
+                    <Group gap={4}>
+                        {stats.slices.map((sl, i) => (
+                            <div key={i} style={{ width: 22 }}>
+                                <SketchColorPicker
+                                    label=""
+                                    value={sl.fillCss}
+                                    onChange={(hex) => callbacks.onSelectedModelSliceColorEdit(i, hex)}
+                                />
+                            </div>
+                        ))}
+                    </Group>
+                </Stack>
+            )}
+            {stats.count === 1 && onOpenModelImport && (
+                <Button
+                    size="xs"
+                    variant="default"
+                    onClick={() => onOpenModelImport(
+                        stats.importParams
+                            ? { params: stats.importParams, sourceName: stats.sourceName ?? undefined }
+                            : null,
+                    )}
+                    title="Re-run the slicer with these settings (pick the source file again)"
+                >
+                    Re-slice…
+                </Button>
+            )}
+        </Stack>
+    );
+}
