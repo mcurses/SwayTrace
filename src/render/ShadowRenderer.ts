@@ -73,7 +73,11 @@ export class ShadowRenderer {
             for (const id in players) {
                 const car = players[id]?.car;
                 if (!car) continue;
-                const carLayer = car.layer ?? 0;
+                // E47 — shadow height follows renderLayer (continuous) so it
+                // climbs smoothly with the car across a ramp instead of
+                // snapping to the destination layer at entry. Off-ramp,
+                // renderLayer == layer, so this is identical.
+                const carLayer = car.renderLayer ?? car.layer ?? 0;
                 const carZ = Math.max(0, car.z ?? 0);
                 if ((carLayer - L) * HEIGHT_PER_LAYER + 1.5 + carZ > 0) {
                     hasDynamicCaster = true;
@@ -268,7 +272,11 @@ export class ShadowRenderer {
             for (const id in players) {
                 const car = players[id]?.car;
                 if (!car) continue;
-                const carLayer = car.layer ?? 0;
+                // E47 — shadow height follows renderLayer (continuous) so it
+                // climbs smoothly with the car across a ramp instead of
+                // snapping to the destination layer at entry. Off-ramp,
+                // renderLayer == layer, so this is identical.
+                const carLayer = car.renderLayer ?? car.layer ?? 0;
                 const carZ = Math.max(0, car.z ?? 0);
                 const heightUnits = (carLayer - L) * HEIGHT_PER_LAYER + CAR_HEIGHT + carZ;
                 if (heightUnits <= 0) continue;
@@ -824,7 +832,11 @@ export class ShadowRenderer {
             for (const id in players) {
                 const car = players[id]?.car;
                 if (!car) continue;
-                const carLayer = car.layer ?? 0;
+                // E47 — shadow height follows renderLayer (continuous) so it
+                // climbs smoothly with the car across a ramp instead of
+                // snapping to the destination layer at entry. Off-ramp,
+                // renderLayer == layer, so this is identical.
+                const carLayer = car.renderLayer ?? car.layer ?? 0;
                 const carZ = Math.max(0, car.z ?? 0);
                 // Use the receiver at the car's position to size the
                 // stamp sweep length (per-vertex h still varies along
