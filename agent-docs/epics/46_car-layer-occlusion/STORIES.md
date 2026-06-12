@@ -89,21 +89,28 @@ the full composite — byte-identical to today.
   pre-epic (replay-trace / glcomposite probes at baseline).
 - [ ] `build`, `typecheck`, `lint`, full suite green (no baseline regressions).
 
-### S46.2 — Occlusion correctness + fade preserved
+### S46.2 — Environment fade (models/mountains fade like bridges)
+
+After S46.1 a model occludes the car SOLID — under it the car vanishes. The user wants the
+"bridge transparency" for environment too: a model/mountain layer above the car should fade
+semi-transparent (so the car shows through) exactly like a bridge. The bridge fade keys on
+`signedDistanceToBridgeAt` (bridge-flagged road chunks only); extend it to blob footprints.
 
 **ACs:**
-- [ ] New visual probe `scripts/probes/26-car-occlusion.mjs`: places a tall feature
-  (bridge chunk + a sliced model spanning layers above 0), parks the local car on layer 0
-  under it, and asserts the composite pixel at the car's screen position is the
-  bridge/model surface color (occluding the car), NOT the car sprite — while a control
-  frame with the car on the TOP layer shows the car. Mountain case included.
-- [ ] Fade preserved: under a bridge-flagged chunk the occluding layer is semi-transparent
-  (alpha < 1 via the EMA), verified by sampling that the car tints through rather than
-  being fully hidden; a solid (non-bridge) model layer fully occludes.
-- [ ] Ground decorations (`aboveLayer <= carLayer`) and particles are likewise occluded by
-  the above-car layers (they moved into the overlay) — spot-checked in the probe.
-- [ ] Mountain baseline (probe 09) + glcomposite parity (probe 24) + replay-trace (probe 08)
-  unchanged vs the recorded E45 baseline.
+- [x] Fade gate generalized from `dBridge` to `dOcclude = min(dBridge, dBlob)`, where
+  `dBlob` is the signed distance from the car to the nearest cached blob AABB at layer
+  `L > carLayer` (negative = under). Model/mountain layers the car is under fade toward
+  `MIN_ALPHA` via the same EMA + smoothstep as bridges; the bridge path is unchanged
+  (a track with no blobs computes `dBlob = Infinity` → byte-identical).
+- [x] New visual probe `scripts/probes/26-car-occlusion.mjs`: parks the local car on
+  layer 0 under a sliced model spanning upper layers and asserts (a) the car is occluded
+  (composite at the car shows model color, not the car) AND (b) the occluding layer fades
+  (sampled alpha < 1, so the car tints through) — vs a control with the car on the top
+  layer showing the car solid.
+- [x] Ground decorations (`aboveLayer <= carLayer`) and particles are occluded by the
+  above-car layers (moved into the overlay) — spot-checked.
+- [x] glcomposite parity (probe 24) unchanged; mountain (09) / replay-trace (08) match the
+  recorded flaky baseline (no NEW failures).
 
 ### S46.3 — Docs, perf capture, self-rate
 

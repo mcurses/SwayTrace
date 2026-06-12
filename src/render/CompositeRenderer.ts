@@ -288,21 +288,41 @@ export class CompositeRenderer {
                 ? track.signedDistanceToBridgeAt(px, py, L)
                 : Infinity;
             const isBridgeOverAtXY = dBridge <= 0;
+            // E46 — environment fade. A model/mountain blob at L > carLayer
+            // whose footprint covers the car should fade the same way a
+            // bridge does (so the car shows through a model it drives
+            // under). Cheap signed distance to the cached blob AABBs at
+            // this layer: negative = under, positive = distance to the
+            // box (drives the soft approach halo). A track with no blobs
+            // at L → dBlob = Infinity → bridge behavior byte-identical.
+            let dBlob = Infinity;
+            if (px !== null && py !== null && L > localPlayerLayer) {
+                for (const blob of track.getMountainBlobsForLayer(L)) {
+                    const a = blob.aabb;
+                    const ox = px < a[0] ? a[0] - px : (px > a[2] ? px - a[2] : 0);
+                    const oy = py < a[1] ? a[1] - py : (py > a[3] ? py - a[3] : 0);
+                    const d = (ox === 0 && oy === 0)
+                        ? -Math.min(px - a[0], a[2] - px, py - a[1], a[3] - py)
+                        : Math.hypot(ox, oy);
+                    if (d < dBlob) dBlob = d;
+                    if (dBlob <= -GLOW_FULL_FADE_DEPTH) break;
+                }
+            }
+            const dOcclude = Math.min(dBridge, dBlob);
             // P034 — glow falloff target alpha. Active when the layer is
             // ABOVE the player AND the player is on their own layer AND
-            // a bridge-flagged chunk exists within glow range. No more
-            // hard inside-polygon gate; the fade kicks in as the car
-            // approaches the polygon.
+            // a bridge/model footprint exists within glow range. No hard
+            // inside-polygon gate; the fade kicks in as the car approaches.
             let target = 1.0;
             if (
                 L > localPlayerLayer
                 && playerInOwnLayer
-                && dBridge < GLOW_APPROACH_RADIUS
+                && dOcclude < GLOW_APPROACH_RADIUS
             ) {
-                // Map dBridge ∈ [-GLOW_FULL_FADE_DEPTH, +GLOW_APPROACH_RADIUS]
+                // Map dOcclude ∈ [-GLOW_FULL_FADE_DEPTH, +GLOW_APPROACH_RADIUS]
                 // → tRaw ∈ [1, 0]. Clamp at the ends.
                 const denom = GLOW_APPROACH_RADIUS + GLOW_FULL_FADE_DEPTH;
-                const tRaw = Math.max(0, Math.min(1, (GLOW_APPROACH_RADIUS - dBridge) / denom));
+                const tRaw = Math.max(0, Math.min(1, (GLOW_APPROACH_RADIUS - dOcclude) / denom));
                 // Ramp-suppress: don't fade the bridge while the car is on
                 // (or near) a ramp polygon that connects to this layer.
                 // The car is "going up to the bridge", not "under" it.
