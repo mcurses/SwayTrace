@@ -56,6 +56,9 @@ module.exports = (env: any, argv: any) => {
         ],
         output: {
             filename: 'bundle.js',
+            // E45.2 — async chunks (the lazily-imported three.js model
+            // slicer) get their own named files next to bundle.js.
+            chunkFilename: '[name].bundle.js',
             path: path.resolve(__dirname, 'dist'),
         },
     };
