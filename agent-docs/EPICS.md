@@ -52,3 +52,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 43 | [canvas-memory-at-map-scale](epics/43_canvas-memory-at-map-scale/STORIES.md) | High | ✅ Complete (2026-06-11) | — |
 | 44 | [webgl-composite](epics/44_webgl-composite/STORIES.md) | High | ✅ Complete (2026-06-11) | 43 |
 | 45 | [model-slicer-import](epics/45_model-slicer-import/STORIES.md) | High | ✅ Complete (2026-06-12) | 16 |
+| 46 | [car-layer-occlusion](epics/46_car-layer-occlusion/STORIES.md) | High | 🔵 In Progress (2026-06-13) | 44, 45 |
