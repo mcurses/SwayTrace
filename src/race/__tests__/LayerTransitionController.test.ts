@@ -193,3 +193,37 @@ describe('LayerTransitionController.loLayerForPoint (E22.1)', () => {
         expect(c.loLayerForPoint(5, 5)).toBeNull();
     });
 });
+
+describe('LayerTransitionController.rampHiForPoint (E47)', () => {
+    const rampUp = {
+        id: 'rampUp', polygon: [[0, 0], [10, 0], [10, 10], [0, 10]],
+        fromLayer: 0, toLayer: 2, kind: 'ramp' as const,
+    };
+    const rampDown = {
+        id: 'rampDown', polygon: [[20, 20], [30, 20], [30, 30], [20, 30]],
+        fromLayer: 3, toLayer: 1, kind: 'ramp' as const,
+    };
+
+    it('returns max(from, to) regardless of direction', () => {
+        const c = new LayerTransitionController();
+        c.setTransitions([rampUp, rampDown]);
+        expect(c.rampHiForPoint(5, 5)).toBe(2);    // rampUp: max(0, 2)
+        expect(c.rampHiForPoint(25, 25)).toBe(3);  // rampDown: max(3, 1)
+    });
+
+    it('returns null outside any ramp / with none installed', () => {
+        const c = new LayerTransitionController();
+        c.setTransitions([rampUp]);
+        expect(c.rampHiForPoint(50, 50)).toBeNull();
+        expect(new LayerTransitionController().rampHiForPoint(5, 5)).toBeNull();
+    });
+
+    it('skips degenerate same-layer transitions', () => {
+        const c = new LayerTransitionController();
+        c.setTransitions([{
+            id: 'degen', polygon: [[0, 0], [10, 0], [10, 10], [0, 10]],
+            fromLayer: 2, toLayer: 2, kind: 'ramp' as const,
+        }]);
+        expect(c.rampHiForPoint(5, 5)).toBeNull();
+    });
+});

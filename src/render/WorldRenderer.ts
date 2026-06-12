@@ -134,6 +134,14 @@ export interface DrawFrameArgs {
     decorations?: TrackDecoration[];
     /** Layer the local player is currently on (E07.2 will source from car; E07.1 callers pass 0). */
     localPlayerLayer?: number;
+    /**
+     * E47 — layer at which the per-layer composite splits to draw the car
+     * (E46 occlusion). Defaults to `localPlayerLayer`; on a ramp it is the
+     * ramp's HIGH layer so the car stays ON the ramp surface in both
+     * directions. Distinct from `localPlayerLayer` (which still drives the
+     * fade gate + decoration occlusion).
+     */
+    carOcclusionLayer?: number;
     deepBackground?: DeepBackgroundConfig;
     /**
      * E14.6 — Used by the fade gate to suppress fade in the ramp area
@@ -805,8 +813,8 @@ export class WorldRenderer {
         return this.lastShadowStats;
     }
 
-    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[], nightStrength: number = 0, streetLamps?: readonly import('../decor/streetLamps').StreetLamp[], overlayAtCarLayer?: (octx: CanvasRenderingContext2D) => void): void {
-        this.compositeRenderer.compositeTrack(ctx, track, localPlayer, localPlayerLayer, frameStepMs, worldScale, layerTransitions, light, players, collectibles, nightStrength, streetLamps, overlayAtCarLayer);
+    private compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[], nightStrength: number = 0, streetLamps?: readonly import('../decor/streetLamps').StreetLamp[], overlayAtCarLayer?: (octx: CanvasRenderingContext2D) => void, splitLayer?: number): void {
+        this.compositeRenderer.compositeTrack(ctx, track, localPlayer, localPlayerLayer, frameStepMs, worldScale, layerTransitions, light, players, collectibles, nightStrength, streetLamps, overlayAtCarLayer, splitLayer);
     }
 
     /**
@@ -886,6 +894,8 @@ export class WorldRenderer {
         const { localPlayer, players, showCheckpoints, lapCounter, track, worldScale, frameStepMs, trailRenderTimeMs, light, backgroundLayers } = args;
         const decorations = args.decorations ?? [];
         const localPlayerLayer = args.localPlayerLayer ?? 0;
+        // E47 — occlusion split point (ramp-aware); defaults to the car layer.
+        const carOcclusionLayer = args.carOcclusionLayer ?? localPlayerLayer;
         const deepBackground = args.deepBackground;
         // E21 — per-frame shadow strength (defaults to 1.0 if the
         // caller doesn't pass a day-cycle value). Read by both shadow
@@ -1031,7 +1041,7 @@ export class WorldRenderer {
             ovDecorParticlesMs += d1 - d0;
             ovCarsMs += c1 - d1;
         };
-        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light, players, args.collectibles, args.nightStrength ?? 0, args.streetLamps, overlayAtCarLayer);
+        this.compositeTrack(ctx, track, localPlayer, localPlayerLayer ?? 0, args.frameStepMs, worldScale, args.layerTransitions, light, players, args.collectibles, args.nightStrength ?? 0, args.streetLamps, overlayAtCarLayer, carOcclusionLayer);
         const tCompositeEnd = mark();
 
         // E25.3 — lamp day shadows + street lamps render inside

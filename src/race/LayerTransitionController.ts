@@ -62,6 +62,24 @@ export class LayerTransitionController {
         return null;
     }
 
+    /**
+     * E47 — HIGH layer of the ramp polygon containing (x, y), or null if
+     * none. Used as the car-occlusion split point while on a ramp: the
+     * ramp surface (always drawn at the high layer) must stay UNDER the
+     * car in both directions, so the car sits ON the ramp instead of
+     * clipping under it (going down) — direction-independent, unlike the
+     * discrete `car.layer` which flips to the destination at entry.
+     */
+    rampHiForPoint(x: number, y: number): number | null {
+        for (const t of this.transitions) {
+            if (t.fromLayer === t.toLayer) continue;
+            if (pointInPolygon(x, y, t.polygon)) {
+                return Math.max(t.fromLayer, t.toLayer);
+            }
+        }
+        return null;
+    }
+
     distanceToNearestTransitionInvolving(x: number, y: number, layer: number): number {
         let best = Infinity;
         for (const t of this.transitions) {

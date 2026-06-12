@@ -29,7 +29,7 @@ export class CompositeRenderer {
         return this.wr as unknown as WR;
     }
 
-    compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[], nightStrength: number = 0, streetLamps?: readonly import('../decor/streetLamps').StreetLamp[], overlayAtCarLayer?: (octx: CanvasRenderingContext2D) => void): void {
+    compositeTrack(ctx: CanvasRenderingContext2D, track: Track, localPlayer: Player | undefined, localPlayerLayer: number, frameStepMs: number, worldScale: number = 1, layerTransitions?: LayerTransitionController, light?: { angle: number; elevation: number }, players?: { [key: string]: Player }, collectibles?: readonly import('../collectibles/spawn').Collectible[], nightStrength: number = 0, streetLamps?: readonly import('../decor/streetLamps').StreetLamp[], overlayAtCarLayer?: (octx: CanvasRenderingContext2D) => void, splitLayer?: number): void {
         // P024 — reset diagnostics; drawShadowsForReceiver appends per call.
         this.s.lastShadowStats = [];
         const MIN_ALPHA = 0.35;
@@ -239,6 +239,11 @@ export class CompositeRenderer {
         // texture cache survives begin(), so no extra uploads.
         let carOverlayDone = false;
         let overlayMs = 0;
+        // E47 — occlusion split point. Defaults to localPlayerLayer (E46);
+        // on a ramp the caller passes the ramp's HIGH layer so the ramp
+        // surface stays under the car in both directions. Only the car
+        // overlay injection uses this; the fade gate keeps localPlayerLayer.
+        const carSplitLayer = splitLayer ?? localPlayerLayer;
         const endGLSegmentToCtx = () => {
             if (!useGL) return;
             this.s.glFramesTotal++; // ungated — probe evidence the chain ran
@@ -268,7 +273,7 @@ export class CompositeRenderer {
             // draw the car/ground overlay, start a fresh segment for the
             // layers that should occlude the car. Runs BEFORE the cull
             // check so it fires even if that above-car layer is culled.
-            if (overlayAtCarLayer && !carOverlayDone && L > localPlayerLayer) {
+            if (overlayAtCarLayer && !carOverlayDone && L > carSplitLayer) {
                 endGLSegmentToCtx();
                 drawCarOverlay();
                 if (useGL) glChain!.begin(cullCanvasW, cullCanvasH);

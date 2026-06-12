@@ -316,6 +316,13 @@ export class GameLoopDriver {
             trailRenderTimeMs,
             decorations: g.decorations,
             localPlayerLayer: localPlayer.car.layer ?? 0,
+            // E47 — car-occlusion split. While on a ramp, split at the
+            // ramp's HIGH layer so the ramp surface (drawn at the high
+            // layer) stays UNDER the car in both directions; the car
+            // sits ON the ramp instead of clipping under it (going down).
+            // Off-ramp this equals car.layer (the E46 split point).
+            carOcclusionLayer: g.layerTransitions?.rampHiForPoint(car.position.x, car.position.y)
+                ?? (localPlayer.car.layer ?? 0),
             deepBackground: g.deepBackgroundConfig,
             layerTransitions: g.layerTransitions,
             light: noDaytime ? undefined : g.dayCycle.getCurrentLight(),
