@@ -9,3 +9,4 @@ logs/live-debug/
 # P121 — unused-but-kept asset originals (gitignored, bundle-excluded).
 # See dead-assets-mausoleum/README.md for what's in there and why.
 dead-assets-mausoleum/
+.playwright-mcp/
