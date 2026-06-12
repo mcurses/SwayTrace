@@ -41,3 +41,26 @@ per-car z-sorting — out of scope.
   overlay with `drawBelow`, since a canopy's ground shadow belongs at ground level and
   should be occluded by a bridge above. Verify no double-shadow.
 - Particle perf-stat (`lastParticleStats`) logic moves into the overlay closure verbatim.
+
+## Implementation log (2026-06-13)
+
+- S46.1 ✅ split mechanism (overlay injection + drawCars extraction + splitLayers helper,
+  10 tests). Live-verified via screenshots: car layer-0 under an 8-layer model occluded;
+  car layer-9 on top. Probe 24 parity identical (uploads/frame 7).
+- S46.2 ✅ environment fade (dOcclude = min(dBridge, dBlob)). Probe 26 PASS: under → 0.38,
+  solid above, pixel flip.
+- **Probe-debugging trail** (all probe artifacts, not feature bugs): (1) car off-road →
+  playerInOwnLayer false; (2) model at baseLayer 1 collided with autofig8's layer-1 bridge
+  ramps → ramp-suppress cancelled the fade; (3) render() interpolates car.position between
+  prevPos and the set pose under pause → fade sampled the wrong position. Fixes: model on a
+  real road node, baseLayer 5 (clear of ramps), pin car.prevPos. Internal `__e46dbg`
+  instrumentation (removed before commit) pinned each cause.
+- Three known limitations documented in findings/car-layer-occlusion.md: local-player-centric
+  occlusion, ramp-suppress layer sharing, off-road models don't fade.
+
+## Deviations
+
+- S46 originally scoped 3 stories with S46.2 as "occlusion correctness". Reframed S46.2 to
+  "environment fade" once the user clarified they want the bridge transparency for models
+  (occlusion alone leaves the car hidden under a solid model). The occlusion-correctness
+  checks folded into probe 26.
