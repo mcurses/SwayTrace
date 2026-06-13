@@ -3,16 +3,16 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** 47_ramp-transition-rendering — 2026-06-13
+**Source epic:** 48_ramp-car-shadow — 2026-06-13
 
-- [ ] **Gameplay verification (E47, ramp-transition rendering).** Drive up AND down a ramp in both track directions (wh00p is ideal — multi-layer ramps in both directions). Confirm: (a) car stays ON the ramp surface (no clipping under going down, no flying above going up), (b) shadow tracks the car continuously (no detached blob at any renderLayer), (c) no pop/flicker at car.layer flip point. Probes prove pixels; your eyes validate feel.
-- [ ] **Decide next epic scope.** E47 completes ramp-transition-rendering. Options:
-  - (A) **E48: finish E34/35/36/37 refactoring** (track/worldrenderer/game/editormanager split, deferred since 2026-06-02; partial → complete).
-  - (B) **E48: full-GL main canvas** (if user Safari glMs data from E44 shows >20% win; otherwise defer).
-  - (C) **E48: gameplay features** (leaderboards, achievements, cosmetics, track stats).
-  - (D) **E48: editor polish** (undo/redo improvements, lighting preview, better copy/paste).
-  - (E) **E48: bug hunt** (RED light-leak post-E40 if still visible, other probe flakes).
-  - Current recommendation: proceed with (A) or wait for user Safari device data for (B).
+- [ ] **Gameplay verification (E48, ramp car shadow — CRITICAL).** Drive the ramp both directions (wh00p is ideal — multi-layer ramps in both directions accessible both ways). Park the car at various points on the ramp (entry, mid, exit, coming back down) and confirm the shadow is SHORT and ATTACHED (not a long detached streak, not inverted where it overlaps edge/bridge shadows). Cross-check with probe 28 screenshots if visual feel is uncertain. Probes prove pixels; your eyes validate feel.
+- [ ] **Decide next epic scope.** E48 completes ramp-car-shadow. Options:
+  - (A) **E49: finish E34/35/36/37 refactoring** (track/worldrenderer/game/editormanager split, deferred since 2026-06-02; partial → complete).
+  - (B) **E49: full-GL main canvas** (if user Safari glMs data from E44 shows >20% win; otherwise defer).
+  - (C) **E49: gameplay features** (leaderboards, achievements, cosmetics, track stats).
+  - (D) **E49: editor polish** (undo/redo improvements, lighting preview, better copy/paste).
+  - (E) **E49: bug hunt** (RED light-leak post-E40 if still visible, other probe flakes).
+  - Current recommendation: user gameplay-verify E48 in parallel with next epic decision.
 
 ## User follow-ups (not agent-executable)
 
