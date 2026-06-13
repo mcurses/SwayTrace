@@ -70,9 +70,11 @@ split) so it's not visible — left as-is.
   `tCar = 1.05` within tolerance not skipped, `1.2` skipped; `carZ` (jump) lengthens height.
 - [x] `drawShadowsForOneRamp` uses it for the car: skip off-ramp cars, height = contact.
   The `(carLayer - recvLayer)` term is removed for the car.
-- [x] Probe 28: at on-ramp stations the car shadow extent along the light direction is
-  bounded (no streak); the buggy formula FAILS the same probe (proves it's not vacuous —
-  test a flat-road-near-ramp station where the old code projected ~125u).
+- [x] Not-vacuous proof lives in the UNIT TEST (probe 28 became observational — across-
+  parallax pixel sampling was unreliable). `rampCarShadow.test.ts` feeds the exact measured
+  failure inputs (`tCar = -1.24`, `2.11`) and asserts `skip`, and on-ramp `tCar` →
+  `CAR_HEIGHT + carZ` — so a regression to the old `(carLayer - recvLayer)` formula or a
+  dropped gate fails the suite. Probe 28 supplies the visual evidence the unit test can't.
 - [x] `build`/`typecheck`/`lint`/tests green; probes 27/11/24 unchanged.
 
 ### S48.2 — Verify coherence + docs + self-rate
