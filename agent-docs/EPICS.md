@@ -54,4 +54,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 45 | [model-slicer-import](epics/45_model-slicer-import/STORIES.md) | High | ✅ Complete (2026-06-12) | 16 |
 | 46 | [car-layer-occlusion](epics/46_car-layer-occlusion/STORIES.md) | High | ✅ Complete (2026-06-13) | 44, 45 |
 | 47 | [ramp-transition-rendering](epics/47_ramp-transition-rendering/STORIES.md) | High | ✅ Complete (2026-06-13) | 46 |
-| 48 | [ramp-car-shadow](epics/48_ramp-car-shadow/STORIES.md) | High | ✅ Complete (2026-06-13) | 47 |
+| 48 | [ramp-car-shadow](epics/48_ramp-car-shadow/STORIES.md) | High | ✅ Complete (2026-06-13; reopened + S48.3 receiver-pass fix same day) | 47 |

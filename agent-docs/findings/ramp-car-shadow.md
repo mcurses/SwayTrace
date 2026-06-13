@@ -62,3 +62,26 @@ RAMP pass was disabled. Instrumenting `headHeight` per station then pinned the
 extrapolation. The initial pixel-extent probe was vacuous (it sampled on-ramp stations
 whose headHeight was only 8-12, missing the flat-approach 125 case) — replaced by the pure
 unit test.
+
+## E48.3 (reopen) — the receiver pass was a SECOND source
+
+E48.1 fixed only `drawShadowsForOneRamp` (the ramp pass). The user reproduced the detached
+shadow afterward — because `drawShadowsForReceiver` ALSO casts the on-ramp car: it projects
+the car onto the flat layers below by its full ramp elevation
+`(renderLayer - L) * HEIGHT_PER_LAYER`. Measured on the 0→2 ramp, heightUnits 21→51→81 as
+the car climbs → 95→360px screen offset → a detached blob on visible lower-layer road. E48's
+"Non-Goals" wrongly dismissed this as always-occluded; ramp-eval's top-down geometry clips
+it off-road (hiding it from E48.1's probe), but the user's curved track shows it.
+
+Fix: thread `layerTransitions` into `drawShadowsForReceiver`; skip a car's contribution
+(both the dynamic-caster gate and the draw loop) when it's on a ramp
+(`rampHiForPoint(carPos) !== null`). The ramp pass owns the on-ramp car's contact shadow.
+
+**Process lesson:** the first attempt at this suppression silently no-op'd because the
+`WorldRenderer.drawShadowsForReceiver` WRAPPER dropped the new `layerTransitions` param (it
+delegates to `shadowRenderer.drawShadowsForReceiver`). Found it with a render-time `hasLT`
+dump after the behavioral probe disagreed with a direct `rampHiForPoint` call. When adding a
+param to a renderer method, check for a WorldRenderer wrapper that also forwards it.
+
+Gate: `scripts/probes/29-ramp-car-shadow-source.mjs` (behavioral, via
+`lastShadowStats.hasDynamicCaster`) — on-ramp car suppressed, off-ramp control present.
