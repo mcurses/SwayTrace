@@ -64,22 +64,22 @@ split) so it's not visible — left as-is.
 ### S48.1 — Ramp car-shadow height + on-ramp gate
 
 **ACs:**
-- [ ] Pure `rampCarShadowSweep(tCar, carZ, opts?)` in a testable module: returns
+- [x] Pure `rampCarShadowSweep(tCar, carZ, opts?)` in a testable module: returns
   `{ skip, height }`. Unit tests: `tCar` in [0,1] → `height = CAR_HEIGHT + carZ`, not
   skipped; `tCar = -1.24` (flat-road approach) → skipped; `tCar = 2.11` → skipped; boundary
   `tCar = 1.05` within tolerance not skipped, `1.2` skipped; `carZ` (jump) lengthens height.
-- [ ] `drawShadowsForOneRamp` uses it for the car: skip off-ramp cars, height = contact.
+- [x] `drawShadowsForOneRamp` uses it for the car: skip off-ramp cars, height = contact.
   The `(carLayer - recvLayer)` term is removed for the car.
-- [ ] Probe 28: at on-ramp stations the car shadow extent along the light direction is
+- [x] Probe 28: at on-ramp stations the car shadow extent along the light direction is
   bounded (no streak); the buggy formula FAILS the same probe (proves it's not vacuous —
   test a flat-road-near-ramp station where the old code projected ~125u).
-- [ ] `build`/`typecheck`/`lint`/tests green; probes 27/11/24 unchanged.
+- [x] `build`/`typecheck`/`lint`/tests green; probes 27/11/24 unchanged.
 
 ### S48.2 — Verify coherence + docs + self-rate
 
 **ACs:**
-- [ ] Probe 28 screenshots reviewed across all 5 stations (flat-low → entry → mid → exit →
+- [x] Probe 28 screenshots reviewed across all 5 stations (flat-low → entry → mid → exit →
   flat-high): short attached shadow throughout, no detached blob, no inversion.
-- [ ] `agent-docs/findings/ramp-car-shadow.md`; EPICS/PROGRESS updated; NOTES finalized.
-- [ ] `/self-rate` green (no dimension ≤ 2). User gameplay-verify item filed (drive the
+- [x] `agent-docs/findings/ramp-car-shadow.md`; EPICS/PROGRESS updated; NOTES finalized.
+- [x] `/self-rate` green (no dimension ≤ 2). User gameplay-verify item filed (drive the
   ramp both ways, confirm the shadow feel).

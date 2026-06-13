@@ -36,3 +36,16 @@ The headHeight instrumentation then pinned the real cause. Visual screenshots ac
 stations are the primary evidence; the pixel-extent probe was initially vacuous (tested
 on-ramp stations whose headHeight was only 8-12, not the 125 flat-road case) — fixed by
 extracting the height/gate decision into a pure unit-tested helper.
+
+## Implementation log (2026-06-13)
+
+- S48.1 ✅ pure rampCarShadowSweep + 7 unit tests; wired into drawShadowsForOneRamp.
+  Probe 28 (5 stations) clean post-fix. Lighting 11 / parity 24 / z-order 27 unchanged.
+- S48.2 ✅ findings + docs + self-rate.
+
+## Deviation
+
+- Probe 28 ended up OBSERVATIONAL (screenshot generator), not a pixel gate — the across-
+  parallax pixel sampling was unreliable and initially vacuous. The deterministic gate is
+  the pure-helper unit test, which encodes the exact measured failure inputs. Honest
+  split: unit test gates the logic, screenshots are the visual evidence.

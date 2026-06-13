@@ -1,0 +1,91 @@
+{
+  "light": null,
+  "ramp": {
+    "lo": 0,
+    "hi": 2
+  },
+  "report": [
+    {
+      "st": "1-flat-low",
+      "carLayer": 0,
+      "renderLayer": 0,
+      "shadowLayers": [
+        {
+          "L": 0,
+          "added": true,
+          "alpha": 0.45,
+          "stat": true,
+          "dyn": true
+        }
+      ],
+      "dbg": []
+    },
+    {
+      "st": "2-entry",
+      "carLayer": 2,
+      "renderLayer": 0.1,
+      "shadowLayers": [
+        {
+          "L": 0,
+          "added": true,
+          "alpha": 0.45,
+          "stat": true,
+          "dyn": true
+        }
+      ],
+      "dbg": []
+    },
+    {
+      "st": "3-mid",
+      "carLayer": 2,
+      "renderLayer": 1,
+      "shadowLayers": [
+        {
+          "L": 0,
+          "added": true,
+          "alpha": 0.45,
+          "stat": true,
+          "dyn": true
+        }
+      ],
+      "dbg": []
+    },
+    {
+      "st": "4-exit",
+      "carLayer": 2,
+      "renderLayer": 1.9,
+      "shadowLayers": [
+        {
+          "L": 0,
+          "added": true,
+          "alpha": 0.45,
+          "stat": true,
+          "dyn": true
+        }
+      ],
+      "dbg": []
+    },
+    {
+      "st": "5-flat-high",
+      "carLayer": 2,
+      "renderLayer": 2,
+      "shadowLayers": [
+        {
+          "L": 0,
+          "added": true,
+          "alpha": 0.45,
+          "stat": true,
+          "dyn": true
+        },
+        {
+          "L": 2,
+          "added": true,
+          "alpha": 0.45,
+          "stat": false,
+          "dyn": true
+        }
+      ],
+      "dbg": []
+    }
+  ]
+}
