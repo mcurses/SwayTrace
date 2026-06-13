@@ -531,6 +531,7 @@ export class CompositeRenderer {
                     ctx, L, k, canvasCenterX, canvasCenterY, pivotX, pivotY,
                     alpha, surface, track, light, players,
                     useGL ? glChain : null,
+                    layerTransitions,
                 );
                 if (debugOn) {
                     shMs = performance.now() - tSh;

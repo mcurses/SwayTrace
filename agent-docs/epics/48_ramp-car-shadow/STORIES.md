@@ -85,3 +85,36 @@ split) so it's not visible — left as-is.
 - [x] `agent-docs/findings/ramp-car-shadow.md`; EPICS/PROGRESS updated; NOTES finalized.
 - [x] `/self-rate` green (no dimension ≤ 2). User gameplay-verify item filed (drive the
   ramp both ways, confirm the shadow feel).
+
+---
+
+## REOPENED 2026-06-13 — S48.1/S48.2 were incomplete
+
+User reproduced the detached shadow AFTER E48 shipped. S48.1 fixed only the RAMP pass; the
+detached blob in the user's screenshot is a SECOND source — the **receiver pass** — that
+E48 wrongly assumed was always occluded. Honest status: E48 reopened, not complete, until
+S48.3 lands.
+
+### S48.3 — Suppress the on-ramp car's receiver-pass shadow
+
+**Root cause (instrumented):** `drawShadowsForReceiver` projects the on-ramp car onto the
+flat layers below it by its full ramp elevation `(renderLayer - L) * HEIGHT_PER_LAYER`.
+Measured on the 0→2 ramp: heightUnits 21→51→81 as the car climbs → screen offset 95→360px.
+That lands a large detached blob on whatever lower-layer road is visible (the user's curved
+track shows it; ramp-eval's top-down geometry happened to clip it off-road, which is why
+E48.1's probe missed it). The car on a ramp has only ONE correct shadow — the ramp pass's
+contact shadow — so the receiver pass must skip it.
+
+**ACs:**
+- [x] `drawShadowsForReceiver` takes `layerTransitions` and skips a car's contribution
+  (both the dynamic-caster gate and the draw loop) when `rampHiForPoint(carPos) !== null`.
+  Threaded through BOTH the `CompositeRenderer` call AND the `WorldRenderer` wrapper (the
+  wrapper dropping the param was why the first attempt silently no-op'd — caught via a
+  render-time `hasLT` dump).
+- [x] Behavioral gate `scripts/probes/29-ramp-car-shadow-source.mjs`: on-ramp car → NO
+  layer reports a dynamic car caster (suppressed); off-ramp control → a lower layer DOES
+  (proves non-vacuous). Uses `lastShadowStats.hasDynamicCaster` (deterministic, no pixels).
+- [x] Regressions individually green: ramp z-order 27, lighting 11 (12/12), parity 24
+  (meanΔ 0.001), build/typecheck/lint/tests. (Note: probes contaminate each other in a
+  shared-page multi-probe run — must be run individually.)
+- [x] Findings + docs updated; honest reopen recorded.

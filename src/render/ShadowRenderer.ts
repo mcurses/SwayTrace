@@ -50,7 +50,18 @@ export class ShadowRenderer {
         light: { angle: number; elevation: number },
         players?: { [key: string]: Player },
         glChain?: import('./gl/GLCompositeChain').GLCompositeChain | null,
+        layerTransitions?: LayerTransitionController,
     ): void {
+        // E48.2 — a car on a ramp must NOT cast onto the flat layers below
+        // it here. Its only shadow is the contact shadow the per-ramp pass
+        // (drawShadowsForOneRamp) draws on the tilted surface. This receiver
+        // pass projects the car by its full ramp elevation
+        // ((renderLayer - L) * HEIGHT_PER_LAYER), which lands a large
+        // detached blob on whatever lower-layer road is visible (offset
+        // grows 95→360px as the car climbs). Skip on-ramp cars; off-ramp
+        // (incl. on a bridge) is unchanged.
+        const carOnRamp = (car: Player['car']): boolean =>
+            !!layerTransitions && layerTransitions.rampHiForPoint(car.position.x, car.position.y) !== null;
         // E21.2 — early-exit: skip the entire shadow pass if no caster
         // (mountain / bridge chunk / car) sits above L. For flat tracks
         // that's every layer, saving a fullscreen drawImage + source-in
@@ -74,6 +85,7 @@ export class ShadowRenderer {
             for (const id in players) {
                 const car = players[id]?.car;
                 if (!car) continue;
+                if (carOnRamp(car)) continue; // E48.2 — ramp pass owns its shadow
                 // E47 — shadow height follows renderLayer (continuous) so it
                 // climbs smoothly with the car across a ramp instead of
                 // snapping to the destination layer at entry. Off-ramp,
@@ -273,6 +285,7 @@ export class ShadowRenderer {
             for (const id in players) {
                 const car = players[id]?.car;
                 if (!car) continue;
+                if (carOnRamp(car)) continue; // E48.2 — ramp pass owns the on-ramp car shadow
                 // E47 — shadow height follows renderLayer (continuous) so it
                 // climbs smoothly with the car across a ramp instead of
                 // snapping to the destination layer at entry. Off-ramp,

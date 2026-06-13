@@ -528,8 +528,9 @@ export class WorldRenderer {
         light: { angle: number; elevation: number },
         players?: { [key: string]: Player },
         glChain?: import('./gl/GLCompositeChain').GLCompositeChain | null,
+        layerTransitions?: LayerTransitionController,
     ): void {
-        this.shadowRenderer.drawShadowsForReceiver(ctx, L, k, canvasCenterX, canvasCenterY, pivotX, pivotY, layerAlpha, surface, track, light, players, glChain);
+        this.shadowRenderer.drawShadowsForReceiver(ctx, L, k, canvasCenterX, canvasCenterY, pivotX, pivotY, layerAlpha, surface, track, light, players, glChain, layerTransitions);
     }
 
     /**
