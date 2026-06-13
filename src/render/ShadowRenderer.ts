@@ -22,6 +22,7 @@ import { worldToUV } from './RampTrailGL';
 import { liveDebug } from '../debug/LiveDebugStream';
 import { featureBottomLayer, featureFootprintRadius, featureTopLayer } from '../editor/terrainFeatureUtil';
 import { convexHull } from './convexHull';
+import { rampCarShadowSweep } from './rampCarShadow';
 
 // Buddy-class back-ref. Same pattern as TrackLifecycle / GameLoopDriver.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -832,18 +833,20 @@ export class ShadowRenderer {
             for (const id in players) {
                 const car = players[id]?.car;
                 if (!car) continue;
-                // E47 — shadow height follows renderLayer (continuous) so it
-                // climbs smoothly with the car across a ramp instead of
-                // snapping to the destination layer at entry. Off-ramp,
-                // renderLayer == layer, so this is identical.
-                const carLayer = car.renderLayer ?? car.layer ?? 0;
+                // E48 — the car rides ON the ramp surface, so its shadow
+                // here is a short contact shadow (CAR_HEIGHT + jump). The
+                // old (carLayer - recvLayer(tFor(carPos))) * HEIGHT_PER_LAYER
+                // term blew up because tFor/recvLayer extrapolate linearly
+                // outside the ramp polygon — a car on the adjacent flat road
+                // (t≈-1.2) produced headHeight≈125 (a giant detached streak)
+                // — and on-ramp the E47 renderLayer-vs-tFor mismatch left it
+                // detached. The gate skips cars not on THIS ramp (the flat
+                // receiver pass owns those).
                 const carZ = Math.max(0, car.z ?? 0);
-                // Use the receiver at the car's position to size the
-                // stamp sweep length (per-vertex h still varies along
-                // the sweep through tracePolygon).
                 const t_car = tFor(car.position.x, car.position.y);
-                const L_recv_car = recvLayer(t_car);
-                const headHeight = (carLayer - L_recv_car) * HEIGHT_PER_LAYER + CAR_HEIGHT + carZ;
+                const sweep = rampCarShadowSweep(t_car, carZ, CAR_HEIGHT);
+                if (sweep.skip) continue;
+                const headHeight = sweep.height;
                 if (headHeight <= 0) continue;
                 const maxOffX = lightDirX * headHeight;
                 const maxOffY = lightDirY * headHeight;
