@@ -173,6 +173,42 @@ export function cloneTerrainFeature<T extends TerrainFeature>(f: T): T {
 }
 
 /**
+ * P131 — decimal places kept for stored sliced-model coordinates. Slices
+ * are normalized local units (footprint ≈ 1) from a 256px render, so the
+ * real granularity is ~1/256 ≈ 0.004; full float64 storage (e.g.
+ * `-0.09238281250000001`) carries ~17 sig digits of mostly noise. 4dp
+ * (0.0001) is finer than the source — visually lossless even at the
+ * largest feature scale — while ~halving the JSON byte cost.
+ */
+export const MODEL_COORD_DECIMALS = 4;
+
+/**
+ * P131 — deep-clone a sliced-model feature with its slice coordinates
+ * rounded to `decimals` places. Applied at serialization (`toBundle`) so
+ * the stored bundle is compact; the in-memory feature + live render are
+ * unaffected (rounding is visually lossless). Idempotent.
+ */
+export function quantizeSlicedModelFeature(
+    f: SlicedModelFeature,
+    decimals: number = MODEL_COORD_DECIMALS,
+): SlicedModelFeature {
+    const factor = 10 ** decimals;
+    const q = (v: number): number => Math.round(v * factor) / factor;
+    const ring = (r: number[][]): number[][] => r.map(([x, y]) => [q(x), q(y)]);
+    return {
+        ...f,
+        slices: f.slices.map((s) => ({
+            ...s,
+            polygons: s.polygons.map((p) => ({
+                outer: ring(p.outer),
+                ...(p.holes && p.holes.length > 0 ? { holes: p.holes.map(ring) } : {}),
+            })),
+        })),
+        importParams: f.importParams ? { ...f.importParams } : undefined,
+    };
+}
+
+/**
  * A polygon zone that swaps the car's layer when its centre enters.
  * - `ramp`: typically paired with a jump (story 7.4 uses launchZVelocity)
  * - `portal`: instant layer swap (tunnel mouths, etc.)
@@ -382,8 +418,14 @@ export class EditorState {
                 ? this.seamOverrides.map(o => ({ ...o }))
                 : undefined,
             deepBackground: this.deepBackground ? { ...this.deepBackground } : undefined,
+            // P131 — quantize sliced-model slice coords to 4 decimals on
+            // serialize (visually lossless vs the 256px source, ~halves
+            // the bytes). Mountains clone unchanged. Retroactively shrinks
+            // existing model tracks on their next save.
             terrainFeatures: this.terrainFeatures.length > 0
-                ? this.terrainFeatures.map(cloneTerrainFeature)
+                ? this.terrainFeatures.map(t => t.kind === 'model'
+                    ? quantizeSlicedModelFeature(t)
+                    : cloneTerrainFeature(t))
                 : undefined,
             backgroundLayers: this.backgroundLayers.length > 0
                 ? this.backgroundLayers.map(b => ({ ...b }))
