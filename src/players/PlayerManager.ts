@@ -10,6 +10,9 @@ import Session from "../components/Session/Session";
 import { BestLapEntry, SessionClient, SessionSnapshot } from "../net/SessionClient";
 
 const MIGRATION_FLAG_KEY = 'swaytrace.migrated.bestLap';
+// P130 — separate one-shot flag so the legacy-key PRUNE runs once even
+// for users who already migrated under the old (upload-only) code.
+const LEGACY_CLEAN_FLAG_KEY = 'swaytrace.cleaned.legacyBestLaps';
 const STALE_REMOTE_MS = 3000;
 
 export interface LapTimingResult {
@@ -404,10 +407,25 @@ export class PlayerManager {
 
     /**
      * One-shot localStorage → server upload for the legacy
-     * `bestLap_ms__*` / `bestLap_path__*` entries. Runs once per
-     * sessionStorage (gated by the migration flag), and only when the
-     * server hasn't already seen this session before — so re-installing
-     * the app on a fresh tab keeps the original-tab's best laps.
+     * `bestLap_ms__*` / `bestLap_path__*` entries, followed by a prune
+     * of ALL legacy best-lap keys.
+     *
+     * P130 — the original migration uploaded the entries but never
+     * deleted them, so a downsampled ghost path (~30-50 KB) per track ×
+     * player-session accumulated unbounded in localStorage — measured at
+     * ~4.3 MB (130 entries) of a 4.99 MB quota on one user, the #1
+     * consumer and the cause of "browser storage is full" on track save.
+     * The keys are pure legacy data: nothing in the current (server-
+     * backed) code writes or reads them outside this migration.
+     *
+     * Behaviour:
+     * - First genuine migration (no flag, server returned no laps):
+     *   upload every legacy entry, exactly as before.
+     * - Then ALWAYS prune the legacy keys. The prune also runs for users
+     *   who migrated under the old code (flag already set) — gated by a
+     *   separate one-shot `LEGACY_CLEAN_FLAG_KEY` so they reclaim the
+     *   space too. No re-upload in that case: the server is already
+     *   authoritative (the prior session uploaded them).
      */
     private maybeMigrateLegacyBestLaps(): void {
         if (!this.sessionClient) return;
@@ -418,41 +436,71 @@ export class PlayerManager {
         } catch {
             return;
         }
-        if (storage.getItem(MIGRATION_FLAG_KEY)) return;
-        if (this.bestLapCache.size > 0) {
-            storage.setItem(MIGRATION_FLAG_KEY, '1');
-            return;
+        // One-shot: once cleaned, there's nothing left to do.
+        if (storage.getItem(LEGACY_CLEAN_FLAG_KEY)) return;
+
+        const alreadyMigrated = !!storage.getItem(MIGRATION_FLAG_KEY);
+        const serverHadLaps = this.bestLapCache.size > 0;
+
+        // Upload only on a genuine first migration — preserves the old
+        // guard (don't re-upload stale local data over good server laps).
+        if (!alreadyMigrated && !serverHadLaps) {
+            const msPrefix = 'bestLap_ms__';
+            const pathPrefix = 'bestLap_path__';
+            for (let i = 0; i < storage.length; i++) {
+                const key = storage.key(i);
+                if (!key || !key.startsWith(msPrefix)) continue;
+                const rest = key.slice(msPrefix.length);
+                const sepIdx = rest.lastIndexOf('__');
+                if (sepIdx < 0) continue;
+                const trackName = rest.slice(0, sepIdx);
+                const ms = parseInt(storage.getItem(key) ?? '', 10);
+                if (!Number.isFinite(ms) || ms <= 0) continue;
+                const pathRaw = storage.getItem(`${pathPrefix}${rest}`);
+                let path: Array<[number, number]> = [];
+                try { if (pathRaw) path = JSON.parse(pathRaw); } catch { /* ignore */ }
+                const entry: BestLapEntry = {
+                    trackId: trackName,
+                    bestMs: ms,
+                    pathDownsampled: path,
+                    ghostFrames: [],
+                    updatedAt: Date.now(),
+                };
+                this.bestLapCache.set(trackName, entry);
+                this.sessionClient.saveBestLap({
+                    trackId: trackName,
+                    bestMs: ms,
+                    pathDownsampled: path,
+                    ghostFrames: [],
+                }).catch((err) => console.warn('legacy best-lap migration POST failed', err));
+            }
         }
-        const msPrefix = 'bestLap_ms__';
-        const pathPrefix = 'bestLap_path__';
+
+        this.pruneLegacyBestLapKeys(storage);
+        storage.setItem(MIGRATION_FLAG_KEY, '1');
+        storage.setItem(LEGACY_CLEAN_FLAG_KEY, '1');
+    }
+
+    /**
+     * P130 — remove every legacy best-lap localStorage key
+     * (`bestLap_ms__*`, `bestLap_path__*`, and the older `lap_best_*`
+     * which nothing references anymore). Collect-then-delete so we don't
+     * mutate the store while indexing it by `key(i)`. Returns the count
+     * removed (for tests / diagnostics).
+     */
+    private pruneLegacyBestLapKeys(storage: Storage): number {
+        const doomed: string[] = [];
         for (let i = 0; i < storage.length; i++) {
             const key = storage.key(i);
-            if (!key || !key.startsWith(msPrefix)) continue;
-            const rest = key.slice(msPrefix.length);
-            const sepIdx = rest.lastIndexOf('__');
-            if (sepIdx < 0) continue;
-            const trackName = rest.slice(0, sepIdx);
-            const ms = parseInt(storage.getItem(key) ?? '', 10);
-            if (!Number.isFinite(ms) || ms <= 0) continue;
-            const pathRaw = storage.getItem(`${pathPrefix}${rest}`);
-            let path: Array<[number, number]> = [];
-            try { if (pathRaw) path = JSON.parse(pathRaw); } catch { /* ignore */ }
-            const entry: BestLapEntry = {
-                trackId: trackName,
-                bestMs: ms,
-                pathDownsampled: path,
-                ghostFrames: [],
-                updatedAt: Date.now(),
-            };
-            this.bestLapCache.set(trackName, entry);
-            this.sessionClient.saveBestLap({
-                trackId: trackName,
-                bestMs: ms,
-                pathDownsampled: path,
-                ghostFrames: [],
-            }).catch((err) => console.warn('legacy best-lap migration POST failed', err));
+            if (!key) continue;
+            if (key.startsWith('bestLap_ms__')
+                || key.startsWith('bestLap_path__')
+                || key.startsWith('lap_best_')) {
+                doomed.push(key);
+            }
         }
-        storage.setItem(MIGRATION_FLAG_KEY, '1');
+        for (const key of doomed) storage.removeItem(key);
+        return doomed.length;
     }
 
     private downsample(points: Array<{x: number, y: number}>): Array<[number, number]> {
