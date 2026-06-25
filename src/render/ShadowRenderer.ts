@@ -23,6 +23,7 @@ import { liveDebug } from '../debug/LiveDebugStream';
 import { featureBottomLayer, featureFootprintRadius, featureTopLayer } from '../editor/terrainFeatureUtil';
 import { convexHull } from './convexHull';
 import { rampCarShadowSweep } from './rampCarShadow';
+import { ShadowMask } from './ShadowMask';
 
 // Buddy-class back-ref. Same pattern as TrackLifecycle / GameLoopDriver.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -162,8 +163,16 @@ export class ShadowRenderer {
         // ticking). Dropping the cache restores smooth motion; the
         // cull keeps per-frame cost down by skipping casters whose
         // projected silhouettes can't reach the visible viewport.
+        // E49 — monotonic-darken mask. Anchor ellipses and the car sweep are
+        // each one internally-same-winding group (safe to batch in one fill).
+        // Every metaball/model blob and every bridge chunk is its OWN caster
+        // (pushed into `casterPaths`) so cross-caster overlaps union via
+        // source-over instead of cancelling under a shared nonzero fill — the
+        // old shared `polygonsPath` mixed d3-contour blobs (right-hand-rule)
+        // with chunker rings (other winding), so opposite-wound overlaps holed
+        // the mask → "negative shadow" lightening the under-bridge band.
         const ellipsesPath = new Path2D();
-        const polygonsPath = new Path2D();
+        const casterPaths: Path2D[] = [];
         const dynamicPath = new Path2D();
         let staticAdded = false;
         let added = false;
@@ -224,7 +233,11 @@ export class ShadowRenderer {
                 if (rMaxX < viewMinX || rMinX > viewMaxX) { mShC++; continue; }
                 if (rMaxY < viewMinY || rMinY > viewMaxY) { mShC++; continue; }
                 const path = this.s.getOrBuildBlobPath(blob);
-                polygonsPath.addPath(path, new DOMMatrix([1, 0, 0, 1, offX, offY]));
+                // E49 — one caster per blob (its own holes render via its own
+                // winding); never merged with other casters' silhouettes.
+                const bp = new Path2D();
+                bp.addPath(path, new DOMMatrix([1, 0, 0, 1, offX, offY]));
+                casterPaths.push(bp);
                 staticAdded = true;
                 mShN++; mShV += blob.polygon.length;
             }
@@ -244,6 +257,12 @@ export class ShadowRenderer {
             if (cLayer <= L) continue;
             const offX = sx * (cLayer - L) * HEIGHT_PER_LAYER;
             const offY = sy * (cLayer - L) * HEIGHT_PER_LAYER;
+            // E49 — one caster per chunk. All of this chunk's rings (outer +
+            // its own holes) go into a single Path2D so its donut renders via
+            // its own winding, but it never shares a fill with a blob or
+            // another chunk → no cross-caster winding cancellation.
+            const chunkPath = new Path2D();
+            let chunkHasRing = false;
             for (const ring of extras[i]) {
                 if (ring.length < 3) continue;
                 let rMinX = Infinity, rMinY = Infinity, rMaxX = -Infinity, rMaxY = -Infinity;
@@ -255,11 +274,15 @@ export class ShadowRenderer {
                 }
                 if (rMaxX < viewMinX || rMinX > viewMaxX) continue;
                 if (rMaxY < viewMinY || rMinY > viewMaxY) continue;
-                polygonsPath.moveTo(ring[0][0] + offX, ring[0][1] + offY);
+                chunkPath.moveTo(ring[0][0] + offX, ring[0][1] + offY);
                 for (let j = 1; j < ring.length; j++) {
-                    polygonsPath.lineTo(ring[j][0] + offX, ring[j][1] + offY);
+                    chunkPath.lineTo(ring[j][0] + offX, ring[j][1] + offY);
                 }
-                polygonsPath.closePath();
+                chunkPath.closePath();
+                chunkHasRing = true;
+            }
+            if (chunkHasRing) {
+                casterPaths.push(chunkPath);
                 staticAdded = true;
             }
         }
@@ -328,25 +351,24 @@ export class ShadowRenderer {
         }
 
         if (added) {
-            // P031 — three source-over fills (ellipses, polygons, cars).
-            // Each Path2D has internally consistent winding so nonzero
-            // fill produces solid black per shape; overlapping black
-            // pixels stay black under source-over (idempotent). The
-            // earlier "one combined Path2D" approach (P027) put
-            // mountain ellipses and bridge polygons under the same
-            // nonzero fill — opposite windings cancelled at their
-            // overlap, leaving visible "hole punch" gaps in the shadow.
-            sctx.globalCompositeOperation = 'source-over';
-            sctx.fill(ellipsesPath);
-            sctx.fill(polygonsPath);
-            sctx.fill(dynamicPath);
+            // E49 — ShadowMask monotonic-darken contract. Each caster is its
+            // own source-over black fill: the anchor ellipses (one same-winding
+            // group), then every blob and every chunk individually, then the
+            // car sweep. Cross-caster overlaps union (idempotent black) instead
+            // of cancelling. This generalises the P027→P031 "which paths may
+            // share a fill" band-aids: NO distinct casters ever share a fill,
+            // so the under-bridge "negative shadow" (a prop-on-bridge blob
+            // winding-cancelling against the bridge chunk) cannot occur.
+            const mask = new ShadowMask(sctx);
+            mask.addCaster(ellipsesPath); // empty path → harmless no-op fill
+            mask.addCasters(casterPaths); // one fill per blob / per chunk
+            mask.addCaster(dynamicPath);
             // 5. Clip the shadow union to the road shape. destination-in
             //    keeps the existing destination only where the new shape
             //    (the road mask) covers it.
-            sctx.globalCompositeOperation = 'destination-in';
             // S43.3 — the road mask is content-AABB-sized; draw at its
             // world origin so the clip lands where the road actually is.
-            sctx.drawImage(surface.canvas, surface.originX, surface.originY);
+            mask.clipTo(surface.canvas, surface.originX, surface.originY);
             // 6. Composite shadow mask back with multiply + a single
             //    global alpha (= shadow strength). In GL-chain mode the
             //    mask becomes a multiply quad (the mask canvas is

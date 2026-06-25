@@ -2,18 +2,24 @@
  * Probe E49 — shadow masks darken MONOTONICALLY: overlapping caster
  * silhouettes must never produce a lighter pixel than either caster alone.
  *
- * Part 1 (this story, S49.1) — PRINCIPLE + not-vacuous control, on a real
- * browser canvas, independent of scene geometry:
+ * PRINCIPLE + not-vacuous control, on a real browser canvas, independent of
+ * scene geometry:
  *
  *   Two overlapping squares of OPPOSITE winding.
  *     - per-caster source-over fills (the ShadowMask contract) → the overlap
  *       stays fully black (monotonic). PASS condition.
  *     - one batched nonzero fill of both (the legacy bug) → the overlap is a
- *       HOLE (transparent). This is the "negative shadow" mechanism; we assert
- *       it holes so the monotonic check above is proven NOT vacuous.
+ *       HOLE (transparent). This is the EXACT "negative shadow" mechanism the
+ *       receiver pass hit when it batched blob + chunk silhouettes into one
+ *       nonzero fill; we assert it holes so the monotonic check is NOT vacuous.
  *
- * Part 2 (S49.2) extends this probe with the real prop-on-bridge composite so
- * the end-to-end receiver pass is shown to obey the same invariant.
+ * This reproduces and locks the mechanism deterministically. The receiver pass
+ * (ShadowRenderer.drawShadowsForReceiver) now fills every blob and chunk as its
+ * own source-over caster (ShadowMask), so it inherits this guarantee — see the
+ * ShadowMask unit test for the "one source-over fill per caster" contract. An
+ * end-to-end prop-on-bridge scene assertion was attempted but full-composite
+ * screen sampling is confounded by the prop's own body + lamps + road-clipping
+ * (see E49 NOTES); the live visual check is a user gameplay item.
  */
 
 export async function run({ page }) {
