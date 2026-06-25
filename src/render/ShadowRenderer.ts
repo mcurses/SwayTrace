@@ -714,7 +714,7 @@ export class ShadowRenderer {
         // h=0 — keeps the polygon valid instead of leaving holes that
         // confuse Canvas2D's even-odd fill.
         const tracePolygon = (
-            ctxLocal: CanvasRenderingContext2D,
+            ctxLocal: CanvasPath,
             vertsWorld: (i: number) => [number, number],
             count: number,
             casterLayer: number,
@@ -746,7 +746,28 @@ export class ShadowRenderer {
         ctx.closePath();
         ctx.clip();
 
-        ctx.beginPath();
+        // E49 — accumulate ramp-shadow casters into the monotonic-darken
+        // ShadowMask, exactly like the flat receiver pass, instead of one
+        // shared nonzero fill on the main ctx. Each caster (mountain disk,
+        // blob, chunk, car) is traced into its OWN screen-space Path2D and
+        // unioned via source-over black, so overlapping casters of differing
+        // winding can never cancel into a hole on the warp surface. The single
+        // multiply composite (below) is clipped to the warp by the ctx clip.
+        if (!this.s.shadowCanvas
+            || this.s.shadowCanvas.width !== this.s.canvasSizeRef.width
+            || this.s.shadowCanvas.height !== this.s.canvasSizeRef.height
+        ) {
+            this.s.shadowCanvas = document.createElement('canvas');
+            this.s.shadowCanvas.width = this.s.canvasSizeRef.width;
+            this.s.shadowCanvas.height = this.s.canvasSizeRef.height;
+        }
+        const sctx = this.s.shadowCanvas.getContext('2d');
+        if (!sctx) { ctx.restore(); return; }
+        // Traced coords are screen-space (warpScreen), so the mask is at
+        // identity. Clear any prior pass's content.
+        sctx.setTransform(1, 0, 0, 1, 0, 0);
+        sctx.clearRect(0, 0, this.s.shadowCanvas.width, this.s.shadowCanvas.height);
+        const mask = new ShadowMask(sctx);
         let added = false;
 
         // ── 1. Mountains ──
@@ -775,15 +796,16 @@ export class ShadowRenderer {
             const tCut = Math.max(0, Math.min(1, (L_recv_center - baseL) / featureSpan));
             const cutRadius = baseRadius * (1 - 0.75 * tCut);
             if (cutRadius > 0) {
+                const cp = new Path2D();
                 if (tracePolygon(
-                    ctx,
+                    cp,
                     (i) => {
                         const theta = (i / ELLIPSE_SAMPLES) * Math.PI * 2;
                         return [f.x + cutRadius * Math.cos(theta), f.y + cutRadius * Math.sin(theta) * 0.7];
                     },
                     ELLIPSE_SAMPLES,
                     baseL,
-                )) added = true;
+                )) { mask.addCaster(cp); added = true; }
             }
         }
         // P039 — Project each metaball blob whose layer > the ramp's
@@ -811,12 +833,13 @@ export class ShadowRenderer {
                 const a = blob.aabb;
                 if (a[2] + padX < warpMinX || a[0] - padX > warpMaxX) { mRampC++; continue; }
                 if (a[3] + padY < warpMinY || a[1] - padY > warpMaxY) { mRampC++; continue; }
+                const cp = new Path2D();
                 if (tracePolygon(
-                    ctx,
+                    cp,
                     (i) => [poly[i][0], poly[i][1]],
                     poly.length,
                     blobLayer,
-                )) added = true;
+                )) { mask.addCaster(cp); added = true; }
                 mRampN++; mRampV += poly.length;
             }
         }
@@ -845,6 +868,11 @@ export class ShadowRenderer {
             const chunkHeight = (cLayer - minRampLayer) * HEIGHT_PER_LAYER;
             const padCx = Math.abs(lightDirX) * chunkHeight;
             const padCy = Math.abs(lightDirY) * chunkHeight;
+            // E49 — one caster per chunk (all its rings) so its donut renders
+            // via its own winding but it never shares a fill with another
+            // chunk or a blob.
+            const chunkPath = new Path2D();
+            let chunkAdded = false;
             for (const ring of extras[ci]) {
                 if (ring.length < 3) continue;
                 // Per-ring AABB cull. A chunk polygon can be 100+
@@ -859,8 +887,9 @@ export class ShadowRenderer {
                 }
                 if (rMaxX + padCx < warpMinX || rMinX - padCx > warpMaxX) continue;
                 if (rMaxY + padCy < warpMinY || rMinY - padCy > warpMaxY) continue;
-                if (tracePolygon(ctx, (i) => [ring[i][0], ring[i][1]], ring.length, cLayer)) added = true;
+                if (tracePolygon(chunkPath, (i) => [ring[i][0], ring[i][1]], ring.length, cLayer)) chunkAdded = true;
             }
+            if (chunkAdded) { mask.addCaster(chunkPath); added = true; }
         }
 
         // ── 3. Cars ──
@@ -892,6 +921,10 @@ export class ShadowRenderer {
                 const corners: Array<[number, number]> = [
                     [-w, -len], [w, -len], [w, len], [-w, len],
                 ];
+                // E49 — one caster per car: the stamp sweep (all same winding)
+                // unions into a single source-over fill.
+                const carPath = new Path2D();
+                let carAdded = false;
                 for (let s = 0; s <= CAR_STAMP_STEPS; s++) {
                     const tau = s / CAR_STAMP_STEPS;
                     const cx = car.position.x + maxOffX * tau;
@@ -901,27 +934,32 @@ export class ShadowRenderer {
                     // than letting tracePolygon do it), so cast at the
                     // ramp's surface layer (height 0 ⇒ no extra shift).
                     if (tracePolygon(
-                        ctx,
+                        carPath,
                         (i) => [
                             cx + corners[i][0] * cosA - corners[i][1] * sinA,
                             cy + corners[i][0] * sinA + corners[i][1] * cosA,
                         ],
                         4,
                         recvLayer(tFor(cx, cy)),
-                    )) added = true;
+                    )) carAdded = true;
                 }
+                if (carAdded) { mask.addCaster(carPath); added = true; }
             }
         }
 
         if (added) {
+            // Single multiply composite of the accumulated mask, clipped to
+            // the warp by the active ctx clip. ctx is at identity here and the
+            // mask is screen-space, so blit at identity. Compositing the union
+            // ONCE (rather than per-caster multiply) keeps overlaps from
+            // double-darkening — the mask already unioned them at full black.
+            // Same shadow strength as drawShadowsForReceiver (0.45) scaled by
+            // the current layer alpha (carries any bridge fade applied to the
+            // HIGH chunk's pass) and the day-cycle shadow-strength modifier
+            // (E21 — softer night shadows).
             ctx.globalCompositeOperation = 'multiply';
-            // Same shadow strength as drawShadowsForReceiver (0.45)
-            // scaled by the current layer alpha (carries any bridge
-            // fade applied to the HIGH chunk's pass) and the day-cycle
-            // shadow-strength modifier (E21 — softer night shadows).
             ctx.globalAlpha = 0.45 * layerAlpha * this.s.frameShadowStrength;
-            ctx.fillStyle = 'rgba(0, 0, 0, 1)';
-            ctx.fill();
+            ctx.drawImage(this.s.shadowCanvas, 0, 0);
         }
         ctx.restore();
     }
