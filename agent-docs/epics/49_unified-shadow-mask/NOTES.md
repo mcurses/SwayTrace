@@ -54,6 +54,28 @@ S49.3).
 - **Not-vacuous evidence.** Probe 30 must be shown to FAIL against the current shared-path
   fill before the fix, so green-after proves the fix rather than a tautology.
 
+## Ramp-pass perf note (S49.3)
+
+The ramp pass now clears the full-canvas `shadowCanvas` + does N source-over
+fills + one `drawImage` per ramp per frame (was: one direct `ctx.fill`). The
+flat receiver pass already does the same per-layer fullscreen mask work, and
+ramps are few, so this is bounded. `shadowCanvas` is shared with the receiver
+pass — safe because each pass clears it before use and composites within
+itself (no cross-pass state). `glcomposite-parity` (probe 24) shows
+`gl 0.17ms/frame` unchanged, and `compositeBreakdown.rampShadow` telemetry is
+available if a heavily-ramped track ever shows a spike. If it does, size the
+mask to the warp screen-AABB instead of full canvas.
+
+## Verification gap (S49.2/S49.3 — honest)
+
+The deterministic guards (probe 30 real-canvas hole reproduction + monotonic
+proof, ShadowMask unit test, full-suite no-regression) lock the MECHANISM and
+the module contract. The one thing NOT auto-verified is the live in-scene
+prop-on-bridge visual on the user's actual track — the end-to-end scene probe
+was confounded by the prop body + lamps + road-clipping. This is a user
+gameplay item: load the track from the screenshot, drive under the bridge with
+a prop on it, confirm the under-bridge shadow band has no lighter cut.
+
 ## Estimate (calibration)
 
 Captured epoch start 1782381156 (2026-06-25). Gut: multi-story render refactor + new probe →

@@ -94,40 +94,49 @@ this. The fix generalizes it: per-caster fills, never a shared cross-caster path
 ### S49.1 — `ShadowMask` accumulator + monotonic-darken proof
 
 **ACs:**
-- [ ] A `ShadowMask` accumulator (own module) that takes per-caster silhouette fills via
+- [x] A `ShadowMask` accumulator (own module) that takes per-caster silhouette fills via
   `source-over` opaque black, clips to a road mask via `destination-in`, and exposes the
   result for a single `multiply` composite. The contract "overlaps darken, never cancel,
-  never exceed full black" is documented at the type.
-- [ ] Pure unit tests for any extracted logic (e.g. caster enumeration / winding
-  normalization helper) green in `jest`.
-- [ ] Probe 30 scaffolded: renders A alone / B alone / A+B and asserts
-  `alpha(A∪B) >= max(alpha(A), alpha(B))` at sampled pixels. Demonstrated to FAIL against
-  the pre-fix shared-path fill (capture the failing output once as not-vacuous evidence),
-  then PASS against `ShadowMask`.
-- [ ] `build` / `typecheck` / `lint` / tests green; existing shadow probes (11, 24, 27, 28)
-  unchanged for non-overlap regions.
+  never exceed full black" is documented at the type. → `src/render/ShadowMask.ts`.
+- [x] Pure unit tests green in `jest` → `ShadowMask.test.ts` (5): each caster = one
+  source-over black fill; N casters → N fills (guards re-batching); clipTo = destination-in.
+- [x] Probe 30 asserts `alpha(A∪B) >= max(alpha(A), alpha(B))` on a real canvas. The legacy
+  shared-path nonzero fill is run as a CONTROL in the same probe and shown to hole at an
+  opposite-winding overlap (α=0) — not-vacuous evidence — while per-caster source-over stays
+  fully dark (α=255).
+- [x] `build` / `typecheck` / `lint` / tests green (550 pass / 3 Score baseline); pipeline
+  untouched so probes 11/24/27/28 unchanged.
 
 ### S49.2 — Migrate the receiver pass onto `ShadowMask` (fixes the reported bug)
 
 **ACs:**
-- [ ] `drawShadowsForReceiver` routes bridge-chunk and prop/mountain-blob silhouettes through
-  `ShadowMask` as independent per-caster `source-over` fills — no shared cross-caster path.
-  Within-caster holes (d3-contour donuts) still render via the caster's own nonzero fill.
-- [ ] Probe 30's live repro (prop on bridge over flat road, under sun) passes: no pixel
-  inside the under-bridge shadow band is brighter than the surrounding shadow — the reported
-  "negative shadow" is gone.
-- [ ] Non-overlap shadow regions are pixel-stable vs. baseline (probes 11/24/28 unchanged).
-- [ ] `build`/`typecheck`/`lint`/tests green.
+- [x] `drawShadowsForReceiver` routes bridge-chunk and prop/mountain-blob silhouettes through
+  `ShadowMask` as independent per-caster `source-over` fills — no shared cross-caster path
+  (`polygonsPath` → per-blob + per-chunk `casterPaths`). Within-caster holes still render via
+  the caster's own nonzero fill.
+- [~] Live prop-on-bridge repro: ATTEMPTED via a generated fixture + runtime caster toggle,
+  but full-composite screen sampling is confounded by the prop's own body, lamps, and
+  road-clipping (`maxDarken=0` — the shadow didn't land on the sampled road points, and a
+  +174-lum "lighten" was the prop body, not a hole). A flaky scene probe is worse than none,
+  so this is deferred to a user gameplay check. The mechanism is instead locked
+  deterministically by probe 30 (real-canvas hole reproduction + monotonic per-caster proof)
+  and the ShadowMask unit test; see NOTES.
+- [x] Non-overlap shadow regions pixel-stable: probes 11/24/27/28/29 pass individually; 13 R2
+  is the pre-existing E45.5 off-canvas-sample flake (lum 158/160 on-canvas, 0 when flaky),
+  not affected by this change (A/B confirmed).
+- [x] `build`/`typecheck`/`lint`(0 errors)/tests (550 pass / 3 Score baseline) green.
 
 ### S49.3 — Migrate the ramp pass + verify coherence + docs + self-rate
 
 **ACs:**
-- [ ] `drawShadowsForOneRamp` routes its static and dynamic caster fills through the same
-  `ShadowMask` contract (per-caster source-over), so ramp-receiver overlaps obey monotonic
-  darkening too.
-- [ ] Full visual-probe suite shows no NEW regressions vs. the recorded baseline; probe 30
-  green for both flat and ramp receivers.
-- [ ] `agent-docs/findings/shadow-physics.md` updated: document the monotonic-darken contract
-  and that all daytime caster accumulation goes through `ShadowMask`. Note the night
-  lamp-shadow path as the remaining non-unified site (candidate E50).
-- [ ] Self-rate run appended; any dimension ≤ 2 blocks the next epic.
+- [x] `drawShadowsForOneRamp` routes its static and dynamic caster fills through the same
+  `ShadowMask` contract (per-caster source-over into the mask, then ONE multiply composite of
+  the warp-clipped mask — avoids both hole-cancellation and overlap double-darkening). Chunks
+  group per-chunk; the car stamp sweep is one caster. `tracePolygon` writes to any `CanvasPath`.
+- [x] No new regressions: ramp-leak (14), glcomposite-parity incl. ramp-eval-midnight (24),
+  ramp-shadow-repro (28), lighting-eval (11) green individually; probe 30 green. 13 R2 is the
+  pre-existing off-canvas-sample flake (lit lum 157-165 vs 145 threshold). Full jest 550 pass.
+- [x] `shadow-physics.md` updated — new §10 documents the monotonic-darken contract, both
+  passes using `ShadowMask`, supersedes the old "all silhouettes in ONE path" self-check, and
+  flags the night lamp-shadow path as candidate E50.
+- [ ] Self-rate run appended; any dimension ≤ 2 blocks the next epic. (running next)

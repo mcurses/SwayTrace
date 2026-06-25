@@ -371,7 +371,10 @@ Before writing code, the implementer (me) must answer:
 
 1. Does the shadow pass run for EVERY road layer, not just one?
 2. Are caster heights computed RELATIVE TO THE RECEIVER's layer?
-3. Are all silhouettes added to ONE path so the union is automatic?
+3. ~~Are all silhouettes added to ONE path so the union is automatic?~~
+   **SUPERSEDED by E49 (§10): batching DISTINCT casters into one path and
+   filling with a winding rule is the ROOT CAUSE of the recurring "negative
+   shadow". Each caster now gets its OWN source-over fill.**
 4. Is the road's surface canvas drawn under the receiver's perspective
    transform on the shadow canvas (so the alpha mask aligns
    correctly with the visible road in screen coords)?
@@ -383,3 +386,48 @@ Before writing code, the implementer (me) must answer:
    rendering (rings, trails) draws at the right factor / alpha?
 
 If any answer is "no", the implementation is wrong.
+
+## 10. The monotonic-darken contract (E49, 2026-06-25)
+
+**Invariant:** a shadow can only ever DARKEN. Two overlapping shadows are no
+lighter than either alone. Nothing a shadow does may ever LIGHTEN a pixel.
+
+**Why it was needed.** The recurring "negative shadow under bridges" (a prop
+on a bridge casting a *lighter* cut into the already-dark under-bridge band)
+was caused by §9-item-3: distinct casters (d3-contour mountain/model blobs,
+chunker bridge rings, car sweeps) were accumulated into one shared `Path2D`
+and filled with a winding rule (nonzero in the receiver pass, also nonzero in
+the ramp pass). Those casters do NOT share a winding convention, so an
+opposite-wound overlap summed to winding 0 → an unfilled HOLE → "negative
+shadow". A decade of band-aids (P027 combine, P031 split-into-3, P040 anchor,
+P098 lamp proportional alpha, E48 receiver/ramp suppression) were all this
+same root cause, fought by hand-partitioning which casters may share a fill.
+
+**The fix (`src/render/ShadowMask.ts`).** Every caster silhouette is
+rasterised INDEPENDENTLY as opaque black via `source-over`. source-over(black
+over black) is idempotent and source-over(black over transparent) is just
+black → overlaps can never cancel and never exceed full black, REGARDLESS of
+winding. Winding still applies WITHIN one caster (a d3-contour donut's outer
+ring + its own holes) — that's the legitimate use. The accumulated mask is
+clipped to the road (`destination-in`) and composited ONCE with `multiply`.
+
+**Both daytime passes use it:** `drawShadowsForReceiver` (flat layers) and
+`drawShadowsForOneRamp` (tilted warp). The ramp pass also switched from a
+direct per-path fill on the main ctx to a mask + single multiply composite,
+so overlaps neither cancel (source-over) nor double-darken (one composite).
+
+**Updated self-checks** (replace §9-item-3): *Is every distinct caster filled
+on its own (source-over black), never batched with another caster into a
+winding-sensitive fill? Is the union composited exactly once (multiply)?*
+
+**Not yet unified (candidate E50):** the NIGHT lamp-shadow path
+(`applyCarShadowToLitCanvas`, `destination-out` carve of the lit canvas,
+P098/P100) is a different model (subtracting light, not adding darkness) and
+keeps its own proportional-alpha workaround.
+
+**Guard:** probe 30 (`30-shadow-monotonic`) reproduces the winding-cancel
+hole on a real canvas (batched-nonzero α=0) and proves per-caster source-over
+stays solid (α=255); `ShadowMask.test.ts` locks "one source-over fill per
+caster". A live prop-on-bridge scene assertion was attempted but
+full-composite sampling is confounded by the prop body + lamps + road-clip —
+deferred to a user visual check (see E49 NOTES).
