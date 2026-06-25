@@ -3,23 +3,45 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** 48_ramp-car-shadow — 2026-06-13
+**Source epic:** 49_unified-shadow-mask — 2026-06-25
 
-- [ ] **Gameplay verification (E48, ramp car shadow — CRITICAL).** Drive the ramp both directions (wh00p is ideal — multi-layer ramps in both directions accessible both ways). Park the car at various points on the ramp (entry, mid, exit, coming back down) and confirm the shadow is SHORT and ATTACHED (not a long detached streak, not inverted where it overlaps edge/bridge shadows). Cross-check with probe 28 screenshots if visual feel is uncertain. Probes prove pixels; your eyes validate feel.
-- [x] **Decide next epic scope.** DECIDED 2026-06-25 (user): **E49 = unified-shadow-mask** —
-  a recurring "negative/XOR shadow under bridges" bug (prop on a bridge casts a lighter cut
-  into the already-dark under-bridge band) was traced to winding-rule cancellation in the
-  daytime shadow-mask fill (shared `polygonsPath` mixes bridge chunks + d3-contour blobs).
-  User chose the structural fix over a targeted patch: a `ShadowMask` accumulator with a
-  monotonic-darken contract (per-caster `source-over` black) used by both daytime cast
-  passes. See `epics/49_unified-shadow-mask/STORIES.md`. The other scope options (A–E) remain
-  available as future epics.
+## Agent-executable follow-ups
 
-## User follow-ups (not agent-executable)
+- [ ] **Close the E49 end-to-end guard (optional, recommended).** Add a small testability
+  hook (e.g. `AgentFacade.dumpReceiverShadowMask(layer)` returning the isolated layer-0
+  shadow mask canvas) and a probe that places a prop on a bridge and asserts the mask has no
+  hole where the prop blob overlaps the bridge chunk. This is the robust end-to-end
+  regression guard that probe 30 (mechanism-level) + unit tests don't fully cover, without
+  the full-composite confounds (prop body / lamps / road-clip) that defeated the first attempt.
+- [ ] **Consider E50: unify the night lamp-shadow path.** `applyCarShadowToLitCanvas`
+  (`destination-out` carve of the lit canvas, P098/P100 proportional-alpha workaround) is the
+  one remaining shadow site NOT under the ShadowMask monotonic-darken contract. Different
+  model (subtracting light, not adding darkness) — scope it deliberately.
 
-- [ ] **Gameplay verification (E47, ramp-transition rendering — CRITICAL).** Load wh00p or a custom track with multi-layer ramps accessible in both directions. Drive up a 0→2 ramp and confirm the car stays ON the ramp (no flying above). Drive back down the 2→0 ramp and confirm the car stays ON the ramp (no clipping under — this was the original bug). Check the car shadow at both low and high renderLayer points (mid-ramp) — it should track the car height smoothly, not jump. Probes 24/26/27 all pass; your drive validates the feel.
-- [ ] **User real-device Safari run (E44.5 open question, CRITICAL for v2 gate).** Drive on target iPhone with `?debug=1`. Load autofig8 (multi-layer), drive for 30s at steady state. Open Safari DevTools (USB-connected), call `window.__SWAYTRACE_AGENT__.dumpCanvasMemory()` in console. Capture compositeBreakdown object. Compare `glMs` (chain ON, default) vs `composite` field. Repeat with `?glcomposite=0` to isolate GL chain cost. If glMs win > 20% on Safari, v2 (full-GL main canvas) is justified.
-- [ ] **User gameplay verification (E46, car occlusion + environment fade — carried forward).** Load wh00p or a custom track. Place a 3D model or bridge on layer 5+ with the car normally on layer 0. Drive under the structure. Confirm: car is occluded by higher layers (hidden), but shows through bridge fade (semi-transparent). No pop/flicker on transitions. Probes prove pixels; you validate feel.
-- [ ] **User gameplay verification (E45, model-slicer placement — carried forward).** Load wh00p or a custom track. Place a sliced model feature via the import dialog. Drive near the feature. Confirm: no pop/flicker on layer transitions, proper shadow behavior with ramps, natural blending with mountains. E45 visual probes are green, but your gameplay eyes validate the feel.
-- [ ] **User gameplay verification (E41.6, deferred — carried forward).** Load wh00p. Drive curved bridge sections near (5430, 2200) and (5847, 3559). Confirm seam visuals are clean (no floating triangles, no popping, smooth transitions).
-- [ ] **iPhone canvas-memory check (E43, carried forward).** Same drive session as Safari glMs run: call `dumpCanvasMemory()` and compare against agent-docs/findings/canvas-memory.md (−75%/−72.7% reductions locally; verify on target device).
+## User gameplay verification (not agent-executable)
+
+- [ ] **E49 unified-shadow-mask (NEW, the reported bug).** Load the track from the bug report
+  (a multi-layer track with a prop/mountain sitting ON a bridge). Drive under that bridge.
+  Confirm the under-bridge shadow band is uniformly dark — **NO lighter cut where the prop's
+  silhouette overlaps the already-dark band**. The "negative shadow" should be gone. Probe 30
+  proves the pixels are monotonic; your eyes confirm the gap closure on the real scene.
+- [ ] **E48 ramp car shadow (CRITICAL).** Drive the ramp both directions (wh00p ideal). Park
+  at entry/mid/exit/coming-back-down. Confirm the shadow is SHORT and ATTACHED (no long
+  detached streak, no inversion where it overlaps edge/bridge shadows). Cross-check probe 28
+  screenshots if unsure.
+- [ ] **E47 ramp-transition rendering (CRITICAL).** Multi-layer ramp track, both directions.
+  Drive up a 0→2 ramp (car stays ON the ramp, no flying above) and back down 2→0 (no clipping
+  under). Check the shadow tracks the car height smoothly mid-ramp.
+- [ ] **E46 car occlusion + environment fade.** Place a model/bridge on layer 5+ with the car
+  on layer 0. Drive under. Confirm: car occluded (hidden) but shows through bridge fade
+  (semi-transparent); no pop/flicker on transitions.
+- [ ] **E45 model-slicer placement.** Place a sliced model via the import dialog. Drive near
+  it. Confirm: no pop/flicker on layer transitions, proper shadow behavior with ramps, natural
+  blending with mountains.
+- [ ] **E44.5 Safari real-device run (CRITICAL for v2 gate).** Drive on target iPhone with
+  `?debug=1`. Load autofig8, drive 30s steady state. Safari DevTools (USB) →
+  `window.__SWAYTRACE_AGENT__.dumpCanvasMemory()`. Compare `glMs` (GL ON, default) vs
+  `composite`; repeat with `?glcomposite=0`. If glMs win > 20%, v2 (full-GL main canvas) is
+  justified.
+- [ ] **E43 iPhone canvas-memory check.** Same session: `dumpCanvasMemory()` vs
+  `agent-docs/findings/canvas-memory.md` (−75%/−72.7% locally; verify on device).

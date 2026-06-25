@@ -2,6 +2,38 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E49: unified-shadow-mask — 2026-06-25
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` passes (webpack 5.101.3, 12.6 MiB). `npm run typecheck` clean, zero new TS errors. New `src/render/ShadowMask.ts` is fully typed (no `any`/`as`); `tracePolygon` widened to `CanvasPath` so a `Path2D` works. |
+| Tests (no new regressions) | 5 | 550 pass / 3 fail (pre-existing Score.test.ts baseline, unchanged). E49 adds 5 unit tests (`ShadowMask.test.ts`) + probe 30 (`30-shadow-monotonic`). Probes 11/14/24/27/28/29/30 pass individually; 13 R2 is the pre-existing E45.5 off-canvas-sample flake (lit lum 157-165 vs 145 threshold; A/B confirmed unaffected by this change). |
+| No skipped tests / no new TODOs | 5 | Zero skipped tests; zero new TODOs/FIXMEs/HACK. Zero new console.log in hot paths. |
+| Code quality (any/as count, assertions) | 5 | E49 adds zero `any`, zero `as`. ShadowMask is a small pure-discipline accumulator with the contract documented at the type. Receiver + ramp passes refactored surgically (per-caster Path2D + ShadowMask), no shared cross-caster fills. |
+| Security (no eval/new Function) | 5 | Zero eval/new Function. Deterministic Canvas2D fills only. |
+| Docs freshness | 5 | Fresh auditor flagged 2 at audit time (EPICS/PROGRESS still "In Progress", SELF_RATINGS/NEXT_ACTIONS unwritten — the expected pre-finalization state), RESOLVED as part of closing the epic: EPICS row 49 + PROGRESS row 49 → Complete (3/3), this rating appended, NEXT_ACTIONS overwritten, `findings/shadow-physics.md` §10 added documenting the monotonic-darken contract (superseding the old "all silhouettes in ONE path" self-check — the root cause). STORIES ACs all checked except the live prop-on-bridge visual (honestly `[~]`, deferred to a user gameplay item). |
+| Commit hygiene | 5 | Six atomic conventional commits (scaffold → S49.1 → S49.2 → S49.3 → docs), each independently revertible, clean tree. |
+| **Overall average** | **5.0** | E49 ends the recurring "negative/XOR shadow under bridges" class structurally. Root cause: both daytime shadow passes batched DISTINCT casters (d3-contour blobs + chunker bridge rings + cars) into ONE winding-sensitive fill, so opposite-wound overlaps cancelled to holes (a lighter cut in the under-bridge dark band). Fix: `ShadowMask` monotonic-darken accumulator — each caster filled INDEPENDENTLY as source-over black (idempotent on overlap, clamped at full black, winding-agnostic across casters), composited once with multiply. Applied to `drawShadowsForReceiver` (flat) and `drawShadowsForOneRamp` (warp; also switched to mask + single composite to avoid double-darkening). Mechanism locked deterministically by probe 30 (reproduces the winding-cancel hole at α=0, proves per-caster stays α=255) + the ShadowMask unit test; full-suite no-regression confirms correct shadows are pixel-stable. One honest gap: the live in-scene prop-on-bridge visual is deferred to a user check — the end-to-end scene probe was confounded by the prop body + lamps + road-clipping, and a flaky probe is worse than none. |
+
+### What went well
+
+- **Broad analysis before coding found the SINGLE recurring root cause.** Three parallel investigations (pipeline map, compositing-op inventory, bug-history mining) converged: P027/P031/P040/P098/E48 were all the same winding-cancellation, fought by hand-partitioning which casters share a fill. The fix generalises that into a contract.
+- **The contract makes the bug structurally impossible.** "Each caster its own source-over fill" can't cancel regardless of winding — an invariant, not a heuristic. Documented in shadow-physics.md §10, enforced by ShadowMask.
+- **Not-vacuous deterministic proof.** Probe 30 runs the legacy batched-nonzero fill as a control and asserts it DOES hole (α=0), so the monotonic per-caster check (α=255) proves the fix rather than a tautology.
+- **Honest about the verification gap.** The end-to-end scene probe was attempted but confounded; rather than ship a flaky guard it was removed and the gap documented + handed to the user as a gameplay check.
+
+### What to improve
+
+- **Live prop-on-bridge regression guard still missing.** A robust end-to-end probe needs to sample the shadow mask in isolation (not the full composite). A future `dumpReceiverShadowMask(layer)` hook could close this without scene-position fragility.
+- **Night lamp-shadow path remains non-unified** (`applyCarShadowToLitCanvas`, destination-out carve with its P098 proportional-alpha workaround). Candidate E50.
+- **Probe 13 R2's off-canvas-sample flake** (E45.5) keeps producing false fails in the full suite; worth a deterministic socket-ready gate before sampling.
+
+### Action items for next epic
+
+- [ ] User visual confirmation that the E49 under-bridge negative shadow is gone (see NEXT_ACTIONS).
+- [ ] Consider E50: unify the night lamp-shadow path onto ShadowMask.
+- [ ] Consider a `dumpReceiverShadowMask` hook + an isolated-mask probe to close the end-to-end guard.
+
 ## E48: ramp-car-shadow — 2026-06-13
 
 | Dimension | Score | Notes |

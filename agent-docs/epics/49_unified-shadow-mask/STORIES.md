@@ -139,4 +139,6 @@ this. The fix generalizes it: per-caster fills, never a shared cross-caster path
 - [x] `shadow-physics.md` updated — new §10 documents the monotonic-darken contract, both
   passes using `ShadowMask`, supersedes the old "all silhouettes in ONE path" self-check, and
   flags the night lamp-shadow path as candidate E50.
-- [ ] Self-rate run appended; any dimension ≤ 2 blocks the next epic. (running next)
+- [x] Self-rate run appended (5.0 overall; the auditor's Docs-freshness=2 was the
+  pre-finalization state, resolved by this epic-close). `agent-docs/SELF_RATINGS.md` + this
+  STORIES + PROGRESS + EPICS + NEXT_ACTIONS all finalized.
