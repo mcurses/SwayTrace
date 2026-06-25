@@ -6,13 +6,14 @@ Only contains the latest action items — not a history file.
 **Source epic:** 48_ramp-car-shadow — 2026-06-13
 
 - [ ] **Gameplay verification (E48, ramp car shadow — CRITICAL).** Drive the ramp both directions (wh00p is ideal — multi-layer ramps in both directions accessible both ways). Park the car at various points on the ramp (entry, mid, exit, coming back down) and confirm the shadow is SHORT and ATTACHED (not a long detached streak, not inverted where it overlaps edge/bridge shadows). Cross-check with probe 28 screenshots if visual feel is uncertain. Probes prove pixels; your eyes validate feel.
-- [ ] **Decide next epic scope.** E48 completes ramp-car-shadow. Options:
-  - (A) **E49: finish E34/35/36/37 refactoring** (track/worldrenderer/game/editormanager split, deferred since 2026-06-02; partial → complete).
-  - (B) **E49: full-GL main canvas** (if user Safari glMs data from E44 shows >20% win; otherwise defer).
-  - (C) **E49: gameplay features** (leaderboards, achievements, cosmetics, track stats).
-  - (D) **E49: editor polish** (undo/redo improvements, lighting preview, better copy/paste).
-  - (E) **E49: bug hunt** (RED light-leak post-E40 if still visible, other probe flakes).
-  - Current recommendation: user gameplay-verify E48 in parallel with next epic decision.
+- [x] **Decide next epic scope.** DECIDED 2026-06-25 (user): **E49 = unified-shadow-mask** —
+  a recurring "negative/XOR shadow under bridges" bug (prop on a bridge casts a lighter cut
+  into the already-dark under-bridge band) was traced to winding-rule cancellation in the
+  daytime shadow-mask fill (shared `polygonsPath` mixes bridge chunks + d3-contour blobs).
+  User chose the structural fix over a targeted patch: a `ShadowMask` accumulator with a
+  monotonic-darken contract (per-caster `source-over` black) used by both daytime cast
+  passes. See `epics/49_unified-shadow-mask/STORIES.md`. The other scope options (A–E) remain
+  available as future epics.
 
 ## User follow-ups (not agent-executable)
 
