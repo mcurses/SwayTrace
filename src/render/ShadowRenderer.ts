@@ -16,13 +16,14 @@
 import type Player from '../components/Player/Player';
 import type Track from '../components/Playfield/Track';
 import type { LayerTransitionController } from '../race/LayerTransitionController';
-import { HEIGHT_PER_LAYER } from './geometry';
+import { CAR_SHADOW_HEIGHT, HEIGHT_PER_LAYER } from './geometry';
 import { projectShadowVertex } from './PointLightGL';
 import { worldToUV } from './RampTrailGL';
 import { liveDebug } from '../debug/LiveDebugStream';
 import { featureBottomLayer, featureFootprintRadius, featureTopLayer } from '../editor/terrainFeatureUtil';
 import { convexHull } from './convexHull';
 import { rampCarShadowSweep } from './rampCarShadow';
+import { carContactShadow } from './carContactShadow';
 import { ShadowMask } from './ShadowMask';
 
 // Buddy-class back-ref. Same pattern as TrackLifecycle / GameLoopDriver.
@@ -87,13 +88,9 @@ export class ShadowRenderer {
                 const car = players[id]?.car;
                 if (!car) continue;
                 if (carOnRamp(car)) continue; // E48.2 — ramp pass owns its shadow
-                // E47 — shadow height follows renderLayer (continuous) so it
-                // climbs smoothly with the car across a ramp instead of
-                // snapping to the destination layer at entry. Off-ramp,
-                // renderLayer == layer, so this is identical.
+                // E50 — the car casts a contact shadow ONLY on its own layer.
                 const carLayer = car.renderLayer ?? car.layer ?? 0;
-                const carZ = Math.max(0, car.z ?? 0);
-                if ((carLayer - L) * HEIGHT_PER_LAYER + 1.5 + carZ > 0) {
+                if (carContactShadow(carLayer, L, car.z ?? 0).cast) {
                     hasDynamicCaster = true;
                     break;
                 }
@@ -297,26 +294,22 @@ export class ShadowRenderer {
         // roof. Stamping N+1 rotated rectangles between offset 0 and
         // the full projection unions into that stretched silhouette
         // attached to the wheels — no detached floating ellipse.
-        // E19.3 — physical car-roof height in world units. With
-        // HEIGHT_PER_LAYER = 10, 1.5 puts the car at ~15% of a layer,
-        // so a 4-layer mountain (40 units) is ~26× taller than the
-        // car — gives a car-shadow length of ~15 units at elev=0.1
-        // (about 1/5 of car length), anchored near the wheels.
-        const CAR_HEIGHT = 1.5;
+        // E50 — the car's daytime shadow is an attached CONTACT shadow on its
+        // OWN layer (a visible drop shadow that stretches with the sun via the
+        // stamp sweep below), NOT a projection onto lower layers. Cars no
+        // longer cast down onto the road below (a solid bridge occludes the sun
+        // there, and that projection was the reported detached/displaced
+        // shadow). See carContactShadow / CAR_SHADOW_HEIGHT.
         const CAR_STAMP_STEPS = 6;
         if (players) {
             for (const id in players) {
                 const car = players[id]?.car;
                 if (!car) continue;
                 if (carOnRamp(car)) continue; // E48.2 — ramp pass owns the on-ramp car shadow
-                // E47 — shadow height follows renderLayer (continuous) so it
-                // climbs smoothly with the car across a ramp instead of
-                // snapping to the destination layer at entry. Off-ramp,
-                // renderLayer == layer, so this is identical.
                 const carLayer = car.renderLayer ?? car.layer ?? 0;
-                const carZ = Math.max(0, car.z ?? 0);
-                const heightUnits = (carLayer - L) * HEIGHT_PER_LAYER + CAR_HEIGHT + carZ;
-                if (heightUnits <= 0) continue;
+                const contact = carContactShadow(carLayer, L, car.z ?? 0);
+                if (!contact.cast) continue;
+                const heightUnits = contact.height;
                 const maxOffX = sx * heightUnits;
                 const maxOffY = sy * heightUnits;
                 const w = car.carType.dimensions.width / 2;
@@ -632,7 +625,9 @@ export class ShadowRenderer {
         const lightDirX = Math.sin(lightAngle) / lightElevation;
         const lightDirY = -Math.cos(lightAngle) / lightElevation;
 
-        const CAR_HEIGHT = 1.5;
+        // E50 — same contact-shadow height as the flat own-layer shadow, so
+        // the car's shadow keeps the same character across road→ramp→bridge.
+        const CAR_HEIGHT = CAR_SHADOW_HEIGHT;
         const CAR_STAMP_STEPS = 6;
         const ELLIPSE_SAMPLES = 16; // smooth enough for an unbanded shadow edge
 

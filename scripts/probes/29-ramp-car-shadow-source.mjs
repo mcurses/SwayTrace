@@ -51,9 +51,10 @@ export async function run({ page }) {
     const onRamp = await probeAt(cx, cy, hi, (lo + hi) / 2);
 
     // 2. Control: car OFF any ramp, on the hi-layer road, well clear of
-    //    the ramp polygons — the layer-0 pass should still flag a dynamic
-    //    car caster (car is on layer hi > 0), proving the suppression is
-    //    ramp-specific and the telemetry path works.
+    //    the ramp polygons. E50 — the car casts a contact shadow ONLY on its
+    //    OWN layer (hi); it no longer projects down onto lower layers. So the
+    //    hi-layer pass MUST flag a dynamic caster (proves the telemetry path
+    //    works) and layer 0 must NOT (proves the downward projection is gone).
     const ctrl = await page.evaluate(({ hi }) => {
         const a = window.__SWAYTRACE_AGENT__;
         const lt = a.game.layerTransitions;
@@ -82,13 +83,15 @@ export async function run({ page }) {
 
     const fails = [];
     if (onRamp.length > 0) fails.push(`on-ramp car still casts a receiver shadow on layer(s) ${onRamp.join(',')} (detached-blob bug)`);
-    if (offRamp.length === 0) fails.push(`control vacuous: off-ramp car cast NO receiver shadow (expected a lower layer) — probe not exercising the path`);
+    // E50 — off-ramp car casts on its OWN layer (hi) only.
+    if (!offRamp.includes(hi)) fails.push(`control vacuous: off-ramp car cast NO receiver shadow on its own layer ${hi} — probe not exercising the path (got [${offRamp.join(',')}])`);
+    if (hi !== 0 && offRamp.includes(0)) fails.push(`off-ramp car cast a receiver shadow on lower layer 0 — E50 removed the car's downward projection (got [${offRamp.join(',')}])`);
 
     const pass = fails.length === 0;
     return {
         pass,
         message: pass
-            ? `on-ramp car casts no receiver shadow (suppressed); off-ramp control casts on layer(s) ${offRamp.join(',')}`
+            ? `on-ramp car casts no receiver shadow (suppressed); off-ramp car casts on its own layer only [${offRamp.join(',')}] (hi=${hi}, no downward projection)`
             : fails.join(' | '),
     };
 }
