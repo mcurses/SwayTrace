@@ -55,20 +55,20 @@ wherever the on-ramp suppression (E48) doesn't catch it.
 ### S50.1 — Own-layer car contact shadow + remove downward car projection
 
 **ACs:**
-- [ ] `CAR_SHADOW_HEIGHT` added to `geometry.ts` (visible, sprite-proportional; tunable).
-- [ ] Pure `carContactShadow(carRenderLayer, receiverLayer, carZ)` → `{ cast, height }`:
+- [x] `CAR_SHADOW_HEIGHT` added to `geometry.ts` (visible, sprite-proportional; tunable).
+- [x] Pure `carContactShadow(carRenderLayer, receiverLayer, carZ)` → `{ cast, height }`:
   `cast` only when the receiver IS the car's own (rounded) render layer; `height =
   CAR_SHADOW_HEIGHT + max(0, carZ)`. Unit tests: own layer → cast + visible height; a layer
   BELOW the car → NOT cast (no downward projection — the key guard vs the old behavior); a
   layer ABOVE → not cast; jump (carZ) lengthens; height ≫ the old 1.5.
-- [ ] `drawShadowsForReceiver` uses it: off-ramp car casts a contact shadow on its own layer
+- [x] `drawShadowsForReceiver` uses it: off-ramp car casts a contact shadow on its own layer
   only (on-ramp cars still skipped — owned by the ramp pass). Early-exit `hasDynamicCaster`
   updated to match. Fills still via `ShadowMask`.
-- [ ] `drawShadowsForOneRamp` / `rampCarShadowSweep` use `CAR_SHADOW_HEIGHT` so the ramp
+- [x] `drawShadowsForOneRamp` / `rampCarShadowSweep` use `CAR_SHADOW_HEIGHT` so the ramp
   contact shadow matches the flat one.
-- [ ] Probe 29 control updated: an off-ramp car now casts on its OWN layer only, not a lower
+- [x] Probe 29 control updated: an off-ramp car now casts on its OWN layer only, not a lower
   layer. Its main assertion (on-ramp car casts no receiver shadow) still holds.
-- [ ] `build` / `typecheck` / `lint` / tests green.
+- [x] `build` / `typecheck` / `lint` / tests green (559 pass / 3 Score baseline; 0 lint errors).
 
 ### S50.2 — Verify visible + attached at flat/ramp/bridge; docs; self-rate
 
@@ -82,4 +82,4 @@ wherever the on-ramp suppression (E48) doesn't catch it.
   the known E45.5 off-canvas flake, unrelated.)
 - [x] `findings/car-contact-shadow.md` marked FIXED with the final design; `shadow-physics.md`
   §11 documents the car contact-shadow component.
-- [ ] Self-rate appended; any dimension ≤ 2 blocks the next epic. (running next)
+- [x] Self-rate appended (4.4 overall, all dims ≥ 3; gate clear). SELF_RATINGS + EPICS + PROGRESS + NEXT_ACTIONS finalized.
