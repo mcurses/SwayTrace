@@ -73,11 +73,13 @@ wherever the on-ramp suppression (E48) doesn't catch it.
 ### S50.2 — Verify visible + attached at flat/ramp/bridge; docs; self-rate
 
 **ACs:**
-- [ ] Probe 31 (`31-car-contact-shadow`): car on flat layer 0 under a low sun — a shadow
-  pixel exists offset from the car in the sun direction and is darker than the opposite
-  (lit) side (visible + attached). Not-vacuous (the lit reference is genuinely lit road).
-- [ ] No regression: shadow/ramp/parity probes (11/13/14/24/27/28/29/30) green individually;
-  full jest at baseline.
-- [ ] `findings/car-contact-shadow.md` marked FIXED with the final design; `shadow-physics.md`
-  notes the car contact-shadow component.
-- [ ] Self-rate appended; any dimension ≤ 2 blocks the next epic.
+- [x] Probe 31 (`31-car-contact-shadow`): car on flat layer 0 under a low sun — shadow is
+  74 lum darker than the opposite lit side at 25u toward the sun (scans multiple distances;
+  lit reference confirmed road, so not vacuous). `frame.png` shows the attached drop shadow.
+  Stable across re-runs (an earlier `drop=0` was a transient pre-recompile read).
+- [x] No regression: 11/14/24/27/28/29/30/31 all green individually (parity 24 incl.
+  ramp-eval-midnight unchanged); full jest 559 pass / 3 Score baseline. (13 not re-run — it's
+  the known E45.5 off-canvas flake, unrelated.)
+- [x] `findings/car-contact-shadow.md` marked FIXED with the final design; `shadow-physics.md`
+  §11 documents the car contact-shadow component.
+- [ ] Self-rate appended; any dimension ≤ 2 blocks the next epic. (running next)

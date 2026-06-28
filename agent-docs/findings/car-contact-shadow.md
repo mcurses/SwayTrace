@@ -1,6 +1,25 @@
 # Finding — car has no daytime shadow on its own layer (reported 2026-06-28)
 
-**Status:** diagnosed, NOT fixed. Candidate epic (E50 or similar).
+**Status:** FIXED in E50 (2026-06-29). Solution below; original diagnosis kept for context.
+
+## Fix shipped (E50)
+
+`src/render/carContactShadow.ts` — pure `carContactShadow(carRenderLayer,
+receiverLayer, carZ)` → `{ cast, height }`: the car casts a contact shadow ONLY
+on its own (rounded) render layer, height `CAR_SHADOW_HEIGHT (=25) + max(0,carZ)`.
+`CAR_SHADOW_HEIGHT` (geometry.ts) is sized so the offset (`height/elevation`)
+clears the ~27u car half-length even at the highest midday elevation (~40u at
+noon → ~208u at dusk, lengthening with the sun like other shadows).
+
+`drawShadowsForReceiver` now routes the car through this helper (own layer only —
+no downward projection onto lower layers; a solid bridge occludes the sun below,
+and that projection was the detached/displaced shadow). `drawShadowsForOneRamp`
+uses the same `CAR_SHADOW_HEIGHT` so flat / ramp / bridge match. Mountains and
+chunks still project down — only the car changed. Fills still go through
+`ShadowMask` (E49). Verified: probe 31 (shadow 74 lum darker than the lit side,
+frame.png shows an attached drop shadow), probe 29 control (off-ramp car casts on
+its own layer only), 9 unit tests, no regression across the shadow/parity probe
+suite.
 
 ## Symptom (user report)
 

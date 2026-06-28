@@ -420,10 +420,22 @@ so overlaps neither cancel (source-over) nor double-darken (one composite).
 on its own (source-over black), never batched with another caster into a
 winding-sensitive fill? Is the union composited exactly once (multiply)?*
 
-**Not yet unified (candidate E50):** the NIGHT lamp-shadow path
+**Not yet unified (candidate E51):** the NIGHT lamp-shadow path
 (`applyCarShadowToLitCanvas`, `destination-out` carve of the lit canvas,
 P098/P100) is a different model (subtracting light, not adding darkness) and
 keeps its own proportional-alpha workaround.
+
+## 11. Car contact shadow (E50, 2026-06-29)
+
+The car's daytime shadow is a CONTACT shadow on its OWN layer, not a projection
+onto lower layers. `carContactShadow(carRenderLayer, receiverLayer, carZ)` casts
+only when the receiver is the car's own (rounded) render layer, at height
+`CAR_SHADOW_HEIGHT (=25) + jump`; `drawShadowsForReceiver` and the ramp contact
+pass both use it so flat / ramp / bridge are one consistent component. Cars do
+NOT project down onto lower layers (a solid bridge occludes the sun from the road
+below; that projection used to be the only car shadow and read as
+absent-on-flat / detached-on-ramp / present-only-on-bridge). Tall static casters
+(mountains/chunks) still project down. All fills go through `ShadowMask` (§10).
 
 **Guard:** probe 30 (`30-shadow-monotonic`) reproduces the winding-cancel
 hole on a real canvas (batched-nonzero α=0) and proves per-caster source-over
