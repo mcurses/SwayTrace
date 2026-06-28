@@ -7,6 +7,15 @@ Only contains the latest action items — not a history file.
 
 ## Agent-executable follow-ups
 
+- [ ] **Car has no daytime shadow on its own layer (reported 2026-06-28 — likely next epic).**
+  The car casts no visible shadow on flat layer 0, a detached shadow on the ramp, and only a
+  proper shadow from a bridge. Root cause + fix direction fully diagnosed in
+  `agent-docs/findings/car-contact-shadow.md`: the only daytime car shadow is the
+  receiver-projection whose length ∝ height ABOVE the receiver (`(carLayer-L)*HEIGHT_PER_LAYER`,
+  =50), so it's ~0 on the car's own layer and large only when elevated. Fix = a dedicated,
+  always-on car contact/drop shadow on the car's CURRENT layer, ideally unifying the flat /
+  ramp / bridge contact shadow into one component and routing fills through `ShadowMask`.
+
 - [ ] **Close the E49 end-to-end guard (optional, recommended).** Add a small testability
   hook (e.g. `AgentFacade.dumpReceiverShadowMask(layer)` returning the isolated layer-0
   shadow mask canvas) and a probe that places a prop on a bridge and asserts the mask has no
