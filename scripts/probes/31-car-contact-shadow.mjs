@@ -13,9 +13,12 @@
  * so shadow-side ≈ lit-side and this probe fails — confirmed by stashing the
  * ShadowRenderer change and re-running.
  */
+import { writeFile, mkdir } from 'node:fs/promises';
+import path from 'node:path';
+
 const TRACK_ID = 'custom_rampeval';
 
-export async function run({ page }) {
+export async function run({ page, outDir }) {
     const r = await page.evaluate(async (trackId) => {
         const a = window.__SWAYTRACE_AGENT__; const g = a.game;
         g.loadTrack(trackId);
@@ -80,10 +83,19 @@ export async function run({ page }) {
             const bothRoad = sh.a >= 200 && li.a >= 200;
             samples.push({ d, shadow: sh.lum, lit: li.lum, drop: li.lum - sh.lum, bothRoad });
         }
-        return { light, spot, samples };
+        const carCenter = lumAt(spot.wx, spot.wy);
+        const shot = a.dumpComposite ? a.dumpComposite() : null;
+        return { light, spot, samples, carCenter, sxu, syu, shot };
     }, TRACK_ID);
 
     if (r.error) return { pass: false, message: r.error };
+
+    // Dump the frame so the shadow can be eyeballed / the sampling debugged.
+    if (r.shot) {
+        const subdir = path.join(outDir, 'car-contact-shadow');
+        await mkdir(subdir, { recursive: true });
+        await writeFile(path.join(subdir, 'frame.png'), Buffer.from(String(r.shot).replace(/^data:image\/png;base64,/, ''), 'base64'));
+    }
 
     const valid = r.samples.filter((s) => s.bothRoad);
     const fails = [];

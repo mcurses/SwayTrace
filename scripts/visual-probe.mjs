@@ -133,10 +133,14 @@ async function main() {
         });
         page.on('pageerror', (err) => console.error(`  [pageerror] ${err.message}`));
 
-        await page.goto(`http://localhost:${DEV_PORT}`, { waitUntil: 'load' });
+        // `domcontentloaded` + a generous timeout so the probe still loads on a
+        // busy dev machine (the 13 MiB bundle's `load` event can exceed 30 s
+        // under heavy system load); the runtime-ready waitForFunction below is
+        // the real gate for "app is up".
+        await page.goto(`http://localhost:${DEV_PORT}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
 
         // Wait for AgentFacade to be installed + game runtime up.
-        await page.waitForFunction(() => !!(window.__SWAYTRACE_AGENT__?.game?.playerManager?.getLocalPlayer?.()), null, { timeout: 30000 });
+        await page.waitForFunction(() => !!(window.__SWAYTRACE_AGENT__?.game?.playerManager?.getLocalPlayer?.()), null, { timeout: 90000 });
 
         // Pre-load every fixture bundle into the page's localStorage so probes can refer to them by id.
         const fixturesDir = path.join(PROBES_DIR, 'fixtures');
