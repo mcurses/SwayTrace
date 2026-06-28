@@ -1,0 +1,83 @@
+# E50 — Car contact shadow (own-layer attached drop shadow)
+
+**Goal:** the car always casts a visible, attached daytime shadow on the surface it is
+driving on — flat layer 0, ramp, or bridge — that lengthens with the sun like every other
+shadow. Fix the reported bug: no shadow on flat layer 0, a detached shadow on the ramp, and
+a shadow only when on a bridge.
+
+## Reported symptom (2026-06-28)
+
+Driving in daylight: no shadow on the flat base layer; on the ramp the shadow is thrown
+detached ("as if already on layer 1"); on top of the bridge the shadow reappears; driving
+back down, none again.
+
+## Root cause (diagnosed in `findings/car-contact-shadow.md`)
+
+There is no dedicated car contact shadow. The only daytime car shadow is the
+receiver-projection in `drawShadowsForReceiver`, whose length scales with the car's height
+ABOVE the receiver layer: `heightUnits = (carLayer - L) * HEIGHT_PER_LAYER + CAR_HEIGHT`,
+with `HEIGHT_PER_LAYER = 50`, `CAR_HEIGHT = 1.5`. On the car's own layer that is just 1.5
+(~3u offset → invisible); from a bridge it projects ~51.5 onto layer 0 (~100u → big, but
+displaced); on the ramp the rising `renderLayer` (E47) projects a growing detached shadow
+wherever the on-ramp suppression (E48) doesn't catch it.
+
+## Approach
+
+1. The car casts a contact shadow ONLY on its own render layer — an attached drop shadow
+   offset in the sun direction. Remove the car's downward projection onto LOWER layers (a
+   solid bridge occludes the sun from the road below, and the projection was the detached
+   shadow). Tall static casters (mountains/chunks) still project down — only the car changes.
+2. Replace the invisible `CAR_HEIGHT = 1.5` with a visible, sprite-proportional
+   `CAR_SHADOW_HEIGHT` (in `geometry.ts`) used by BOTH the flat contact shadow and the ramp
+   contact shadow (E48 path), so flat / ramp / bridge are one consistent component.
+3. Pure helper `carContactShadow(carRenderLayer, receiverLayer, carZ)` → `{ cast, height }`
+   so the "own layer only + visible height" decision is unit-tested and can't silently
+   regress. All fills still go through `ShadowMask` (E49 monotonic-darken contract).
+
+## Findings Reference
+
+- `agent-docs/findings/car-contact-shadow.md` — full diagnosis.
+- `src/render/ShadowRenderer.ts` — `drawShadowsForReceiver` car loop (~84-99 early-exit,
+  ~308-327 draw) and `drawShadowsForOneRamp` car section (~866-913, `rampCarShadowSweep`).
+- `src/render/geometry.ts` — `HEIGHT_PER_LAYER`; new `CAR_SHADOW_HEIGHT`.
+- `src/render/rampCarShadow.ts` — E48 ramp contact-shadow helper (height param).
+- `scripts/probes/29-ramp-car-shadow-source.mjs` — its CONTROL (off-ramp car casts on a
+  lower layer) becomes invalid under "no downward car projection" and must be updated.
+
+## Non-Goals
+
+- Static caster (mountain/bridge/model) downward projection — unchanged.
+- Night lamp-shadow path (candidate E50→ now E51).
+- The E49 monotonic-darken work (done) — reused, not changed.
+
+## Stories
+
+### S50.1 — Own-layer car contact shadow + remove downward car projection
+
+**ACs:**
+- [ ] `CAR_SHADOW_HEIGHT` added to `geometry.ts` (visible, sprite-proportional; tunable).
+- [ ] Pure `carContactShadow(carRenderLayer, receiverLayer, carZ)` → `{ cast, height }`:
+  `cast` only when the receiver IS the car's own (rounded) render layer; `height =
+  CAR_SHADOW_HEIGHT + max(0, carZ)`. Unit tests: own layer → cast + visible height; a layer
+  BELOW the car → NOT cast (no downward projection — the key guard vs the old behavior); a
+  layer ABOVE → not cast; jump (carZ) lengthens; height ≫ the old 1.5.
+- [ ] `drawShadowsForReceiver` uses it: off-ramp car casts a contact shadow on its own layer
+  only (on-ramp cars still skipped — owned by the ramp pass). Early-exit `hasDynamicCaster`
+  updated to match. Fills still via `ShadowMask`.
+- [ ] `drawShadowsForOneRamp` / `rampCarShadowSweep` use `CAR_SHADOW_HEIGHT` so the ramp
+  contact shadow matches the flat one.
+- [ ] Probe 29 control updated: an off-ramp car now casts on its OWN layer only, not a lower
+  layer. Its main assertion (on-ramp car casts no receiver shadow) still holds.
+- [ ] `build` / `typecheck` / `lint` / tests green.
+
+### S50.2 — Verify visible + attached at flat/ramp/bridge; docs; self-rate
+
+**ACs:**
+- [ ] Probe 31 (`31-car-contact-shadow`): car on flat layer 0 under a low sun — a shadow
+  pixel exists offset from the car in the sun direction and is darker than the opposite
+  (lit) side (visible + attached). Not-vacuous (the lit reference is genuinely lit road).
+- [ ] No regression: shadow/ramp/parity probes (11/13/14/24/27/28/29/30) green individually;
+  full jest at baseline.
+- [ ] `findings/car-contact-shadow.md` marked FIXED with the final design; `shadow-physics.md`
+  notes the car contact-shadow component.
+- [ ] Self-rate appended; any dimension ≤ 2 blocks the next epic.

@@ -56,3 +56,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 47 | [ramp-transition-rendering](epics/47_ramp-transition-rendering/STORIES.md) | High | ✅ Complete (2026-06-13) | 46 |
 | 48 | [ramp-car-shadow](epics/48_ramp-car-shadow/STORIES.md) | High | ✅ Complete (2026-06-13; reopened + S48.3 receiver-pass fix same day) | 47 |
 | 49 | [unified-shadow-mask](epics/49_unified-shadow-mask/STORIES.md) | High | ✅ Complete (2026-06-25) | 40, 48 |
+| 50 | [car-contact-shadow](epics/50_car-contact-shadow/STORIES.md) | High | 🟡 In Progress (2026-06-28) | 48, 49 |
