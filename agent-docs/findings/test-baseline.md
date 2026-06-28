@@ -42,3 +42,46 @@ Probe-side fix (applied in `25-model-slicer.mjs`, candidate patch for
 the older probes): `waitForFunction(() => !!agent.game.net?.socketId)`
 before the render phase, and re-pin pose + camera every frame of the
 sample loop.
+
+## Running probes — operational gotchas (recorded 2026-06-25, E49)
+
+**Run shadow/ramp probes INDIVIDUALLY, not via the full suite, when judging
+a regression.** `node scripts/visual-probe.mjs <full-basename>` (exact name,
+e.g. `27-ramp-car-zorder` — the filter is an exact `includes`, not a
+substring/glob).
+
+- **`27` / `28` / `29` report "no ramps" in a FULL-suite run but pass
+  individually.** This is suite-ordering state bleed (the `custom_rampeval`
+  fixture's ramp diagnostics come back empty after earlier probes have run),
+  NOT a code regression. The E48 PROGRESS note already says these are "green
+  individually." Don't chase it. These postdate the E45 baseline above, so
+  they're not in the 11/8 count.
+- **`13-ramp-lighting` R2 is flaky via the E45.5 off-canvas-sample flake.**
+  Signature: when it fails, `checklist.json` R2 `compRampLum == 0` (off-canvas
+  zero sample); when the sample lands, it's ~157–165 (well above the 145
+  threshold). A single fail is the flake, not a darkening regression — run it
+  3–5× and look at the lum value before concluding anything. Confirmed via A/B
+  (stash the change, recompile, re-run) during E49.
+- **Probes hit the webpack-dev-server on :9000, not `dist/`.** `npm run build`
+  writes `dist/` (used by deploy); the probe harness drives the live dev
+  server. If you (or the user) already have a dev server on :9000, the harness
+  reuses it — it recompiles on save (watch mode), but give it a few seconds
+  after an edit before trusting probe output. `npm run dev` (P132) starts the
+  dev server + game server together.
+- **Probes regenerate tracked PNG/JSON artifacts under
+  `agent-docs/visual-probes/`** on every run. The tree is therefore usually
+  "dirty" with non-deterministic image diffs after a probe session; these are
+  output noise, not deliverables — don't commit them with feature work.
+
+## End-to-end shadow scene probes are hard (E49 lesson)
+
+A full-composite screen sample of a shadow-on-road region is confounded by
+the caster's own body (drawn on a higher layer, on top), street lamps, and
+the road-clip (`destination-in`) that discards shadow off the receiver road.
+An attempt to build a deterministic prop-on-bridge "negative shadow" probe
+this way failed (`maxDarken=0`, the shadow never landed on sampled road; a
+`+174 lum` "lighten" was the prop body). To test shadow-MASK correctness
+end-to-end, sample the mask in ISOLATION (e.g. a future
+`AgentFacade.dumpReceiverShadowMask(layer)` hook — filed in NEXT_ACTIONS),
+not the final composite. Mechanism-level proof (probe `30-shadow-monotonic`)
++ a user visual check was the pragmatic fallback.
