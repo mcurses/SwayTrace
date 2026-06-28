@@ -70,6 +70,36 @@ wherever the on-ramp suppression (E48) doesn't catch it.
   layer. Its main assertion (on-ramp car casts no receiver shadow) still holds.
 - [x] `build` / `typecheck` / `lint` / tests green (559 pass / 3 Score baseline; 0 lint errors).
 
+### S50.3 — Ramp car-shadow anchored to the car's parallax (reopened 2026-06-29)
+
+User report after E50 shipped: on ramps the shadow's casting origin "snaps to the upper
+layer" and detaches from the car.
+
+**Root cause (hypothesis):** the ramp car-shadow was placed via `warpScreen` — a LINEAR
+bilinear blend of the ramp's lo/hi screen corners — while the car is drawn with the NONLINEAR
+per-layer parallax `factorForLayer(renderLayer)`. The two diverge across the ramp, so the
+warp-projected shadow doesn't track the car's actual screen position.
+
+**Fix:** `drawShadowsForOneRamp` traces the car stamp-sweep at the car's EXACT render transform
+(`worldScale * factorForLayer(car.renderLayer)` + the same centre/pivot `WorldRenderer` uses),
+not `warpScreen`. Base anchored to the car by construction; the warp ctx-clip keeps the short
+contact shadow on the ramp; at the ramp foot (renderLayer ≈ lo) it matches the flat E50
+contact shadow, so road→ramp is seamless.
+
+**ACs:**
+- [x] Ramp car-shadow uses the car's renderLayer parallax (not `warpScreen`).
+- [x] Probe 32 (`32-ramp-shadow-attached`): direction-agnostic neighbourhood scan asserts the
+  contact shadow exists and its nearest pixel TOUCHES the car (≤26px) — attached, not detached
+  up-ramp. Green on rampeval (0→2) and rampsteep (0→5) at ramp centre and top.
+- [x] No regression: 24 parity (incl. ramp-eval-midnight) / 27 / 28 / 29 / 31 green; jest baseline.
+- [~] **Honest verification gap:** could NOT numerically reproduce a *detached* state on the
+  test ramps — probe 32 reads "attached" both with and without the fix even on the steep 0→5
+  ramp at the top (the warpScreen↔parallax divergence is small for a car sitting on the warp
+  per E47; the user's case likely shows only while *driving* / on their track). Screenshots
+  showed a subtle improvement. The change is more-correct and regression-clean; **user
+  confirmed "ramp is good enough"** on their track (2026-06-29) — the acceptance signal. A
+  drive-time base-vs-car delta diagnostic is the tool if it recurs.
+
 ### S50.2 — Verify visible + attached at flat/ramp/bridge; docs; self-rate
 
 **ACs:**

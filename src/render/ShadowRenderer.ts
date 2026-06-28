@@ -916,6 +916,23 @@ export class ShadowRenderer {
                 const corners: Array<[number, number]> = [
                     [-w, -len], [w, -len], [w, len], [-w, len],
                 ];
+                // E50.1 — anchor the shadow to the car's ACTUAL screen position
+                // (its renderLayer parallax, the exact transform WorldRenderer
+                // draws the car with) instead of warpScreen. warpScreen places a
+                // world point via a LINEAR bilinear blend of the ramp's lo/hi
+                // corners, but the car is drawn with the NONLINEAR per-layer
+                // parallax factor — mid-ramp the two diverge, so the warpScreen
+                // base drifted off the car toward the high end ("origin snaps to
+                // the upper layer"). Using the same factorForLayer the car
+                // renderer uses puts the base exactly under the car; the active
+                // ctx clip keeps the (short) contact shadow on the warp surface.
+                // This also matches the flat contact shadow (E50) at the ramp
+                // foot, where renderLayer ≈ lo ⇒ kCar ≈ kLo, so the shadow is
+                // seamless across road→ramp.
+                const carRenderLayer = car.renderLayer ?? car.layer ?? lo;
+                const kCar = worldScale * factorForLayer(carRenderLayer);
+                const carSX = (wx: number, wy: number): [number, number] =>
+                    [canvasCenterX + (wx - pivotX) * kCar, canvasCenterY + (wy - pivotY) * kCar];
                 // E49 — one caster per car: the stamp sweep (all same winding)
                 // unions into a single source-over fill.
                 const carPath = new Path2D();
@@ -924,19 +941,16 @@ export class ShadowRenderer {
                     const tau = s / CAR_STAMP_STEPS;
                     const cx = car.position.x + maxOffX * tau;
                     const cy = car.position.y + maxOffY * tau;
-                    // The stamp is already at its projected world
-                    // position (we apply the light offset HERE rather
-                    // than letting tracePolygon do it), so cast at the
-                    // ramp's surface layer (height 0 ⇒ no extra shift).
-                    if (tracePolygon(
-                        carPath,
-                        (i) => [
-                            cx + corners[i][0] * cosA - corners[i][1] * sinA,
-                            cy + corners[i][0] * sinA + corners[i][1] * cosA,
-                        ],
-                        4,
-                        recvLayer(tFor(cx, cy)),
-                    )) carAdded = true;
+                    const p0 = carSX(cx + corners[0][0] * cosA - corners[0][1] * sinA,
+                                     cy + corners[0][0] * sinA + corners[0][1] * cosA);
+                    carPath.moveTo(p0[0], p0[1]);
+                    for (let i = 1; i < 4; i++) {
+                        const p = carSX(cx + corners[i][0] * cosA - corners[i][1] * sinA,
+                                        cy + corners[i][0] * sinA + corners[i][1] * cosA);
+                        carPath.lineTo(p[0], p[1]);
+                    }
+                    carPath.closePath();
+                    carAdded = true;
                 }
                 if (carAdded) { mask.addCaster(carPath); added = true; }
             }
