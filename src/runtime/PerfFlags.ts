@@ -86,6 +86,20 @@ export function isGLCompositeEnabled(): boolean {
 }
 
 /**
+ * E51 — do mountains & props RECEIVE shadows (the extra per-layer blob-receiver
+ * pass)? Runtime override `window.__SWAYTRACE_BLOB_SHADOWS__` (boolean, P062/P064
+ * A/B precedent) wins — used by probe 33 and as a user escape hatch — else it's
+ * on unless low-perf mobile (it's eye-candy with a modest per-layer cost).
+ */
+export function blobShadowReceiversEnabled(): boolean {
+    if (typeof window !== 'undefined') {
+        const override = (window as unknown as { __SWAYTRACE_BLOB_SHADOWS__?: boolean }).__SWAYTRACE_BLOB_SHADOWS__;
+        if (typeof override === 'boolean') return override;
+    }
+    return !isLowPerfMobile();
+}
+
+/**
  * S44.2/S44.3 — pure routing decision for the GL composite chain.
  * S44.2 shipped day frames only; S44.3's framebuffer lit pass lifted
  * the night gate, so the chain now covers every frame when the flag is

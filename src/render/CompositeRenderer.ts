@@ -16,7 +16,7 @@ import { liveDebug } from '../debug/LiveDebugStream';
 import { layerHasVisibleContent, ringAABB, visibleWorldRect, type AABB } from './layerCull';
 import { GLCompositeChain } from './gl/GLCompositeChain';
 import { worldPointToScreen, worldRectToScreenRect } from './gl/compositorMath';
-import { isGLCompositeEnabled, shouldUseGLChain } from '../runtime/PerfFlags';
+import { blobShadowReceiversEnabled, isGLCompositeEnabled, shouldUseGLChain } from '../runtime/PerfFlags';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type WR = any;
@@ -562,6 +562,10 @@ export class CompositeRenderer {
             // Lazy: only request the scratch when a blob actually
             // survives the cull (else an empty batch would upload).
             let mctx: CanvasRenderingContext2D | null = useGL ? null : ctx;
+            // E51 — accumulate the visible blobs' silhouettes so they can RECEIVE
+            // shadows (clipped re-run of the caster mask) after the fill.
+            const blobClip = new Path2D();
+            let blobClipHasAny = false;
             for (const blob of blobs) {
                 const a = blob.aabb;
                 if (a[2] < lvMinX || a[0] > lvMaxX || a[3] < lvMinY || a[1] > lvMaxY) {
@@ -576,10 +580,25 @@ export class CompositeRenderer {
                 mctx.lineWidth = 4;
                 mctx.strokeStyle = blob.strokeCss;
                 mctx.stroke(path);
+                blobClip.addPath(path);
+                blobClipHasAny = true;
                 if (debugOn) {
                     mFillCount++;
                     mFillVerts += blob.polygon.length;
                 }
+            }
+            // E51 — mountains & props RECEIVE shadows: re-run the caster mask
+            // (casters strictly above L) clipped to this layer's blob
+            // silhouettes, composited onto the blobs just filled. Reuses
+            // drawShadowsForReceiver; gated off on low-perf mobile (eye-candy).
+            if (blobClipHasAny && light && blobShadowReceiversEnabled()) {
+                this.s.drawShadowsForReceiver(
+                    ctx, L, k, canvasCenterX, canvasCenterY, pivotX, pivotY,
+                    alpha, surface ?? null, track, light, players,
+                    useGL ? glChain : null,
+                    layerTransitions,
+                    blobClip,
+                );
             }
             if (debugOn) {
                 const ms = performance.now() - mFillT0;
