@@ -82,6 +82,16 @@ describe('ShadowMask — monotonic-darken contract (E49)', () => {
         expect(drawImages).toEqual(['destination-in']);
     });
 
+    it('clips to a path (blob silhouettes) with a single destination-in fill', () => {
+        const { ctx, fills } = makeRecordingCtx();
+        const mask = new ShadowMask(ctx);
+        mask.addCaster(caster(1));            // 1 source-over fill (the caster)
+        mask.clipToPath(caster(2));           // 1 destination-in fill (the clip)
+        expect(fills).toHaveLength(2);
+        expect(fills[0].op).toBe('source-over');
+        expect(fills[1].op).toBe('destination-in');
+    });
+
     it('re-asserts source-over before every caster (a prior destination-in cannot leak in)', () => {
         const { ctx, fills } = makeRecordingCtx();
         const mask = new ShadowMask(ctx);

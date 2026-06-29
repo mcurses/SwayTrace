@@ -64,4 +64,17 @@ export class ShadowMask {
         this.ctx.globalCompositeOperation = 'destination-in';
         this.ctx.drawImage(image, dx, dy);
     }
+
+    /**
+     * Intersect the accumulated mask with a path (e.g. the union of mountain /
+     * prop silhouettes) via a SINGLE `destination-in` fill. One fill of the
+     * combined path keeps the union region (nonzero fill of the subpaths); the
+     * ctx must be in the same transform the path coordinates are in (the
+     * per-layer perspective), matching how the casters were filled.
+     */
+    clipToPath(path: Path2D): void {
+        this.ctx.globalCompositeOperation = 'destination-in';
+        this.ctx.fillStyle = this.color;
+        this.ctx.fill(path);
+    }
 }

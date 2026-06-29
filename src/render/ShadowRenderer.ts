@@ -47,12 +47,17 @@ export class ShadowRenderer {
         pivotX: number,
         pivotY: number,
         layerAlpha: number,
-        surface: import('./types').LayerSurface,
+        surface: import('./types').LayerSurface | null,
         track: Track,
         light: { angle: number; elevation: number },
         players?: { [key: string]: Player },
         glChain?: import('./gl/GLCompositeChain').GLCompositeChain | null,
         layerTransitions?: LayerTransitionController,
+        // E51 — when set, the caster mask (casters strictly above L) is clipped
+        // to this path (the union of the layer's mountain/prop silhouettes) and
+        // composited onto the BLOBS instead of the road, so blobs RECEIVE
+        // shadows. The mask build is identical; only the clip target differs.
+        blobClipPath?: Path2D | null,
     ): void {
         // E48.2 — a car on a ramp must NOT cast onto the flat layers below
         // it here. Its only shadow is the contact shadow the per-ramp pass
@@ -97,22 +102,34 @@ export class ShadowRenderer {
             }
         }
         if (!hasStaticCaster && !hasDynamicCaster) {
-            this.s.lastShadowStats.push({
-                L, skipped: true, hasStaticCaster, hasDynamicCaster,
-                added: false, alpha: 0,
-            });
+            // E51 — the blob-receiver pass reuses this method; don't double-push
+            // per-layer stats for it (probe 29 reads lastShadowStats).
+            if (!blobClipPath) {
+                this.s.lastShadowStats.push({
+                    L, skipped: true, hasStaticCaster, hasDynamicCaster,
+                    added: false, alpha: 0,
+                });
+            }
             return;
         }
 
-        if (!this.s.shadowCanvas
-            || this.s.shadowCanvas.width !== this.s.canvasSizeRef.width
-            || this.s.shadowCanvas.height !== this.s.canvasSizeRef.height
+        // E51 — the road pass and the blob-receiver pass both run per layer; in
+        // GL mode the chain keys its texture cache by source canvas, so the two
+        // passes MUST use distinct canvases or the second's upload aliases the
+        // first's quad (the blob shadow silently vanished in GL — the 2D path,
+        // which composites by drawImage, was unaffected). Give the blob pass its
+        // own canvas.
+        const canvasField = blobClipPath ? 'shadowCanvasBlob' : 'shadowCanvas';
+        if (!this.s[canvasField]
+            || this.s[canvasField].width !== this.s.canvasSizeRef.width
+            || this.s[canvasField].height !== this.s.canvasSizeRef.height
         ) {
-            this.s.shadowCanvas = document.createElement('canvas');
-            this.s.shadowCanvas.width = this.s.canvasSizeRef.width;
-            this.s.shadowCanvas.height = this.s.canvasSizeRef.height;
+            this.s[canvasField] = document.createElement('canvas');
+            this.s[canvasField].width = this.s.canvasSizeRef.width;
+            this.s[canvasField].height = this.s.canvasSizeRef.height;
         }
-        const sctx = this.s.shadowCanvas.getContext('2d');
+        const shadowCanvas = this.s[canvasField];
+        const sctx = shadowCanvas.getContext('2d');
         if (!sctx) return;
 
         // HEIGHT_PER_LAYER is module-level (top of file). Tweak it
@@ -129,7 +146,7 @@ export class ShadowRenderer {
         sctx.setTransform(1, 0, 0, 1, 0, 0);
         sctx.globalCompositeOperation = 'source-over';
         sctx.globalAlpha = 1;
-        sctx.clearRect(0, 0, this.s.shadowCanvas.width, this.s.shadowCanvas.height);
+        sctx.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
         sctx.setTransform(
             k, 0, 0, k,
             canvasCenterX - pivotX * k,
@@ -356,22 +373,33 @@ export class ShadowRenderer {
             mask.addCaster(ellipsesPath); // empty path → harmless no-op fill
             mask.addCasters(casterPaths); // one fill per blob / per chunk
             mask.addCaster(dynamicPath);
-            // 5. Clip the shadow union to the road shape. destination-in
-            //    keeps the existing destination only where the new shape
-            //    (the road mask) covers it.
-            // S43.3 — the road mask is content-AABB-sized; draw at its
-            // world origin so the clip lands where the road actually is.
-            mask.clipTo(surface.canvas, surface.originX, surface.originY);
+            // 5. Clip the shadow union to the receiver. destination-in keeps the
+            //    existing destination only where the receiver covers it. sctx is
+            //    still in the L-perspective transform, so both the road image
+            //    (drawn at its world origin) and the blob path (world coords)
+            //    land correctly.
+            let clipped = false;
+            if (blobClipPath) {
+                // E51 — receive onto mountain/prop silhouettes.
+                mask.clipToPath(blobClipPath);
+                clipped = true;
+            } else if (surface) {
+                // S43.3 — the road mask is content-AABB-sized; draw at its
+                // world origin so the clip lands where the road actually is.
+                mask.clipTo(surface.canvas, surface.originX, surface.originY);
+                clipped = true;
+            }
+            if (clipped) {
             // 6. Composite shadow mask back with multiply + a single
             //    global alpha (= shadow strength). In GL-chain mode the
             //    mask becomes a multiply quad (the mask canvas is
             //    repainted per layer, so it's always dirty); otherwise
             //    blit to the main ctx at identity as before.
             if (glChain) {
-                glChain.markDirty(this.s.shadowCanvas);
+                glChain.markDirty(shadowCanvas);
                 glChain.drawCanvas(
-                    this.s.shadowCanvas,
-                    { x: 0, y: 0, w: this.s.shadowCanvas.width, h: this.s.shadowCanvas.height },
+                    shadowCanvas,
+                    { x: 0, y: 0, w: shadowCanvas.width, h: shadowCanvas.height },
                     0.45 * this.s.frameShadowStrength,
                     'multiply',
                 );
@@ -380,15 +408,19 @@ export class ShadowRenderer {
                 ctx.setTransform(1, 0, 0, 1, 0, 0);
                 ctx.globalCompositeOperation = 'multiply';
                 ctx.globalAlpha = 0.45 * this.s.frameShadowStrength;
-                ctx.drawImage(this.s.shadowCanvas, 0, 0);
+                ctx.drawImage(shadowCanvas, 0, 0);
                 ctx.restore();
             }
+            }
         }
-        // P024 — per-layer shadow diagnostics for the debug HUD.
-        this.s.lastShadowStats.push({
-            L, skipped: false, hasStaticCaster, hasDynamicCaster, added,
-            alpha: 0.45 * this.s.frameShadowStrength,
-        });
+        // P024 — per-layer shadow diagnostics for the debug HUD. E51 — only the
+        // road pass records stats (the blob-receiver pass reuses this method).
+        if (!blobClipPath) {
+            this.s.lastShadowStats.push({
+                L, skipped: false, hasStaticCaster, hasDynamicCaster, added,
+                alpha: 0.45 * this.s.frameShadowStrength,
+            });
+        }
 
         // 6. Restore main ctx to the per-layer state the loop expects.
         ctx.setTransform(
