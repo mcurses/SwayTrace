@@ -425,6 +425,26 @@ winding-sensitive fill? Is the union composited exactly once (multiply)?*
 P098/P100) is a different model (subtracting light, not adding darkness) and
 keeps its own proportional-alpha workaround.
 
+## 12. Mountains & props as shadow RECEIVERS (E51, 2026-06-29)
+
+Blobs (mountains + sliced-model props) receive shadows, not just cast them. After the
+per-layer blob fill, the composite re-runs `drawShadowsForReceiver` with a `blobClipPath`
+(the union of that layer's blob silhouettes): the SAME caster mask (casters strictly above L)
+is clipped to the blobs via `ShadowMask.clipToPath` (one `destination-in` fill) instead of
+the road, then multiplied. So a taller mountain/bridge darkens a shorter blob, and a
+mountain's own higher blobs self-shadow its lower slope (casters strictly above L). Props are
+covered automatically (sliced models bake into the blob pipeline, E45).
+
+Gated by `PerfFlags.blobShadowReceiversEnabled()` — on unless low-perf mobile;
+`window.__SWAYTRACE_BLOB_SHADOWS__` is a runtime A/B override (escape hatch + probe toggle).
+
+**GL gotcha (load-bearing):** the road pass and the blob pass both run per layer. The GL
+composite chain keys its texture cache by source canvas, so the two passes MUST use DISTINCT
+canvases (`shadowCanvas` vs `shadowCanvasBlob`) — sharing one made the blob pass's upload
+alias the road quad's texture and the blob shadow vanished in GL (the default path). The 2D
+path composites by `drawImage` and was unaffected, so parity probe 24 (autofig8/ramp-eval,
+which have no mountains) never caught it. Verified via probe 33's A/B toggle on both paths.
+
 ## 11. Car contact shadow (E50, 2026-06-29)
 
 The car's daytime shadow is a CONTACT shadow on its OWN layer, not a projection

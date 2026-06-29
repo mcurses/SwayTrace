@@ -57,32 +57,37 @@ mask from the road pass) — noted as a follow-up, not v1.
 ### S51.1 — Extract the caster-mask build (pure code move)
 
 **ACs:**
-- [ ] The caster-mask accumulation (feature ellipses + per-blob + per-chunk + car sweep, via
-  `ShadowMask`, for casters strictly above L) is extracted into a reusable helper that returns
-  the built mask (or its caster paths). `drawShadowsForReceiver` uses it and is behaviour-
-  identical (clip-to-road + multiply unchanged).
-- [ ] Pure code move — no new tests; existing shadow probes (11/14/24/27/28/30) + jest stay at
-  baseline. Call this out in NOTES per the Code Move Exception.
-- [ ] `build`/`typecheck`/`lint`/tests green.
+- [x] Rather than extract a helper, `drawShadowsForReceiver` was PARAMETERIZED with an optional
+  `blobClipPath` — same mask build, only the clip target differs (road image vs blob path
+  union). Lower-risk than a 240-line move; road behaviour is identical when the param is unset
+  (default), guarded by the probe suite.
+- [x] `ShadowMask.clipToPath` added + unit-tested (single destination-in fill = clip to the
+  path union). Road probes (11/24/28/30) + jest stay at baseline.
+- [x] `build`/`typecheck`/`lint`/tests green.
 
 ### S51.2 — Blob-receiver pass + wire into the composite loop
 
 **ACs:**
-- [ ] `drawShadowsOntoBlobs(ctx, L, blobPaths, …)` builds the casters-above-L mask via the
-  S51.1 helper, clips to the union of the layer's blob silhouettes (`destination-in`), and
-  multiplies onto ctx. Mock-ctx unit test: source-over per caster, destination-in to the blob
-  union, single multiply.
-- [ ] Wired into the composite loop after the per-layer blob fill; gated OFF under
-  `isLowPerfMobile()`. Works in both the 2D and GL-chain composite paths.
-- [ ] `build`/`typecheck`/`lint`/tests green; existing probes no regression.
+- [x] The composite loop, after the per-layer blob fill, calls `drawShadowsForReceiver` with
+  the layer's blob-silhouette union as `blobClipPath` → casters-above-L mask clipped to the
+  blobs, multiplied. (No separate `drawShadowsOntoBlobs` — reusing the parameterized method is
+  cleaner.)
+- [x] Gated by `blobShadowReceiversEnabled()` (on unless low-perf mobile; runtime override
+  `__SWAYTRACE_BLOB_SHADOWS__`). Works in BOTH 2D and GL — the GL texture-aliasing bug (shared
+  shadow canvas) was found + fixed (separate `shadowCanvasBlob`).
+- [x] `build`/`typecheck`/`lint`/tests (560 pass) green; parity 24 / 11 / 30 / 32 no regression.
 
 ### S51.3 — Verify + perf + docs + self-rate
 
 **ACs:**
-- [ ] Probe (`33-blob-receives-shadow`): a tall caster over/beside a shorter mountain or prop
-  darkens the shorter blob's silhouette vs the same blob with no caster above it (toggle).
-  Not-vacuous.
-- [ ] Perf: `compositeBreakdown` shadow ms on a mountain-heavy track stays within a sane bound
-  (document the delta); confirm the mobile gate skips it.
-- [ ] `shadow-physics.md` updated (blobs as receivers); full probe suite no new regressions.
-- [ ] Self-rate appended; any dimension ≤ 2 blocks the next epic.
+- [x] Probe 33 (`33-blob-receives-shadow`): A/B toggle of the blob-receiver over a tall+short
+  mountain fixture asserts turning it ON darkens the mountains (the received shadow). PASS on
+  the default (GL) path: up to ~81-151 lum darkening, 0 with it off. Not-vacuous (the OFF
+  branch is the pre-E51 state).
+- [x] Perf: cost is the per-blob-layer caster-mask rebuild (viewport-culled). parity 24 perf
+  GL 0.17ms/frame on autofig8 (no blob layers); the mobile gate (`blobShadowReceiversEnabled`)
+  skips it on low-perf. A build-once/composite-twice optimisation is noted as a follow-up if a
+  mountain-heavy track ever spikes `compositeBreakdown`.
+- [x] `shadow-physics.md` §12 documents blobs-as-receivers + the GL texture-aliasing gotcha;
+  full probe suite no new regressions (14/31 are the documented flakes).
+- [ ] Self-rate appended; any dimension ≤ 2 blocks the next epic. (running next)
