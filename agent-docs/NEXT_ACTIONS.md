@@ -3,44 +3,36 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** 50_car-contact-shadow — 2026-06-29
+**Source epic:** 51_blob-shadow-receivers — 2026-06-29
 
 ## Agent-executable follow-ups
 
-- [ ] **Consider E51: unify the night lamp-shadow path onto ShadowMask.**
+- [ ] **Consider E52: unify the night lamp-shadow path onto ShadowMask.**
   `applyCarShadowToLitCanvas` (`destination-out` carve of the lit canvas, P098/P100
-  proportional-alpha workaround) is the one remaining shadow site NOT under the
-  monotonic-darken contract. Different model (subtracting light, not adding darkness) —
-  scope deliberately.
-- [ ] **Close the E49 end-to-end shadow-mask guard (optional).** A `dumpReceiverShadowMask(layer)`
-  hook + an isolated-mask probe would catch a re-batching regression end-to-end without the
-  full-composite confounds (prop body / lamps / road-clip).
-- [ ] **Smoother car contact shadow (optional polish).** The E50 shadow is a 6-step stamp
-  sweep (slightly stair-stepped in frame.png). Bump `CAR_STAMP_STEPS` or switch to a soft
-  blob if the user wants a cleaner edge. `CAR_SHADOW_HEIGHT` (geometry.ts, =25) is the
-  length tunable.
+  proportional-alpha workaround) is the one remaining shadow site NOT under the monotonic-darken
+  contract.
+- [ ] **Blob-receiver perf optimisation (only if a mountain-heavy track spikes
+  `compositeBreakdown`).** E51 rebuilds the caster mask for both the road and blob passes per
+  layer. Fold into a build-once/composite-twice (stash the unclipped mask from the road pass,
+  re-clip for blobs) to halve the blob-layer cost.
+- [ ] **Smoother car contact shadow (E50 optional polish).** The car shadow is a 6-step stamp
+  sweep (slightly stair-stepped). Bump `CAR_STAMP_STEPS` or use a soft blob if desired.
 
 ## User gameplay verification (not agent-executable)
 
-- [ ] **E50 car contact shadow (NEW, the reported bug).** Drive in daylight. Confirm the car
-  now has a visible, attached shadow on the surface it's on — on flat layer 0, on the ramp,
-  AND on the bridge — that points away from the sun and lengthens toward dusk. It should NOT
-  detach on the ramp or vanish on flat ground. (Probe 31 + frame.png prove the pixels; your
-  eyes confirm the feel and that the length/character feels right across the day cycle.)
-- [ ] **E49 unified-shadow-mask (the prior reported bug).** Load a track with a prop/mountain
-  sitting ON a bridge; drive under that bridge. Confirm the under-bridge shadow band has NO
-  lighter cut where the prop silhouette overlaps (no "negative shadow").
-- [ ] **E48 ramp car shadow.** Drive the ramp both directions (wh00p ideal). Confirm the
-  shadow is short/attached at entry/mid/exit/coming-down (no long detached streak).
-- [ ] **E47 ramp-transition rendering.** Multi-layer ramp track, both directions: car stays ON
-  the ramp (no flying above / clipping under); shadow tracks the car smoothly mid-ramp.
-- [ ] **E46 car occlusion + environment fade.** Model/bridge on layer 5+, car on layer 0:
-  drive under → car occluded but shows through bridge fade; no pop/flicker.
-- [ ] **E45 model-slicer placement.** Place a sliced model; drive near it → no pop/flicker on
-  transitions, proper shadow, natural blending with mountains.
-- [ ] **E44.5 Safari real-device run (CRITICAL for v2 gate).** iPhone + `?debug=1`, autofig8,
-  30s steady state. Safari DevTools (USB) → `window.__SWAYTRACE_AGENT__.dumpCanvasMemory()`.
-  Compare `glMs` (GL on) vs `composite`; repeat `?glcomposite=0`. If glMs win > 20%, v2 is
-  justified.
-- [ ] **E43 iPhone canvas-memory check.** Same session: `dumpCanvasMemory()` vs
-  `agent-docs/findings/canvas-memory.md`.
+- [ ] **E51 mountains/props receive shadows (NEW).** Load a track with mountains at different
+  heights (or props/models). In daylight, confirm a taller mountain/bridge casts a visible
+  shadow ONTO a shorter mountain/prop, and a mountain self-shadows up its slope. The A/B probe
+  proves the pixels darken (81-151 lum); your eyes confirm it looks right and the day-cycle
+  motion feels good. Toggle off with `window.__SWAYTRACE_BLOB_SHADOWS__ = false` in DevTools if
+  you want to compare.
+- [ ] **E50.3 ramp car shadow.** Drive ramps (esp. tall/steep ones) — confirm the shadow stays
+  attached to the car, no "snap to upper layer". (User already said "good enough"; re-confirm if
+  you hit a track where it detaches and capture which ramp.)
+- [ ] **E50 car contact shadow.** Daylight: the car has a visible attached shadow on flat /
+  ramp / bridge that points away from the sun and lengthens toward dusk.
+- [ ] **E49 unified-shadow-mask.** Prop on a bridge: under-bridge band has no lighter "negative
+  shadow" cut.
+- [ ] **E48 / E47 ramp behaviour, E46 occlusion, E45 model placement** — carried forward.
+- [ ] **E44.5 Safari real-device run (CRITICAL for v2 gate)** + **E43 iPhone canvas-memory check**
+  — carried forward; iPhone + `?debug=1`, `dumpCanvasMemory()`, compare glMs vs composite.

@@ -90,4 +90,4 @@ mask from the road pass) — noted as a follow-up, not v1.
   mountain-heavy track ever spikes `compositeBreakdown`.
 - [x] `shadow-physics.md` §12 documents blobs-as-receivers + the GL texture-aliasing gotcha;
   full probe suite no new regressions (14/31 are the documented flakes).
-- [ ] Self-rate appended; any dimension ≤ 2 blocks the next epic. (running next)
+- [x] Self-rate appended — 5.0 overall, all dims ≥ 3, gate clear. EPICS/PROGRESS/NEXT_ACTIONS finalized.
