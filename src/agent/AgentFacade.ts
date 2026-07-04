@@ -921,6 +921,36 @@ export class AgentFacade {
         return g.__mpLapFinishCount ?? 0;
     }
 
+    // ---------- netcode probe helpers (E52.1) ----------
+
+    /**
+     * Single-call netcode diagnostic: transport state, perceived
+     * remote-render delay stats, effect-parity counter, drop stats.
+     */
+    getNetDiag(): {
+        connected: boolean;
+        remoteDelay: { count: number; meanMs: number | null; p90Ms: number | null; maxMs: number | null };
+        remoteBurstsReceived: number;
+        accepted: number;
+        droppedTrackMismatch: number;
+    } {
+        const pm: any = this.game['playerManager'];
+        const net: any = this.game['net'];
+        const netStats = pm?.getNetStats?.() ?? { accepted: 0, droppedTrackMismatch: 0 };
+        return {
+            connected: !!net?.connected,
+            remoteDelay: pm?.getRemoteDelayStats?.() ?? { count: 0, meanMs: null, p90Ms: null, maxMs: null },
+            remoteBurstsReceived: net?.getRemoteBurstsReceived?.() ?? 0,
+            accepted: netStats.accepted,
+            droppedTrackMismatch: netStats.droppedTrackMismatch,
+        };
+    }
+
+    /** Queue a synthetic outbound spark burst (effect-parity assertions). */
+    queueTestSparkBurst(x: number, y: number): void {
+        (this.game['net'] as any)?.queueTestSparkBurst?.(x, y);
+    }
+
     /** Force the pose-save scheduler tick to fire now (bypasses 2 s debounce). Awaits the POST. */
     async savePoseNow(): Promise<void> {
         const g: any = this.game;

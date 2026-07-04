@@ -1,11 +1,11 @@
 {
-  "at": "2026-06-29T08:17:55.384Z",
+  "at": "2026-07-04T17:06:14.562Z",
   "results": [
     {
-      "name": "33-blob-receives-shadow",
+      "name": "34-two-client-mp",
       "pass": true,
-      "message": "mountains receive shadows: blob-receiver ON darkens a mountain by up to 109 lum vs OFF (486 on-mountain samples, sun t=0.00 elev=0.32)",
-      "durationMs": 337
+      "message": "3/3 assertions passed (p90 delay A=100ms B=100ms)",
+      "durationMs": 3440
     }
   ]
 }

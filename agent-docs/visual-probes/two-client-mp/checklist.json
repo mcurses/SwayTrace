@@ -1,0 +1,57 @@
+{
+  "at": "2026-07-04T17:06:14.554Z",
+  "metrics": {
+    "perceivedDelayA": {
+      "count": 124,
+      "meanMs": 97.5119116998488,
+      "p90Ms": 100,
+      "maxMs": 100
+    },
+    "perceivedDelayB": {
+      "count": 121,
+      "meanMs": 97.99139858277375,
+      "p90Ms": 100,
+      "maxMs": 100
+    },
+    "visibilityMs": 103
+  },
+  "asserts": [
+    {
+      "id": "N1-mutual-visibility-2s",
+      "pass": true,
+      "detail": {
+        "roomId": "x8y0dpyklxek",
+        "joined": true,
+        "visibilityMs": 103
+      }
+    },
+    {
+      "id": "N2-burst-parity",
+      "pass": true,
+      "detail": {
+        "burstsAtBBefore": 0,
+        "burstsAtBAfter": 1,
+        "pollHit": 1
+      }
+    },
+    {
+      "id": "N3-perceived-delay-p90",
+      "pass": true,
+      "detail": {
+        "budgetMs": 250,
+        "a": {
+          "count": 124,
+          "meanMs": 97.5119116998488,
+          "p90Ms": 100,
+          "maxMs": 100
+        },
+        "b": {
+          "count": 121,
+          "meanMs": 97.99139858277375,
+          "p90Ms": 100,
+          "maxMs": 100
+        }
+      }
+    }
+  ]
+}

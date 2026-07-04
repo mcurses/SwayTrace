@@ -287,8 +287,9 @@ export class GameLoopDriver {
         g.camera.setScale(g.worldScale);
         g.camera.moveTowards(car.position, renderDtMs);
 
-        const renderTime = g.net.getServerTime() - REMOTE_INTERPOLATION_DELAY_MS;
-        g.playerManager.interpolateRemotes(renderTime, renderTime - 1000, g.net.socketId);
+        const serverNow = g.net.getServerTime();
+        const renderTime = serverNow - REMOTE_INTERPOLATION_DELAY_MS;
+        g.playerManager.interpolateRemotes(renderTime, renderTime - 1000, g.net.socketId, serverNow);
         const trailRenderTimeMs = renderTime;
 
         g.checkIdlePlayers();

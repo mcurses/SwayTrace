@@ -8,6 +8,7 @@ import Track from "../components/Playfield/Track";
 import CarData from "../components/Car/CarData";
 import Session from "../components/Session/Session";
 import { BestLapEntry, SessionClient, SessionSnapshot } from "../net/SessionClient";
+import { DelayStats, DelayStatsSnapshot } from "../net/NetDiag";
 
 const MIGRATION_FLAG_KEY = 'swaytrace.migrated.bestLap';
 // P130 — separate one-shot flag so the legacy-key PRUNE runs once even
@@ -58,6 +59,12 @@ export class PlayerManager {
         const out: Record<string, any> = {};
         for (const [k, v] of this.lastRemoteMeta) out[k] = v;
         return out;
+    }
+    // E52.1 — perceived remote-render delay (serverNow - sampledTimeMs),
+    // recorded per remote per frame in interpolateRemotes.
+    private remoteDelayStats = new DelayStats();
+    getRemoteDelayStats(): DelayStatsSnapshot {
+        return this.remoteDelayStats.snapshot();
     }
     /** P095 — multiplayer drop diagnostics. */
     getNetStats(): { accepted: number; droppedTrackMismatch: number; lastDroppedSample: any } {
@@ -184,7 +191,7 @@ export class PlayerManager {
         this.lastRemoteMeta.delete(id);
     }
 
-    interpolateRemotes(renderTimeMs: number, pruneBeforeMs: number, localPlayerId: string): void {
+    interpolateRemotes(renderTimeMs: number, pruneBeforeMs: number, localPlayerId: string, serverNowMs?: number): void {
         // E31.6 — drop remotes who haven't sent a snapshot in
         // STALE_REMOTE_MS. Happens when the server's roomId filter
         // stops forwarding their traffic (they left our room, or are on
@@ -215,6 +222,10 @@ export class PlayerManager {
                         player.car.isDrifting = before.drifting;
                     }
                     player.lastRemoteSampleMs = interpolated.sampledTimeMs;
+                    // E52.1 — how far in the past is what we just rendered?
+                    if (serverNowMs !== undefined) {
+                        this.remoteDelayStats.record(serverNowMs - interpolated.sampledTimeMs);
+                    }
                 } else {
                     player.lastRemoteSampleMs = null;
                 }

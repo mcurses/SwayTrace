@@ -87,6 +87,10 @@ export class NetworkController {
         lapMs: number; lapNumber: number; finishServerMs: number;
     }> = [];
     private boostActiveUntilMs: number = 0;
+    // E52.1 — effect-parity diagnostics: bursts received from OTHER
+    // players (own echo excluded). Probe 34 asserts this moves when a
+    // peer emits.
+    private remoteBurstsReceived: number = 0;
 
     constructor(callbacks: NetworkControllerCallbacks, effects: VisualEffectsController) {
         this.callbacks = callbacks;
@@ -174,6 +178,25 @@ export class NetworkController {
         return this.timeSync.now();
     }
 
+    /** E52.1 — effect-parity counter for probes/diag. */
+    getRemoteBurstsReceived(): number {
+        return this.remoteBurstsReceived;
+    }
+
+    /**
+     * E52.1 — testability hook: queue a synthetic spark burst into the
+     * outbound buffer, exactly as if the local SparkEmitter produced it.
+     * Lets probe 34 assert effect parity without scripting a physical
+     * drift. Not called by gameplay code.
+     */
+    queueTestSparkBurst(x: number, y: number): void {
+        this.pendingSparkBursts.push({
+            x, y, dirAngle: 0, slip: 1, count: 8, ttlMs: 400,
+            stageId: 'stage1', seed: 42, tMs: Date.now(),
+            progress: 0, targetTag: '',
+        });
+    }
+
     get connected(): boolean {
         return this.transport.connected;
     }
@@ -224,6 +247,9 @@ export class NetworkController {
         const remoteRoomId = typeof (playerState as any).roomId === 'string' ? (playerState as any).roomId : '';
 
         this.effects.applyRemoteBursts(bursts, { score: snapshot.score }, playerState.id);
+        if (playerState.id !== this.transport.socketId) {
+            this.remoteBurstsReceived += bursts.length;
+        }
 
         // E29.3 — surface remote lap-finish events. Game filters by
         // local trackId before showing a toast.
