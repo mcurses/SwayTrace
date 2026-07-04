@@ -58,3 +58,11 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 49 | [unified-shadow-mask](epics/49_unified-shadow-mask/STORIES.md) | High | ✅ Complete (2026-06-25) | 40, 48 |
 | 50 | [car-contact-shadow](epics/50_car-contact-shadow/STORIES.md) | High | ✅ Complete (2026-06-29; reopened + S50.3 ramp fix same day) | 48, 49 |
 | 51 | [blob-shadow-receivers](epics/51_blob-shadow-receivers/STORIES.md) | Medium | ✅ Complete (2026-06-29) | 49 |
+| 52 | [netcode-hardening](epics/52_netcode-hardening/STORIES.md) | High | Not Started | — |
+| 53 | [race-loop](epics/53_race-loop/STORIES.md) | High | Not Started | 52 |
+| 54 | [rooms-and-browser-ux](epics/54_rooms-and-browser-ux/STORIES.md) | High | Not Started | 52, 53 |
+| 55 | [car-policy](epics/55_car-policy/STORIES.md) | High | Not Started | 53, 54 |
+| 56 | [accounts-and-upload-moderation](epics/56_accounts-and-upload-moderation/STORIES.md) | High | Not Started | — |
+| 57 | [ui-consolidation](epics/57_ui-consolidation/STORIES.md) | High | Not Started | 53, 54, 55, 56 |
+| 58 | [playtest-readiness](epics/58_playtest-readiness/STORIES.md) | High | Not Started | 52–57 |
+| 59 | lamp-shadow-mask-unify (backlog — no scaffold yet; `applyCarShadowToLitCanvas` destination-out carve is the last shadow site off the E49 monotonic-darken contract) | Low | Backlog | 49 |

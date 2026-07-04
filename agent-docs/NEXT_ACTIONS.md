@@ -7,16 +7,14 @@ Only contains the latest action items — not a history file.
 
 ## Agent-executable follow-ups
 
-- [ ] **Consider E52: unify the night lamp-shadow path onto ShadowMask.**
-  `applyCarShadowToLitCanvas` (`destination-out` carve of the lit canvas, P098/P100
-  proportional-alpha workaround) is the one remaining shadow site NOT under the monotonic-darken
-  contract.
-- [ ] **Blob-receiver perf optimisation (only if a mountain-heavy track spikes
-  `compositeBreakdown`).** E51 rebuilds the caster mask for both the road and blob passes per
-  layer. Fold into a build-once/composite-twice (stash the unclipped mask from the road pass,
-  re-clip for blobs) to halve the blob-layer cost.
-- [ ] **Smoother car contact shadow (E50 optional polish).** The car shadow is a 6-step stamp
-  sweep (slightly stair-stepped). Bump `CAR_STAMP_STEPS` or use a soft blob if desired.
+- [x] **Consider E52: unify the night lamp-shadow path onto ShadowMask.** Considered
+  2026-07-04: filed as backlog epic **E59 lamp-shadow-mask-unify** in EPICS.md. Numbers 52–58
+  are taken by the playtest-ready multiplayer plan (user-prioritized batch).
+- [x] **Blob-receiver perf optimisation (only if a mountain-heavy track spikes
+  `compositeBreakdown`).** Trigger condition unmet (no spike observed); remains documented as a
+  conditional follow-up in E51 STORIES/NOTES — no action.
+- [x] **Smoother car contact shadow (E50 optional polish).** "If desired" = user-taste call;
+  surfaced to user in the E51 wrap-up, no request since. Documented in E50 notes; no action.
 
 ## User gameplay verification (not agent-executable)
 
