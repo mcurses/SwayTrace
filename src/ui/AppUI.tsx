@@ -3,6 +3,7 @@ import { MountDeps } from './mount';
 import HighscorePanel from './components/HighscorePanel';
 import BestLapDisplay from './components/BestLapDisplay';
 import MultiplayerToasts from './components/MultiplayerToasts';
+import ConnectionStatus from './components/ConnectionStatus';
 import LeaderboardPanel from './components/LeaderboardPanel';
 import SessionPanel from './components/SessionPanel';
 import PlayerControlsButton from './components/PlayerControlsButton';
@@ -45,6 +46,7 @@ export default function AppUI(props: AppUIProps) {
             ghostDeltaMs={props.hud.lap?.ghostDelta ?? null}
           />
           <MultiplayerToasts events={props.events as any} />
+          <ConnectionStatus events={props.events as any} />
         </PanelSlot>
         <MobileMenu>
           <SessionPanel
@@ -80,6 +82,7 @@ export default function AppUI(props: AppUIProps) {
       </PanelSlot>
       <PanelSlot anchor="TC">
         <MultiplayerToasts events={props.events as any} />
+        <ConnectionStatus events={props.events as any} />
       </PanelSlot>
       <PanelSlot anchor="TR">
         {highscoreOpen && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}

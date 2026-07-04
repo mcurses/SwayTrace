@@ -951,6 +951,11 @@ export class AgentFacade {
         (this.game['net'] as any)?.queueTestSparkBurst?.(x, y);
     }
 
+    /** E52.2 — simulate a network drop; the reconnect path takes over. */
+    forceDropConnection(): void {
+        (this.game['net'] as any)?.forceDropConnection?.();
+    }
+
     /** Force the pose-save scheduler tick to fire now (bypasses 2 s debounce). Awaits the POST. */
     async savePoseNow(): Promise<void> {
         const g: any = this.game;

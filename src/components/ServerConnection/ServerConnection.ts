@@ -4,13 +4,26 @@
  *
  * Resolves the WebSocket URL from `location.hostname` and reuses a sessionId
  * stored in localStorage so this client has a stable identity across reloads.
+ *
+ * E52.2 — auto-reconnect: an unintentional close schedules a retry with
+ * exponential backoff (1 s → 2 s → … cap 30 s, ±20% jitter, infinite
+ * retries). `dispose()` closes for good. Room membership survives the drop
+ * server-side (RoomStore is REST-keyed), and the E29 context fields ride on
+ * every outbound PlayerState, so a successful reconnect resumes the session
+ * without any explicit re-announce step.
  */
+
+import { computeBackoffDelayMs } from '../../net/ReconnectPolicy';
 
 export interface ServerConnectionCallbacks {
     onOpen: () => void;
     onClose: () => void;
     onMessage: (buffer: ArrayBuffer) => void;
     onError: (error: unknown) => void;
+    /** E52.2 — a retry is scheduled (attempt count, delay until it fires). */
+    onReconnecting?: (attempt: number, delayMs: number) => void;
+    /** E52.2 — a reconnect attempt succeeded. */
+    onReconnected?: () => void;
 }
 
 export default class ServerConnection {
@@ -19,6 +32,11 @@ export default class ServerConnection {
     connected: boolean = false;
     socketId: string = "";
 
+    private disposed = false;
+    private reconnectAttempt = 0;
+    private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    private everConnected = false;
+
     constructor(callbacks: ServerConnectionCallbacks) {
         this.callbacks = callbacks;
         this.socketId = this.ensureSessionId();
@@ -26,33 +44,24 @@ export default class ServerConnection {
 
     connect(): Promise<void> {
         return new Promise((resolve, reject) => {
-            const socketUrl = this.resolveSocketUrl();
-            this.ws = new WebSocket(socketUrl);
-            this.ws.binaryType = 'arraybuffer';
-
-            this.ws.onopen = () => {
-                this.connected = true;
-                this.callbacks.onOpen();
-                resolve();
-            };
-
-            this.ws.onclose = () => {
-                this.connected = false;
-                this.callbacks.onClose();
-            };
-
-            this.ws.onerror = (error) => {
-                console.error('WebSocket error:', error);
-                this.callbacks.onError(error);
-                reject(error);
-            };
-
-            this.ws.onmessage = (event) => {
-                if (event.data instanceof ArrayBuffer) {
-                    this.callbacks.onMessage(event.data);
-                }
-            };
+            this.openSocket(resolve, reject);
         });
+    }
+
+    /** E52.2 — close for good; no further retries. */
+    dispose(): void {
+        this.disposed = true;
+        this.clearReconnectTimer();
+        this.ws?.close();
+    }
+
+    /**
+     * E52.2 — probe hook: drop the socket as if the network died. The
+     * close is NOT marked intentional, so the normal backoff/reconnect
+     * path runs. Not called by gameplay code.
+     */
+    forceDrop(): void {
+        this.ws?.close();
     }
 
     sendBytes(buffer: Uint8Array): void {
@@ -60,6 +69,63 @@ export default class ServerConnection {
             return;
         }
         this.ws.send(buffer);
+    }
+
+    private openSocket(resolveFirst?: () => void, rejectFirst?: (e: unknown) => void): void {
+        const socketUrl = this.resolveSocketUrl();
+        this.ws = new WebSocket(socketUrl);
+        this.ws.binaryType = 'arraybuffer';
+
+        this.ws.onopen = () => {
+            this.connected = true;
+            const wasReconnect = this.everConnected;
+            this.everConnected = true;
+            this.reconnectAttempt = 0;
+            if (wasReconnect) {
+                this.callbacks.onReconnected?.();
+            } else {
+                this.callbacks.onOpen();
+            }
+            resolveFirst?.();
+        };
+
+        this.ws.onclose = () => {
+            const wasConnected = this.connected;
+            this.connected = false;
+            if (wasConnected) this.callbacks.onClose();
+            if (!this.disposed) this.scheduleReconnect();
+        };
+
+        this.ws.onerror = (error) => {
+            console.error('WebSocket error:', error);
+            this.callbacks.onError(error);
+            rejectFirst?.(error);
+        };
+
+        this.ws.onmessage = (event) => {
+            if (event.data instanceof ArrayBuffer) {
+                this.callbacks.onMessage(event.data);
+            }
+        };
+    }
+
+    private scheduleReconnect(): void {
+        if (this.reconnectTimer !== null) return; // already scheduled
+        this.reconnectAttempt += 1;
+        const delayMs = computeBackoffDelayMs(this.reconnectAttempt);
+        this.callbacks.onReconnecting?.(this.reconnectAttempt, delayMs);
+        this.reconnectTimer = setTimeout(() => {
+            this.reconnectTimer = null;
+            if (this.disposed) return;
+            this.openSocket();
+        }, delayMs);
+    }
+
+    private clearReconnectTimer(): void {
+        if (this.reconnectTimer !== null) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+        }
     }
 
     private resolveSocketUrl(): string {

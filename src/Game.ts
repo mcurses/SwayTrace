@@ -498,6 +498,9 @@ class Game {
             onRemove: (id) => this.playerManager.removePlayer(id),
             onDisconnect: () => this.eventBus.emit('network:disconnected'),
             onError: (error) => this.eventBus.emit('runtime:error', { message: 'Network error', error }),
+            // E52.2 — reconnect lifecycle → event bus → ConnectionStatus UI.
+            onReconnecting: (attempt, delayMs) => this.eventBus.emit('network:reconnecting', { attempt, delayMs }),
+            onReconnected: () => this.eventBus.emit('network:reconnected'),
             // E21.5 — every PlayerState broadcast carries the server's
             // authoritative collectibles list; reconcile locally.
             // Gated behind COLLECTIBLES_ENABLED so a disabled-client

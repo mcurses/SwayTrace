@@ -9,10 +9,13 @@
  *        (remoteBurstsReceived counter moves)
  *   N3 — perceived remote-render delay: p90 < 250 ms on localhost
  *        (recorded into summary JSON as a tracked metric)
+ *   N4 — reconnect drill (E52.2): A force-drops its socket → transport
+ *        auto-reconnects with backoff (first retry ≤ 1.2 s), A keeps
+ *        its room seat, and B sees A's car again. No page reload.
  *
- * Extended by later E52 stories (reconnect drill, push-channel timing,
- * fuzz phase). Keep assertions condition-polled so the probe stays
- * deterministic under machine load.
+ * Extended by later E52 stories (push-channel timing, fuzz phase).
+ * Keep assertions condition-polled so the probe stays deterministic
+ * under machine load.
  */
 
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -125,6 +128,24 @@ export async function run({ page, outDir, browser }) {
         && p90A !== null && p90A < DELAY_BUDGET_MS
         && p90B !== null && p90B < DELAY_BUDGET_MS;
 
+    // ---- N4: reconnect drill (E52.2) ----
+    const roomBeforeDrop = await page.evaluate(() => window.__SWAYTRACE_AGENT__.getCurrentRoomId());
+    await page.evaluate(() => window.__SWAYTRACE_AGENT__.forceDropConnection());
+    // Transport must notice the drop…
+    const sawDisconnect = await pollPage(page,
+        () => (window.__SWAYTRACE_AGENT__.getNetDiag().connected ? null : true), 2000);
+    // …and come back on its own (first backoff ≤ 1.2 s).
+    const dropT0 = Date.now();
+    const cameBack = await pollPage(page,
+        () => (window.__SWAYTRACE_AGENT__.getNetDiag().connected ? true : null), 5000);
+    const reconnectMs = Date.now() - dropT0;
+    const roomAfterDrop = await page.evaluate(() => window.__SWAYTRACE_AGENT__.getCurrentRoomId());
+    // B must see A again (A's remote may have stale-pruned during the gap).
+    const bSeesAAgain = await pollPage(pageB,
+        () => (window.__SWAYTRACE_AGENT__.getRemotePlayers().length >= 1 ? true : null), 6000);
+    const n4Pass = !!sawDisconnect && !!cameBack && reconnectMs < 5000
+        && roomAfterDrop === roomBeforeDrop && !!bSeesAAgain;
+
     await page.screenshot({ path: path.join(subdir, 'clientA.png') });
     await pageB.screenshot({ path: path.join(subdir, 'clientB.png') });
 
@@ -132,6 +153,7 @@ export async function run({ page, outDir, browser }) {
         { id: 'N1-mutual-visibility-2s', pass: n1Pass, detail: { roomId, joined, visibilityMs } },
         { id: 'N2-burst-parity', pass: n2Pass, detail: { burstsAtBBefore, burstsAtBAfter, pollHit: burstArrived } },
         { id: 'N3-perceived-delay-p90', pass: n3Pass, detail: { budgetMs: DELAY_BUDGET_MS, a: diagA.remoteDelay, b: diagB.remoteDelay } },
+        { id: 'N4-reconnect-keeps-seat', pass: n4Pass, detail: { sawDisconnect: !!sawDisconnect, reconnectMs, roomBeforeDrop, roomAfterDrop, bSeesAAgain: !!bSeesAAgain } },
     ];
 
     await writeFile(path.join(subdir, 'checklist.json'), JSON.stringify({

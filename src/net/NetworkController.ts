@@ -30,6 +30,9 @@ export interface NetworkControllerCallbacks {
     onRemove: (id: string) => void;
     onDisconnect?: () => void;
     onError?: (error: unknown) => void;
+    // E52.2 — reconnect lifecycle (UI indicator + probes).
+    onReconnecting?: (attempt: number, delayMs: number) => void;
+    onReconnected?: () => void;
     // E21.5 — server broadcasts the authoritative collectibles list on
     // every PlayerState (sender-agnostic). Clients reconcile their local
     // CollectibleController.
@@ -104,6 +107,13 @@ export class NetworkController {
             },
             onMessage: (buffer) => this.handleIncoming(buffer),
             onError: (error) => this.callbacks.onError?.(error),
+            onReconnecting: (attempt, delayMs) => this.callbacks.onReconnecting?.(attempt, delayMs),
+            onReconnected: () => {
+                // Server assigns a fresh per-connection seq counter — the
+                // gate was already reset in onClose; nothing else to
+                // re-announce (context rides on every PlayerState).
+                this.callbacks.onReconnected?.();
+            },
         });
 
         this.loadProtobuf();
@@ -114,7 +124,12 @@ export class NetworkController {
     }
 
     stop(): void {
-        // E04 will add explicit close + reconnect.
+        this.transport.dispose();
+    }
+
+    /** E52.2 — probe hook: simulate a network drop (reconnect path runs). */
+    forceDropConnection(): void {
+        this.transport.forceDrop();
     }
 
     /**

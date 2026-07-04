@@ -1,15 +1,15 @@
 {
-  "at": "2026-07-04T17:06:14.554Z",
+  "at": "2026-07-04T17:14:00.265Z",
   "metrics": {
     "perceivedDelayA": {
-      "count": 124,
-      "meanMs": 97.5119116998488,
+      "count": 125,
+      "meanMs": 97.832623046875,
       "p90Ms": 100,
       "maxMs": 100
     },
     "perceivedDelayB": {
       "count": 121,
-      "meanMs": 97.99139858277375,
+      "meanMs": 97.79615266658058,
       "p90Ms": 100,
       "maxMs": 100
     },
@@ -20,7 +20,7 @@
       "id": "N1-mutual-visibility-2s",
       "pass": true,
       "detail": {
-        "roomId": "x8y0dpyklxek",
+        "roomId": "5zz9yj0es120",
         "joined": true,
         "visibilityMs": 103
       }
@@ -40,17 +40,28 @@
       "detail": {
         "budgetMs": 250,
         "a": {
-          "count": 124,
-          "meanMs": 97.5119116998488,
+          "count": 125,
+          "meanMs": 97.832623046875,
           "p90Ms": 100,
           "maxMs": 100
         },
         "b": {
           "count": 121,
-          "meanMs": 97.99139858277375,
+          "meanMs": 97.79615266658058,
           "p90Ms": 100,
           "maxMs": 100
         }
+      }
+    },
+    {
+      "id": "N4-reconnect-keeps-seat",
+      "pass": true,
+      "detail": {
+        "sawDisconnect": true,
+        "reconnectMs": 1010,
+        "roomBeforeDrop": "5zz9yj0es120",
+        "roomAfterDrop": "5zz9yj0es120",
+        "bSeesAAgain": true
       }
     }
   ]

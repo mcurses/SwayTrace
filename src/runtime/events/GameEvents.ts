@@ -15,6 +15,10 @@ export interface GameEvents {
   "session:carChanged": { carType: string; session: Session };
   "network:connected": { socketId: string };
   "network:disconnected": void;
+  // E52.2 — reconnect lifecycle. `reconnecting` fires when a retry is
+  // scheduled; `reconnected` when one succeeds.
+  "network:reconnecting": { attempt: number; delayMs: number };
+  "network:reconnected": void;
   "network:snapshot": { id: string; snapshot: Snapshot | null; stamps: TrailStamp[] };
   "runtime:error": { message: string; error: unknown };
   // E29.3 — a remote player finished a lap on the local player's track.
