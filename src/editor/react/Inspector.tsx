@@ -123,7 +123,6 @@ function MountainBrushPanel({ settings, setSettings, callbacks }: MountainBrushP
     // matching the legacy "fire on tool switch" behaviour.
     useEffect(() => {
         callbacks.onMountainSettingsChange({ ...settings });
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     const update = <K extends keyof MountainBrushSettingsLocal>(
         key: K,

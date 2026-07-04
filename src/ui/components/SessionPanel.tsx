@@ -150,7 +150,6 @@ export default function SessionPanel({ controller, client, visible = true, curre
     // the user sees rooms without an extra Refresh tap.
     useEffect(() => {
         if (mobile && !room) void refreshRooms();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mobile]);
 
     const body = (
