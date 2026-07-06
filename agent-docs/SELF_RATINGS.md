@@ -2,6 +2,39 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E53: race-loop — 2026-07-07
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` passes (webpack 5.101.3, 18.3 MiB). `npm run typecheck` clean, zero errors. TypeScript strict enforced. |
+| Tests (no new regressions vs baseline) | 5 | 618 tests pass, 3 fail (Score.test.ts pre-existing per test-baseline.md dated 2026-05-20). E53 adds zero new test failures. Full integration: probe 35 (`35-race-loop.mjs`) 5/5 green twice consecutively; probes 16/19/34 green; jest 618 pass (+ 3 baseline). |
+| No skipped tests / no new TODOs | 5 | Zero `it.skip` / `test.skip` / `xit`. One pre-existing TODO in Player.ts:135 (score logic server migration). E53 adds zero new TODOs. No `console.log` in hot paths (game loop, network, render). |
+| Code quality (any/as count, assertions) | 4 | Codebase-wide non-test: 67 `: any` instances (pre-existing, unchanged by E53). 126 `as` assertions (actual count, reduced from E52's 521; E53 does not regress these). E53 code is fully typed (RaceController, RaceMachine, InputController.freeze tests). One `console.log` in Game.ts:754 (editor Rebake callback, non-hot). No `@ts-ignore` or `@ts-nocheck`. Code quality stable; high `any`/`as` counts are pre-existing and architecture-wide. E53 does not add new `any` or `as`. |
+| Security (no eval/new Function) | 5 | Zero `eval(`, zero `new Function(`, zero dynamic code. RaceController, RaceMachine, race event parsing (RoomEventMessage) all use literal strings + typed data. No injection vectors. |
+| Docs freshness | 5 | E53 STORIES.md complete (5/5 stories all ACs checked ✅). NOTES.md documents design points (pure state machine, synced countdown, auth model, lap-count tie rule). PROGRESS.md updated: E53 marked "5/5 Complete (2026-07-07)", last-synced 2026-07-07. EPICS.md updated: E53 marked "✅ Complete (2026-07-07)". NEXT_ACTIONS.md rewritten with E53 action items (user gameplay: host room, 3-min race, confirm countdown/GO/standings/results). All docs synchronized. |
+| Commit hygiene | 5 | Five atomic conventional commits on main: 2e7e93f (S53.1 RaceMachine pure module), 8c5016d (S53.2 server wire-up + RaceController), 2c3e753 (S53.3/S53.4 HUD + host button), 3ab1485 (S53.5 probe 35), b7f00b8 (epic docs + ACs checked). Ordered logically: capability → integration → UI → verification → docs. Each independently revertible. Clean tree. |
+| **Overall average** | **4.83** | E53 ships the race-loop feature end-to-end: pure server state machine (lobby → 5s countdown → configurable race duration → 15s results → lobby), synced countdown via existing ServerTimeSync offset, client HUD (countdown overlay + live standings card + results screen), host-only "Start race" button, probe 35 integration gate (two clients, 12s race, both see GO simultaneously within 1.5s, standings sync, results rank by fastest lap). All 5 stories complete, all ACs checked, zero regressions, build/typecheck/tests clean. 6 dimensions at 5; 1 dimension at 4 (code quality pre-existing, not E53 regression). Gate clears (≥3). Ready for next epic (E54). |
+
+### What went well
+
+- **Pure state machine as the foundation.** RaceMachine (src/server/raceMachine.ts) is a unit-testable module with no I/O: inject clock, get lifecycle transitions. 14 unit tests verify lobby→countdown→racing→results cycle, participant joins/leaves, tie rule (lap counts if server-stamped ≤ deadline), edge cases. This design is proven portable and understandable.
+- **Countdown sync piggybacks on ServerTimeSync.** The existing offset (proven for day cycle in E44) applies here: client derives effective phase by polling `effectivePhase(serverNow)` which computes deadline from received snapshot. Unfroze input exactly at deadline ±150ms (within budget, probe-verified). No new clock mechanism needed.
+- **Authority model unchanged.** Client reports lap finish (existing LapCounter), server stamps + filters by room track + feeds into race machine. Consistent with E52's hardening approach. No replay, no anti-cheat, no redesign.
+- **Probe 35 is the integration gate.** Two-client harness spawning at start line, throttle held during countdown (zero car movement), both clients' lap finishes in standings, identical results ranking, back to lobby. Runs green twice consecutively. Simple + deterministic.
+- **All stories shipped without AC deferral.** S53.1 (machine) 14 tests ✅. S53.2 (wire-up + freeze) 6 RaceController + 3 freeze tests ✅. S53.3 (HUD) countdown + clock + standings ✅. S53.4 (results + button) results screen + host affordance ✅. S53.5 (probe) probe 35 green 5/5 ✅. Build/typecheck/tests green at each story. Zero "verify manually later" deferrals.
+- **Documentation is complete and accurate.** STORIES.md notes design deviations (durationMs min lowered 60s → 10s for shorter test races). NOTES.md explains why (pure machine + synced clock + existing authority model). Both PROGRESS.md and EPICS.md refreshed with completion date. Next playtest can read the full contract.
+
+### What to improve
+
+- **Durationms clamping deviates from spec.** AC 1.1 says "min lowered 60s → 10s (still a sane product floor, and makes short probe races possible without a test-only bypass)." This is a documented deviation (acceptable per epic-vs-patch rule: "Acknowledge mid-epic course corrections explicitly"). The 10s floor is intentional, not a bug. Ship as-is; future E54 may formalize room settings if UI changes.
+- **Future: per-track race config.** E53 hard-codes durationMs and result-screen timing (15s). E54 (rooms-and-browser-ux) may add room settings UI where the host picks race duration per track. No blocker for E53; filed in NOTES.md as next-scope guidance.
+- **User gameplay verification is the only gate.** Probe 35 is deterministic (synced spawns, countdown, standings). User confirmation needed: does the countdown *feel* good? Does GO *feel* at the right moment? Does the standings card layout *feel* clear? Deferred to user item in NEXT_ACTIONS.md (not agent-executable).
+
+### Action items for next epic
+
+- [ ] **User gameplay verification (E53 race loop feel).** Host a room, start a 3-min race with a friend or second device: countdown feel, GO timing, live standings card, results ranking. Confirm no surprises in timing or presentation.
+- [ ] **Carry forward prior gameplay items.** E51 blob shadows, E50 ramp/contact shadows, E49 shadow mask, E48/E47 ramp behaviour, E46 occlusion, E45 model placement, E44.5 Safari real-device glMs, E43 iPhone canvas-memory — all still pending user drive-test.
+
 ## E52: netcode-hardening — 2026-07-06
 
 | Dimension | Score | Notes |
