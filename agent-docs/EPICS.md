@@ -61,7 +61,7 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 52 | [netcode-hardening](epics/52_netcode-hardening/STORIES.md) | High | ✅ Complete (2026-07-06) | — |
 | 53 | [race-loop](epics/53_race-loop/STORIES.md) | High | ✅ Complete (2026-07-07) | 52 |
 | 54 | [rooms-and-browser-ux](epics/54_rooms-and-browser-ux/STORIES.md) | High | ✅ Complete (2026-07-07) | 52, 53 |
-| 55 | [car-policy](epics/55_car-policy/STORIES.md) | High | Not Started | 53, 54 |
+| 55 | [car-policy](epics/55_car-policy/STORIES.md) | High | ✅ Complete (2026-07-07) | 53, 54 |
 | 56 | [accounts-and-upload-moderation](epics/56_accounts-and-upload-moderation/STORIES.md) | High | Not Started | — |
 | 57 | [ui-consolidation](epics/57_ui-consolidation/STORIES.md) | High | Not Started | 53, 54, 55, 56 |
 | 58 | [playtest-readiness](epics/58_playtest-readiness/STORIES.md) | High | Not Started | 52–57 |

@@ -2,6 +2,37 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E55: car-policy — 2026-07-07
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` passes (webpack 5.101.3, 18.3 MiB). `npm run typecheck` clean, zero errors. TypeScript strict enforced. All three stories add fully typed code: Game.applyCarPolicy helper, BestLapEntry carType migration, LeaderboardPanel filter. |
+| Tests (no new regressions vs baseline) | 5 | 640 tests pass, 3 fail (Score.test.ts pre-existing per test-baseline.md dated 2026-05-20). E55 adds zero new test failures. Unit tests: carPolicy parse/resolution, BestLapEntry migration, leaderboard store + filter. Integration: probes 35 (two-client race) and 36 (rooms UX, including car policy check in U5) both green; jest 640 pass (+ 3 baseline). |
+| No skipped tests / no new TODOs | 5 | Zero `it.skip` / `test.skip` / `xit`. One pre-existing TODO in Player.ts:145 (score logic server migration). E55 adds zero new TODOs. No `console.log` in hot paths (game loop, network, render). |
+| Code quality (any/as count, assertions) | 5 | Codebase-wide non-test: 11 `: any` instances at baseline (unchanged by E55). E55 code is fully typed (carPolicy enums, leaderboard store types, getLocalCarType return types). No new `any`, no new `as` assertions. No `@ts-ignore` or `@ts-nocheck`. Code quality maintained; strict types throughout. |
+| Security (no eval/new Function) | 5 | Zero `eval(`, zero `new Function(`, zero dynamic code. carPolicy validation: enum parse + fixed pattern match (`fixed:<carType>` validated against CarData keys), 40-char max filter length. All validation server-side in roomStore before state mutation. No injection vectors. Honest-client model (client enforces, server records what car the lap claims). |
+| Docs freshness | 5 | E55 STORIES.md complete (3/3 stories, all ACs checked ✅). NOTES.md documents design decisions (client-side + server-recorded, ghost car-agnostic by design). PROGRESS.md updated: E55 marked "3/3 Complete (2026-07-07)", last-synced 2026-07-07. EPICS.md updated: E55 marked "✅ Complete (2026-07-07)". NEXT_ACTIONS.md rewritten with E55 action items (user UX: fixed-car room car switches, filter narrowing, policy relaxation restores). All docs synchronized. |
+| Commit hygiene | 5 | Four atomic conventional commits on main: 4d39fb3 (S55.1 room policy enforcement), 395a2b7 (S55.2 carType on laps + leaderboard filter), 0d5298d (S55.3 race standings/results car labels), f86e668 (epic docs + ACs checked). Ordered logically: enforcement → records → display → docs. Each independently revertible. All commits include Co-Authored-By + Claude-Session trailers matching project convention. Clean tree. |
+| **Overall average** | **5.0** | E55 ships fair car policy enforcement end-to-end: rooms can lock everyone to one car (host setting from E54), car select disabled with 'Room rule: everyone drives X' tooltip, leaving or relaxing policy restores remembered pick (Game.applyCarPolicy). Best laps carry the car driven (`best_laps.carType`), leaderboard filters by car (dropdown built from cars that have laps, 'unknown' legacy rows appear only under All). Race standings + results label the car in mixed rooms, fixed rooms show locked car once in header. All 3 stories complete, all ACs checked, zero regressions, build/typecheck/tests/lint clean. 7 dimensions at 5. Gate clears (≥3). Ready for next epic (E56 accounts-and-upload-moderation). |
+
+### What went well
+
+- **Policy enforcement is clean and client-honest.** Game.applyCarPolicy (23 lines) applies the room carPolicy on join + every policy change, disables the select, stores the prior pick in session storage. Leaves/relax restores the pick. Countdown re-asserts to catch policy-violators before spawn. Consistent with the E52/E53/E54 relayed-authority model: client enforces, server records what the lap claims. No server-side replay-validation complexity, no "boot the cheater" logic — fairness via policy uniformity, not anti-cheat.
+- **carType migration is pragmatic and tested.** S55.2 alters the `best_laps` table with PRAGMA-guarded migration (ALTER TABLE ADD COLUMN carType TEXT DEFAULT 'unknown'; only runs on v0 schema). Tested against a real pre-E55 schema (store test S55.2.1). Save path records `session.carType` end-to-end. Leaderboard filter built from DISTINCT(carType) WHERE carType != 'unknown', so legacy rows appear only under All.
+- **Probe coverage is integrated.** Probe 36 U5 (two-client room with fixed car): joiner joins fixed-hoonivan room → car switches → render sprite/dimensions change (data-level assert via snapshot.carType) → leaver leaves → 'any' room → pick restores. Probe 35 R3 (race standings) extended: lap entries carry non-empty carType (data-level assert, robust against layout changes). Both probes 5/5 twice; no flakes.
+- **All 3 stories shipped without AC deferral.** S55.1 (enforce) with Game.applyCarPolicy + countdown re-assert + unit tests ✅. S55.2 (records + filter) with migration + store tests ✅. S55.3 (standings + results) with RaceHUD props + data assertion ✅. Build/typecheck/tests green at each story. Zero "verify manually later" deferrals.
+
+### What to improve
+
+- **Future: balance-policy alternative.** E55 enforces policy (any car | fixed) per user decision 2026-07-04. A future policy could be "all same car" (everyone gets the fastest, enforced post-join) for truly competitive play. Not in scope; documented in NOTES.md as design boundary.
+- **Future: server-side lap validation.** Current model: server records what the client claims. A future epic (E04 territory) could validate plausibility per car physics (E04 deferred scope). No AC blocker; this epic is about fairness via policy, not anti-cheat.
+- **User gameplay verification is the only gate.** Probe 36 U5 is deterministic (fixed room, car switch, leave + restore drill). User confirmation needed: do policy changes feel responsive? Does the tooltip make the lock obvious? Does the filter work on tracks with multi-car histories? Deferred to user item in NEXT_ACTIONS.md (not agent-executable).
+
+### Action items for next epic
+
+- [ ] **User gameplay verification (E55 car policy).** In a fixed-car room, confirm everyone's car switches when you join (car select locks with tooltip). Leave the room and rejoin a 'any' car room — your previously selected car restores. Check the leaderboard filter dropdown shows only cars that have laps, and filtering by car narrows the rows. Test with a second player in a host-locked room: their car switches on join, yours does too, both locked, select disabled; host relaxes policy to 'any', both cars unlock and restore to each player's choice.
+- [ ] **Carry forward prior gameplay items.** E54 rooms UX, E53 race loop feel, E51 blob shadows, E50 ramp/contact shadows, E49 shadow mask, E48/E47 ramp behaviour, E46 occlusion, E45 model placement, E44.5 Safari real-device glMs, E43 iPhone canvas-memory — all still pending user drive-test.
+
 ## E54: rooms-and-browser-ux — 2026-07-07
 
 | Dimension | Score | Notes |
