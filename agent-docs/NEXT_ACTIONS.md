@@ -7,11 +7,12 @@ Only contains the latest action items — not a history file.
 
 ## Agent-executable follow-ups
 
-- [ ] **Refresh stale docs before E53 epic-start:**
-  - Update PROGRESS.md: change E52 row from "0/5 In Progress (2026-07-04)" to "5/5 Complete (2026-07-06)". Change last-synced date to 2026-07-06.
-  - Update EPICS.md: change E52 status from "Not Started" to "✅ Complete (2026-07-06)".
-  - (This NEXT_ACTIONS.md itself is already updated.)
-- [ ] **Consider future type-safety refactor.** High `: any` count (98) + `as` assertion count (521) are pre-existing and not regressions, but fragile. If next epic touches ServerMessageTranslator, NetworkController, or Game.ts, audit the `as` assertions and replace `as any` with proper union narrowing. Medium-term investment; not blocking gate.
+- [x] **Refresh stale docs before E53 epic-start.** Verified done (the self-rate audit itself
+  committed the fixes in 350a69a): PROGRESS.md E52 row = 5/5 Complete (2026-07-06), last
+  synced 2026-07-06; EPICS.md E52 = ✅ Complete.
+- [x] **Consider future type-safety refactor.** Adopted as an E53 working rule (E53 touches
+  NetworkController/Game.ts): new code adds no `as any`; assertions adjacent to touched lines
+  get cleaned opportunistically. The full sweep stays a backlog candidate, not a story.
 
 ## User gameplay verification (not agent-executable)
 
