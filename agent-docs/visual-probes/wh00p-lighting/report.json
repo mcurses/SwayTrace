@@ -1,5 +1,5 @@
 {
-  "bakeMs": 0.2999999523162842,
+  "bakeMs": 0.6000000238418579,
   "rampLitOnLoadHasContent": true,
   "wr": {
     "x": 283.87851858273825,
@@ -849,15 +849,15 @@
       "h": 900
     },
     "center": {
-      "r": 0,
-      "g": 0,
-      "b": 0,
+      "r": 104,
+      "g": 111,
+      "b": 130,
       "a": 255
     },
     "up100": {
-      "r": 0,
-      "g": 0,
-      "b": 0,
+      "r": 96,
+      "g": 94,
+      "b": 101,
       "a": 255
     },
     "down100": {
@@ -874,8 +874,8 @@
     },
     "right100": {
       "r": 104,
-      "g": 111,
-      "b": 121,
+      "g": 105,
+      "b": 112,
       "a": 255
     }
   },
@@ -892,9 +892,9 @@
         "y": 450
       },
       "pixel": {
-        "r": 60,
-        "g": 83,
-        "b": 73,
+        "r": 55,
+        "g": 57,
+        "b": 68,
         "a": 255
       },
       "insideCanvas": true
@@ -1138,8 +1138,8 @@
           "y": 2165.9
         },
         "screen": {
-          "sx": 799,
-          "sy": 448
+          "sx": 798,
+          "sy": 445
         },
         "pixel": {
           "r": 60,
@@ -1157,8 +1157,8 @@
           "y": 2165.9
         },
         "screen": {
-          "sx": 772,
-          "sy": 448
+          "sx": 771,
+          "sy": 445
         },
         "pixel": {
           "r": 60,
@@ -1176,8 +1176,8 @@
           "y": 2165.9
         },
         "screen": {
-          "sx": 745,
-          "sy": 448
+          "sx": 744,
+          "sy": 445
         },
         "pixel": {
           "r": 60,
@@ -1195,8 +1195,8 @@
           "y": 2165.9
         },
         "screen": {
-          "sx": 718,
-          "sy": 448
+          "sx": 717,
+          "sy": 445
         },
         "pixel": {
           "r": 60,
@@ -1214,8 +1214,8 @@
           "y": 2165.9
         },
         "screen": {
-          "sx": 691,
-          "sy": 448
+          "sx": 690,
+          "sy": 445
         },
         "pixel": {
           "r": 60,
@@ -1233,8 +1233,8 @@
           "y": 2165.9
         },
         "screen": {
-          "sx": 664,
-          "sy": 448
+          "sx": 663,
+          "sy": 445
         },
         "pixel": {
           "r": 60,
@@ -1252,8 +1252,8 @@
           "y": 2165.9
         },
         "screen": {
-          "sx": 637,
-          "sy": 448
+          "sx": 636,
+          "sy": 445
         },
         "pixel": {
           "r": 60,
@@ -1269,8 +1269,8 @@
         "y": 2365.9241753555825
       },
       "screen": {
-        "sx": 799.6934837351023,
-        "sy": 582.941398456376
+        "sx": 798.7763820761196,
+        "sy": 579.774045388885
       },
       "pixel": {
         "r": 60,
@@ -1280,8 +1280,8 @@
       }
     },
     "roadScanSummary": {
-      "pixelsScanned": 18177,
-      "avgLum": 179.5,
+      "pixelsScanned": 18190,
+      "avgLum": 179.6,
       "darkestRoadPixel": {
         "r": 35,
         "g": 35,
@@ -1289,19 +1289,83 @@
         "a": 255
       },
       "darkestAt": {
-        "x": 552,
-        "y": 616
+        "x": 992,
+        "y": 0
       },
       "darkestVsRefDelta": 75
     }
   },
   "noonShadowStats": [
     {
+      "L": -10,
+      "skipped": false,
+      "hasStaticCaster": true,
+      "hasDynamicCaster": false,
+      "added": true,
+      "alpha": 0.45
+    },
+    {
+      "L": -8,
+      "skipped": false,
+      "hasStaticCaster": true,
+      "hasDynamicCaster": false,
+      "added": true,
+      "alpha": 0.45
+    },
+    {
+      "L": -7,
+      "skipped": false,
+      "hasStaticCaster": true,
+      "hasDynamicCaster": false,
+      "added": true,
+      "alpha": 0.45
+    },
+    {
+      "L": -6,
+      "skipped": false,
+      "hasStaticCaster": true,
+      "hasDynamicCaster": false,
+      "added": true,
+      "alpha": 0.45
+    },
+    {
+      "L": -4,
+      "skipped": false,
+      "hasStaticCaster": true,
+      "hasDynamicCaster": false,
+      "added": true,
+      "alpha": 0.45
+    },
+    {
+      "L": -2,
+      "skipped": false,
+      "hasStaticCaster": true,
+      "hasDynamicCaster": false,
+      "added": true,
+      "alpha": 0.45
+    },
+    {
       "L": 0,
       "skipped": false,
       "hasStaticCaster": true,
       "hasDynamicCaster": true,
       "added": true,
+      "alpha": 0.45
+    },
+    {
+      "L": 0,
+      "skipped": false,
+      "hasStaticCaster": true,
+      "hasDynamicCaster": true,
+      "added": true,
+      "alpha": 0.45
+    },
+    {
+      "L": 1,
+      "skipped": false,
+      "hasStaticCaster": true,
+      "hasDynamicCaster": false,
+      "added": false,
       "alpha": 0.45
     },
     {

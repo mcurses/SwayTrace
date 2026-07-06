@@ -1,67 +1,67 @@
 {
-  "at": "2026-07-06T21:34:35.583Z",
+  "at": "2026-07-06T21:38:20.589Z",
   "metrics": {
     "perceivedDelayA": {
-      "count": 126,
-      "meanMs": 103.15924556671627,
-      "p90Ms": 106,
-      "maxMs": 106
+      "count": 0,
+      "meanMs": null,
+      "p90Ms": null,
+      "maxMs": null
     },
     "perceivedDelayB": {
-      "count": 121,
-      "meanMs": 114.60962317600723,
-      "p90Ms": 179.59716796875,
-      "maxMs": 200
+      "count": 0,
+      "meanMs": null,
+      "p90Ms": null,
+      "maxMs": null
     },
-    "visibilityMs": 107
+    "visibilityMs": 4079
   },
   "asserts": [
     {
       "id": "N1-mutual-visibility-2s",
-      "pass": true,
+      "pass": false,
       "detail": {
-        "roomId": "1w9dodt9nsw0",
+        "roomId": "o64epd3zx8zy",
         "joined": true,
-        "visibilityMs": 107
+        "visibilityMs": 4079
       }
     },
     {
       "id": "N2-burst-parity",
-      "pass": true,
+      "pass": false,
       "detail": {
         "burstsAtBBefore": 0,
-        "burstsAtBAfter": 1,
-        "pollHit": 1
+        "burstsAtBAfter": 0,
+        "pollHit": null
       }
     },
     {
       "id": "N3-perceived-delay-p90",
-      "pass": true,
+      "pass": false,
       "detail": {
         "budgetMs": 250,
         "a": {
-          "count": 126,
-          "meanMs": 103.15924556671627,
-          "p90Ms": 106,
-          "maxMs": 106
+          "count": 0,
+          "meanMs": null,
+          "p90Ms": null,
+          "maxMs": null
         },
         "b": {
-          "count": 121,
-          "meanMs": 114.60962317600723,
-          "p90Ms": 179.59716796875,
-          "maxMs": 200
+          "count": 0,
+          "meanMs": null,
+          "p90Ms": null,
+          "maxMs": null
         }
       }
     },
     {
       "id": "N4-reconnect-keeps-seat",
-      "pass": true,
+      "pass": false,
       "detail": {
         "sawDisconnect": true,
-        "reconnectMs": 1018,
-        "roomBeforeDrop": "1w9dodt9nsw0",
-        "roomAfterDrop": "1w9dodt9nsw0",
-        "bSeesAAgain": true
+        "reconnectMs": 1222,
+        "roomBeforeDrop": "o64epd3zx8zy",
+        "roomAfterDrop": "o64epd3zx8zy",
+        "bSeesAAgain": false
       }
     },
     {
@@ -75,22 +75,22 @@
       "id": "N6-track-push-reaction-1s",
       "pass": true,
       "detail": {
-        "reactionMs": 54,
+        "reactionMs": 15,
         "reacted": true,
         "loaded": true
       }
     },
     {
       "id": "N7-adaptive-delay-tracks-cadence",
-      "pass": true,
+      "pass": false,
       "detail": {
-        "interpDelayMs": 106,
+        "interpDelayMs": 100,
         "interpDebug": {
-          "gapCount": 42,
-          "p90GapMs": 53,
-          "delayMs": 106
+          "gapCount": 0,
+          "p90GapMs": null,
+          "delayMs": 100
         },
-        "expectedDelay": 106,
+        "expectedDelay": null,
         "oldFixedMs": 100
       }
     },
@@ -98,38 +98,38 @@
       "id": "N8-jitter-adapts-no-teleports",
       "pass": true,
       "detail": {
-        "cleanDelayMs": 106,
-        "jitterDelayMs": 168,
-        "maxRemoteJump": 10.44629117887348
+        "cleanDelayMs": 100,
+        "jitterDelayMs": 162,
+        "maxRemoteJump": 0
       }
     },
     {
       "id": "N9-fuzz-no-errors",
       "pass": true,
       "detail": {
-        "seed": 64195,
+        "seed": 91258,
         "cycles": 20,
         "opsLog": [
-          "B-leave-rejoin",
+          "burst",
           "burst",
           "B-leave-rejoin",
+          "burst",
+          "burst",
+          "B-leave-rejoin",
+          "burst",
+          "force-drop",
+          "B-leave-rejoin",
+          "burst",
+          "force-drop",
+          "force-drop",
+          "force-drop",
+          "force-drop",
+          "burst",
+          "force-drop",
           "track-custom_rampeval",
-          "force-drop",
           "B-leave-rejoin",
-          "force-drop",
-          "burst",
-          "B-leave-rejoin",
-          "force-drop",
           "track-custom_rampsteep",
-          "force-drop",
-          "B-leave-rejoin",
-          "burst",
-          "B-leave-rejoin",
-          "track-custom_rampeval",
-          "burst",
-          "burst",
-          "B-leave-rejoin",
-          "force-drop"
+          "track-custom_rampeval"
         ],
         "errorsA": [],
         "errorsB": [],

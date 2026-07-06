@@ -1,11 +1,11 @@
 {
-  "at": "2026-07-06T21:34:35.592Z",
+  "at": "2026-07-06T21:38:45.917Z",
   "results": [
     {
-      "name": "34-two-client-mp",
-      "pass": true,
-      "message": "9/9 assertions passed (p90 delay A=106ms B=180ms)",
-      "durationMs": 19431
+      "name": "33-blob-receives-shadow",
+      "pass": false,
+      "message": "mountains do NOT receive shadows: turning the blob-receiver ON darkened the mountains by at most 0 lum (need ≥14) | DBG maxDarken=0 maxBrighten=0 diffCount=0/486 | see blob-shadow/mtn-shadow.png",
+      "durationMs": 379
     }
   ]
 }

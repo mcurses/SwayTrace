@@ -4,8 +4,8 @@
     "description": "sessionStorage id preserved across reload",
     "pass": true,
     "detail": {
-      "before": "xgdl0cow2z92yahi",
-      "after": "xgdl0cow2z92yahi"
+      "before": "8o6n698g74lslwz2",
+      "after": "8o6n698g74lslwz2"
     }
   },
   {
@@ -56,10 +56,10 @@
   {
     "id": "A7-time-of-day-continuous",
     "description": "timeOfDay is server-anchored (continuous across reload)",
-    "pass": false,
+    "pass": true,
     "detail": {
       "before": 0,
-      "after": 0.6695899999999995
+      "after": 0.049033333333333484
     }
   }
 ]

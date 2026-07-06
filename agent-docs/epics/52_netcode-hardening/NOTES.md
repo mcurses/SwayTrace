@@ -39,6 +39,27 @@ E04 (server-authoritative) is ever revived.
   aggregated per frame (PlayerManager samples `Interpolator.sample` at
   `GameLoopDriver.ts:290`'s renderTime).
 
+## Debugging gotcha (S52.3, 2026-07-06)
+
+Probe 34's push assertions failed while a raw-ws script against a scratch server passed. Root
+cause: a **stale `ts-node server.ts` from 2 days prior** was still bound to :3000 — the probe
+harness (by design) reuses an already-running game server, so the browser talked to pre-E52.3
+code. The `roomEventsReceived` diag counter pinned it: 0 in the browser while the scratch
+server pushed fine. **Before debugging "server doesn't do X" via probes: `lsof -ti :3000` and
+check the process age.** Filed a fix candidate for E58 ops (server /healthz could expose a
+build/boot stamp the probe harness verifies).
+
+## S52.4 measurements (probe 34, headless harness, both clients on one machine)
+
+- Send cadence under harness CPU contention: p90 arrival gap ≈ 51–55 ms (~20 Hz, not the
+  nominal ~30 Hz) → adaptive delay ≈ 102–110 ms ≈ the old fixed 100. On a true 30 Hz cadence
+  the rule yields 66 ms (unit-tested) — the win materializes on real links, not in the harness.
+- Under 80 ms simulated delivery jitter: delay adapts to ~180–200 ms and max per-frame remote
+  jump stays ≈ 9 world units while the peer drives (no teleports). Perceived-delay p90 stays
+  ≤ 200 ms (budget 250).
+- **Design lesson:** measure ARRIVAL gaps (receiver clock), not sender-clock gaps — sender
+  stamps are equidistant regardless of network smear; N8 flaked until the signal was switched.
+
 ## Estimate (calibration)
 
 Batch start epoch 1783181126 (2026-07-04). Whole batch quoted "MVP 1–2 days of sessions,
