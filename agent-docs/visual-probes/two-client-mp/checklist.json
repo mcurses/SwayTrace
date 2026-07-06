@@ -1,15 +1,15 @@
 {
-  "at": "2026-07-06T21:28:54.108Z",
+  "at": "2026-07-06T21:33:05.271Z",
   "metrics": {
     "perceivedDelayA": {
-      "count": 122,
-      "meanMs": 98.14837146196209,
-      "p90Ms": 102,
-      "maxMs": 102
+      "count": 123,
+      "meanMs": 103.7211775120681,
+      "p90Ms": 108,
+      "maxMs": 108
     },
     "perceivedDelayB": {
-      "count": 123,
-      "meanMs": 110.8963196297002,
+      "count": 119,
+      "meanMs": 112.87907037815125,
       "p90Ms": 200,
       "maxMs": 200
     },
@@ -20,7 +20,7 @@
       "id": "N1-mutual-visibility-2s",
       "pass": true,
       "detail": {
-        "roomId": "pwss1pwds2ld",
+        "roomId": "5ppg6ebgaekv",
         "joined": true,
         "visibilityMs": 103
       }
@@ -40,14 +40,14 @@
       "detail": {
         "budgetMs": 250,
         "a": {
-          "count": 122,
-          "meanMs": 98.14837146196209,
-          "p90Ms": 102,
-          "maxMs": 102
+          "count": 123,
+          "meanMs": 103.7211775120681,
+          "p90Ms": 108,
+          "maxMs": 108
         },
         "b": {
-          "count": 123,
-          "meanMs": 110.8963196297002,
+          "count": 119,
+          "meanMs": 112.87907037815125,
           "p90Ms": 200,
           "maxMs": 200
         }
@@ -58,9 +58,9 @@
       "pass": true,
       "detail": {
         "sawDisconnect": true,
-        "reconnectMs": 911,
-        "roomBeforeDrop": "pwss1pwds2ld",
-        "roomAfterDrop": "pwss1pwds2ld",
+        "reconnectMs": 1116,
+        "roomBeforeDrop": "5ppg6ebgaekv",
+        "roomAfterDrop": "5ppg6ebgaekv",
         "bSeesAAgain": true
       }
     },
@@ -75,7 +75,7 @@
       "id": "N6-track-push-reaction-1s",
       "pass": true,
       "detail": {
-        "reactionMs": 16,
+        "reactionMs": 54,
         "reacted": true,
         "loaded": true
       }
@@ -84,13 +84,13 @@
       "id": "N7-adaptive-delay-tracks-cadence",
       "pass": true,
       "detail": {
-        "interpDelayMs": 100,
+        "interpDelayMs": 106,
         "interpDebug": {
-          "gapCount": 40,
-          "p90GapMs": 50,
-          "delayMs": 100
+          "gapCount": 41,
+          "p90GapMs": 53,
+          "delayMs": 106
         },
-        "expectedDelay": 100,
+        "expectedDelay": 106,
         "oldFixedMs": 100
       }
     },
@@ -98,9 +98,36 @@
       "id": "N8-jitter-adapts-no-teleports",
       "pass": true,
       "detail": {
-        "cleanDelayMs": 100,
-        "jitterDelayMs": 102,
-        "maxRemoteJump": 10.370501646519187
+        "cleanDelayMs": 106,
+        "jitterDelayMs": 170,
+        "maxRemoteJump": 9.503759647036077
+      }
+    },
+    {
+      "id": "N9-fuzz-no-errors",
+      "pass": true,
+      "detail": {
+        "seed": 79267,
+        "cycles": 12,
+        "opsLog": [
+          "burst",
+          "B-leave-rejoin",
+          "force-drop",
+          "track-custom_rampeval",
+          "B-leave-rejoin",
+          "force-drop",
+          "B-leave-rejoin",
+          "burst",
+          "track-custom_rampsteep",
+          "track-custom_rampsteep",
+          "B-leave-rejoin",
+          "track-custom_rampsteep"
+        ],
+        "errorsA": [],
+        "errorsB": [],
+        "aConnected": true,
+        "bConnected": true,
+        "sameRoom": true
       }
     }
   ]

@@ -13,7 +13,11 @@
  *        auto-reconnects with backoff (first retry ≤ 1.2 s), A keeps
  *        its room seat, and B sees A's car again. No page reload.
  *
- * Extended by later E52 stories (push-channel timing, fuzz phase).
+ *   N9 — fuzz (E52.5): seeded-random sequence of host/join/leave/
+ *        track-switch/drop/burst cycles across both clients; zero
+ *        uncaught exceptions and zero non-allowlisted console errors,
+ *        both clients connected + roomed at the end.
+ *
  * Keep assertions condition-polled so the probe stays deterministic
  * under machine load.
  */
@@ -196,6 +200,87 @@ export async function run({ page, outDir, browser }) {
         (window.__SWAYTRACE_AGENT__.getCurrentTrackId() === tid ? true : null), 10000, TRACK_B);
     const n6Pass = !!reacted && reactionMs <= 1000 && !!loaded;
 
+    // ---- N9 (E52.5): randomized lifecycle fuzz ----
+    // Seeded PRNG so a failure is reproducible from the checklist.
+    const FUZZ_SEED = Number(process.env.FUZZ_SEED) || (Date.now() % 100000);
+    const FUZZ_CYCLES = 12;
+    let prngState = FUZZ_SEED >>> 0;
+    const rand = () => {
+        // mulberry32
+        prngState = (prngState + 0x6D2B79F5) >>> 0;
+        let t = prngState;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    const errorsA = [], errorsB = [];
+    const ERROR_ALLOWLIST = [/Failed to load resource/, /favicon/];
+    const collect = (arr) => (msg) => {
+        const text = typeof msg === 'string' ? msg : msg.text();
+        if (!ERROR_ALLOWLIST.some((re) => re.test(text))) arr.push(text);
+    };
+    page.on('pageerror', (e) => errorsA.push(`pageerror: ${e.message}`));
+    pageB.on('pageerror', (e) => errorsB.push(`pageerror: ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error') collect(errorsA)(m); });
+    pageB.on('console', (m) => { if (m.type() === 'error') collect(errorsB)(m); });
+
+    const settle = (ms) => new Promise(r => setTimeout(r, ms));
+    const opsLog = [];
+    for (let cycle = 0; cycle < FUZZ_CYCLES; cycle++) {
+        const r = rand();
+        try {
+            if (r < 0.2) {
+                opsLog.push('B-leave-rejoin');
+                await pageB.evaluate(async () => { await window.__SWAYTRACE_AGENT__.leaveRoom(); });
+                await settle(200);
+                const rid = await page.evaluate(() => window.__SWAYTRACE_AGENT__.getCurrentRoomId());
+                await pageB.evaluate(async (id) => { await window.__SWAYTRACE_AGENT__.joinRoom(id); }, rid);
+            } else if (r < 0.35) {
+                opsLog.push('A-host-cycle');
+                // Host leaves → room closes for everyone → re-host + rejoin.
+                await page.evaluate(async () => { await window.__SWAYTRACE_AGENT__.leaveRoom(); });
+                await settle(300);
+                const rid = await page.evaluate(async () => await window.__SWAYTRACE_AGENT__.hostRoom('Fuzz Room'));
+                await pageB.evaluate(async (id) => { await window.__SWAYTRACE_AGENT__.joinRoom(id); }, rid);
+            } else if (r < 0.55) {
+                const tid = rand() < 0.5 ? TRACK : TRACK_B;
+                opsLog.push(`track-${tid}`);
+                await page.evaluate(async (t) => { await window.__SWAYTRACE_AGENT__.setRoomTrack(t); }, tid);
+            } else if (r < 0.75) {
+                const who = rand() < 0.5 ? page : pageB;
+                opsLog.push('force-drop');
+                await who.evaluate(() => window.__SWAYTRACE_AGENT__.forceDropConnection());
+            } else {
+                opsLog.push('burst');
+                await page.evaluate(() => {
+                    const a = window.__SWAYTRACE_AGENT__;
+                    const lp = a.game.playerManager.getLocalPlayer();
+                    a.queueTestSparkBurst(lp.car.position.x, lp.car.position.y);
+                });
+            }
+        } catch (e) {
+            errorsA.push(`fuzz-op-threw(${opsLog[opsLog.length - 1]}): ${e.message}`);
+        }
+        await settle(250 + rand() * 350);
+    }
+
+    // Recovery: both clients must end connected and in the same room.
+    const aConnected = await pollPage(page,
+        () => (window.__SWAYTRACE_AGENT__.getNetDiag().connected ? true : null), 8000);
+    const bConnected = await pollPage(pageB,
+        () => (window.__SWAYTRACE_AGENT__.getNetDiag().connected ? true : null), 8000);
+    // B may have been orphaned if a host-cycle ran while B was mid-op; re-join defensively.
+    const finalRoomA = await page.evaluate(() => window.__SWAYTRACE_AGENT__.getCurrentRoomId());
+    await pageB.evaluate(async (id) => {
+        const a = window.__SWAYTRACE_AGENT__;
+        if (a.getCurrentRoomId() !== id) { try { await a.joinRoom(id); } catch {} }
+    }, finalRoomA);
+    const sameRoom = await pollPage(pageB, (id) =>
+        (window.__SWAYTRACE_AGENT__.getCurrentRoomId() === id ? true : null), 5000, finalRoomA);
+    const n9Pass = errorsA.length === 0 && errorsB.length === 0
+        && !!aConnected && !!bConnected && !!sameRoom;
+
     await page.screenshot({ path: path.join(subdir, 'clientA.png') });
     await pageB.screenshot({ path: path.join(subdir, 'clientB.png') });
 
@@ -208,6 +293,7 @@ export async function run({ page, outDir, browser }) {
         { id: 'N6-track-push-reaction-1s', pass: n6Pass, detail: { reactionMs, reacted: !!reacted, loaded: !!loaded } },
         { id: 'N7-adaptive-delay-tracks-cadence', pass: n7Pass, detail: { interpDelayMs: interpDelayA, interpDebug: dbg, expectedDelay, oldFixedMs: 100 } },
         { id: 'N8-jitter-adapts-no-teleports', pass: n8Pass, detail: { cleanDelayMs: interpDelayA, jitterDelayMs: jitterDiagA.interpDelayMs, maxRemoteJump: jitterDiagA.maxRemoteJump } },
+        { id: 'N9-fuzz-no-errors', pass: n9Pass, detail: { seed: FUZZ_SEED, cycles: FUZZ_CYCLES, opsLog, errorsA, errorsB, aConnected: !!aConnected, bConnected: !!bConnected, sameRoom: !!sameRoom } },
     ];
 
     await writeFile(path.join(subdir, 'checklist.json'), JSON.stringify({
