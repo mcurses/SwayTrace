@@ -1,6 +1,6 @@
 # Progress — SwayTrace
 
-Last synced: 2026-07-07
+Last synced: 2026-07-07 (E54 audit)
 
 | # | Epic | Stories | Status |
 |---|------|---------|--------|
@@ -57,4 +57,5 @@ Last synced: 2026-07-07
 | 51 | blob-shadow-receivers | 3/3 | Complete (2026-06-29 — mountains & props RECEIVE shadows. drawShadowsForReceiver parameterized with blobClipPath: same caster mask (casters strictly above L) clipped to the layer's blob silhouettes (ShadowMask.clipToPath, one destination-in) instead of the road, composited after the blob fill. Props covered (sliced models share the blob pipeline); self-shadow free. Gated by blobShadowReceiversEnabled() (off on low-perf mobile; __SWAYTRACE_BLOB_SHADOWS__ override). GL fix: road + blob passes need DISTINCT canvases (shadowCanvas vs shadowCanvasBlob) — shared canvas aliased the GL texture cache and the blob shadow vanished in GL (default); parity 24 missed it (autofig8/ramp-eval have no mountains). Probe 33 A/B toggle: ON darkens mountains 81-151 lum, OFF 0. clipToPath unit-tested; jest 560 pass; self-rate 5.0.) |
 | 52 | netcode-hardening | 5/5 | Complete (2026-07-06) |
 | 53 | race-loop | 5/5 | Complete (2026-07-07) |
+| 54 | rooms-and-browser-ux | 4/4 | Complete (2026-07-07) |
 | 49 | unified-shadow-mask | 3/3 | Complete (2026-06-25 — killed the recurring "negative/XOR shadow under bridges" class structurally. Root cause: both daytime shadow passes batched DISTINCT casters (d3-contour blobs + chunker bridge rings + cars) into ONE winding-sensitive fill → opposite-wound overlaps cancelled to holes → lighter cut in the under-bridge dark band. Fix: `ShadowMask` (src/render/ShadowMask.ts) monotonic-darken accumulator — each caster filled independently as source-over black (idempotent on overlap, winding-agnostic across casters), composited once with multiply. S49.1 module+5 tests+probe 30 (reproduces winding-cancel hole α=0, proves per-caster α=255); S49.2 receiver pass (per-blob/per-chunk casters); S49.3 ramp pass (mask + single multiply, no double-darken). No regression (11/14/24/27/28/29/30 green individually; 13 R2 = pre-existing E45.5 flake). Self-rate 5.0. Live prop-on-bridge visual deferred to a user check — end-to-end scene probe confounded by prop body + lamps + road-clip.) |
