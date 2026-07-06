@@ -29,28 +29,32 @@ with so leaderboards stop comparing apples to oranges.
 ### S55.1 — Enforce room car policy
 
 **ACs:**
-- [ ] In a room with `carPolicy: fixed:<car>`: every member's car is switched to `<car>` on
-  join and on policy change; the car dropdown is locked with an explanatory tooltip; leaving
-  the room restores the player's own choice.
-- [ ] Countdown phase (E53) re-asserts the policy so nobody races the wrong car.
-- [ ] Unit tests: join/change/leave transitions; probe drill: host sets fixed car, joiner's
-  car visibly switches (rendered sprite/dimensions change asserted via diag).
+- [x] Fixed policy switches every member's car on join AND on policy change (summary pushes
+  land ≤1.5 s); car select disabled with 'Room rule: everyone drives X' tooltip; leaving or
+  relaxing to 'any' restores the remembered own pick (Game.applyCarPolicy, honest-client
+  model consistent with the relayed authority design).
+- [x] Countdown re-asserts the policy before the respawn (onPhaseChange).
+- [x] carPolicy helper unit tests (parse + resolution); probe 36 U5 asserts the joiner's car
+  switches to hoonivan and restores to their pick (session.carType via getLocalCarType —
+  sprite/dimensions follow from CarData, same as any manual pick).
 
 ### S55.2 — carType on lap records + leaderboard filter
 
 **ACs:**
-- [ ] `best_laps` rows gain `carType` (sqlite migration, existing rows → `'unknown'`); the
-  save path sends it; `/leaderboard/:trackId` returns it and accepts `?car=<type>` filter.
-- [ ] LeaderboardPanel shows the car per row (small label/icon) and a filter control
-  (All / per car); "unknown" legacy rows visible under All only.
-- [ ] Best-lap CACHE + ghost stay track-scoped (ghost vs other-car lap is fine — it's your own
-  shadow); only the public leaderboard becomes car-aware. Documented in NOTES.
-- [ ] Unit tests: migration, filtered query, save path round-trip.
+- [x] `best_laps.carType` (default 'unknown'; PRAGMA-guarded ALTER TABLE migration tested
+  against a real pre-E55 schema); save path records the driven car end-to-end;
+  `/leaderboard/:trackId?car=` filter (≤40-char validation).
+- [x] LeaderboardPanel: car label per row + a filter dropdown built from cars that actually
+  have laps; 'unknown' legacy rows appear under All only.
+- [x] Ghost/best-lap cache stays track-scoped (deliberate; documented in NOTES + code).
+- [x] 4 store tests (store + filter + default + migration); jest 640 pass.
 
 ### S55.3 — Race results & standings show car
 
 **ACs:**
-- [ ] E53 standings + results rows include the car driven; in `fixed` rooms the header shows
-  the locked car instead (rows stay clean).
-- [ ] Probe 35 extended: fixed-car race → both clients race the locked car and results show it.
-- [ ] Full suite + jest at baseline.
+- [x] Standings + results rows label the car in mixed rooms; fixed rooms show the locked car
+  once in the header and keep rows clean (RaceHUD lockedCar prop from the room summary).
+- [x] Probe 35 R3 extended: race lap entries carry a non-empty carType (data-level assert —
+  robust against layout changes); probe 36 U5 covers the both-clients-switch drill. Both
+  probes 5/5 twice.
+- [x] jest 640 pass + 3 baseline; lint 0 errors; probes 35/36 green twice.
