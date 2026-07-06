@@ -29,8 +29,8 @@ describe('RaceMachine (E53.1 — pure race lifecycle)', () => {
         expect(s.phaseEndsAtMs).toBeNull();
     });
 
-    it('clamps durationMs to [60s, 10min]', () => {
-        expect(new RaceMachine({ durationMs: 5_000 }).snapshot().durationMs).toBe(60_000);
+    it('clamps durationMs to [10s, 10min]', () => {
+        expect(new RaceMachine({ durationMs: 2_000 }).snapshot().durationMs).toBe(10_000);
         expect(new RaceMachine({ durationMs: 99_999_999 }).snapshot().durationMs).toBe(600_000);
     });
 

@@ -79,6 +79,13 @@ export class GameLoopDriver {
 
         g.scheduler.tick(stepMs);
 
+        // E53.2 — freeze driving input during the race countdown. Derived
+        // from the synced server clock so GO fires at the deadline, not
+        // at the server's next push (±ServerTimeSync accuracy).
+        g.inputController.setFrozen(
+            g.raceController.effectivePhase(g.net.getServerTime()) === 'countdown',
+        );
+
         const actions = g.inputController.getActions();
         // P118 — when the touch joystick is pushed (aimMagnitude > 0),
         // translate its screen-space aim vector into a steer + throttle

@@ -9,7 +9,7 @@ import ServerTimeSync from "./ServerTimeSync";
 import SequenceGate from "./SequenceGate";
 import ServerMessageDecoder from "./ServerMessageDecoder";
 import { translatePlayerState } from "./ServerMessageTranslator";
-import { parseRoomEventText, RoomEventMessage } from "./RoomEventMessage";
+import { parseRoomEventText, parseRaceEventText, RoomEventMessage, RaceEventMessage } from "./RoomEventMessage";
 import { AdaptiveInterpDelay } from "./AdaptiveInterpDelay";
 
 // E52.4 — the render path uses the ADAPTIVE delay now
@@ -41,6 +41,8 @@ export interface NetworkControllerCallbacks {
     // E52.3 — server-pushed room events (track change, member join/leave,
     // host change, room closed).
     onRoomEvent?: (evt: RoomEventMessage) => void;
+    // E53.2 — server-pushed race lifecycle snapshots.
+    onRaceEvent?: (evt: RaceEventMessage) => void;
     // E21.5 — server broadcasts the authoritative collectibles list on
     // every PlayerState (sender-agnostic). Clients reconcile their local
     // CollectibleController.
@@ -129,6 +131,11 @@ export class NetworkController {
                 if (evt) {
                     this.roomEventsReceived++;
                     this.callbacks.onRoomEvent?.(evt);
+                    return;
+                }
+                const race = parseRaceEventText(text);
+                if (race) {
+                    this.callbacks.onRaceEvent?.(race);
                 }
             },
             onError: (error) => this.callbacks.onError?.(error),

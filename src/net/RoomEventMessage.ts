@@ -31,8 +31,18 @@ const TYPES: RoomEventType[] = [
     'settings-changed', 'host-changed', 'room-closed',
 ];
 
-/** Parse a ws text frame; null when it isn't a well-formed room event. */
-export function parseRoomEventText(text: string): RoomEventMessage | null {
+// E53.2 — race lifecycle pushes share the text channel. The wire type
+// mirrors the server RaceMachine snapshot (type-only import keeps the
+// client bundle free of server code).
+import type { RaceSnapshot } from '../server/raceMachine';
+
+export interface RaceEventMessage {
+    kind: 'race-event';
+    roomId: string;
+    race: RaceSnapshot;
+}
+
+function parseAny(text: string): any | null {
     let obj: any;
     try {
         obj = JSON.parse(text);
@@ -40,8 +50,28 @@ export function parseRoomEventText(text: string): RoomEventMessage | null {
         return null;
     }
     if (!obj || typeof obj !== 'object') return null;
+    return obj;
+}
+
+/** Parse a ws text frame; null when it isn't a well-formed room event. */
+export function parseRoomEventText(text: string): RoomEventMessage | null {
+    const obj = parseAny(text);
+    if (!obj) return null;
     if (obj.kind !== 'room-event') return null;
     if (!TYPES.includes(obj.type)) return null;
     if (typeof obj.roomId !== 'string' || obj.roomId.length === 0) return null;
     return obj as RoomEventMessage;
+}
+
+/** E53.2 — parse a race-event frame; null when malformed. */
+export function parseRaceEventText(text: string): RaceEventMessage | null {
+    const obj = parseAny(text);
+    if (!obj) return null;
+    if (obj.kind !== 'race-event') return null;
+    if (typeof obj.roomId !== 'string' || obj.roomId.length === 0) return null;
+    const r = obj.race;
+    if (!r || typeof r !== 'object') return null;
+    if (!['lobby', 'countdown', 'racing', 'results'].includes(r.phase)) return null;
+    if (!Array.isArray(r.standings)) return null;
+    return obj as RaceEventMessage;
 }

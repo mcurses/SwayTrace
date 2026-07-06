@@ -1,4 +1,5 @@
 import Session from "../../components/Session/Session";
+import type { RaceSnapshot } from "../../server/raceMachine";
 import { Mode } from "../../mode/ModeManager";
 import { TrailStamp } from "../../components/Player/Player";
 import { Snapshot } from "../../net/SnapshotBuffer";
@@ -25,6 +26,8 @@ export interface GameEvents {
   // UI listens to render a transient toast.
   // E52.3 — generic transient room notice ("Alice joined", "host left"…).
   "mp:roomNotice": { text: string };
+  // E53.2 — race snapshot updates (phase changes AND standings refreshes).
+  "race:updated": { race: RaceSnapshot };
   "mp:remoteLapFinish": {
     playerId: string;
     playerName: string;

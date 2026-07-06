@@ -81,6 +81,10 @@ export class InputController {
     private onKeyUp: (e: KeyboardEvent) => void;
     private keyHandlers: Map<string, Function> = new Map();
     private analog: AnalogActions = { ...ZERO_ANALOG };
+    // E53.2 — race-countdown freeze: while set, actions read all-idle
+    // and analog reads zeros (keys stay tracked so unfreezing restores
+    // still-held inputs instantly).
+    private frozen = false;
 
     constructor(type: InputType) {
         this.type = type;
@@ -147,7 +151,18 @@ export class InputController {
         return new Set(this.codesDown);
     }
 
+    /** E53.2 — freeze/unfreeze all driving input (race countdown). */
+    setFrozen(frozen: boolean): void {
+        this.frozen = frozen;
+    }
+
     getActions(): Actions {
+        if (this.frozen) {
+            return {
+                ACCELERATE: false, BRAKE: false, LEFT: false,
+                RIGHT: false, HANDBRAKE: false, BOOST: false,
+            };
+        }
         const d = this.getCodesDown();
         return {
             ACCELERATE: isActionDown(d, 'ACCELERATE'),
@@ -172,6 +187,7 @@ export class InputController {
 
     /** Snapshot of current analog input — used by GameLoopDriver / probes. */
     getAnalog(): AnalogActions {
+        if (this.frozen) return { ...ZERO_ANALOG };
         return { ...this.analog };
     }
 

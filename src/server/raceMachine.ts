@@ -15,7 +15,7 @@
 
 export const COUNTDOWN_MS = 5_000;
 export const RESULTS_MS = 15_000;
-export const RACE_DURATION_MIN_MS = 60_000;
+export const RACE_DURATION_MIN_MS = 10_000;
 export const RACE_DURATION_MAX_MS = 600_000;
 export const RACE_DURATION_DEFAULT_MS = 180_000;
 

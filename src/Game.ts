@@ -15,6 +15,7 @@ import { SessionPoseManager, applySpawnTo } from "./runtime/SessionPoseManager";
 import { TrackLifecycle } from "./runtime/TrackLifecycle";
 import { GameLoopDriver } from "./runtime/GameLoopDriver";
 import { RoomController } from "./net/RoomController";
+import { RaceController } from "./race/RaceController";
 import { VisualEffectsController } from "./render/VisualEffectsController";
 import { PlayerManager } from "./players/PlayerManager";
 import Score from "./components/Score/Score";
@@ -183,6 +184,10 @@ class Game {
     // E31.4 — multiplayer room controller. Created in setup() once the
     // sessionClient is wired so we can pass the local sessionId in.
     public roomController: RoomController | null = null;
+    // E53.2 — client race state (inert until a race-event for the
+    // current room arrives). GameLoopDriver reads effectivePhase each
+    // frame for the countdown input freeze.
+    public raceController: RaceController = new RaceController();
     // P089 — server-authoritative time-of-day. Anchor + cycle fetched
     // once at bootstrap; per-frame timeOfDay is derived from
     // `(Date.now() - worldStart) / cycleMs % 1`. Null = fallback to the
@@ -286,6 +291,16 @@ class Game {
         // best-lap HUD start with the saved values instead of fresh-zero.
         this.playerManager.attachSessionClient(this.sessionClient, snapshot);
 
+        // E53.2 — race controller wired to the event bus. Countdown
+        // respawns the local car at the start line; the per-frame input
+        // freeze lives in GameLoopDriver (effectivePhase).
+        this.raceController = new RaceController({
+            onSnapshot: (race) => this.eventBus.emit('race:updated', { race }),
+            onPhaseChange: (phase) => {
+                if (phase === 'countdown') this.respawnAtStartLine();
+            },
+        });
+
         // E31.4 — multiplayer room controller. Default is the temp
         // session (roomId = sessionId). Host/join via SessionPanel UI.
         this.roomController = new RoomController(
@@ -306,9 +321,11 @@ class Game {
                     this.loadTrack(trackId);
                 },
                 onLeftRoom: () => {
+                    this.raceController.clear(); // E53.2
                     this.eventBus.emit('mp:roomLeft' as any, {} as any);
                 },
                 onUpdated: (summary) => {
+                    if (summary === null) this.raceController.clear(); // E53.2 — manual leave
                     this.eventBus.emit('mp:roomChanged' as any, { summary } as any);
                 },
             },
@@ -501,6 +518,10 @@ class Game {
             // E52.2 — reconnect lifecycle → event bus → ConnectionStatus UI.
             onReconnecting: (attempt, delayMs) => this.eventBus.emit('network:reconnecting', { attempt, delayMs }),
             onReconnected: () => this.eventBus.emit('network:reconnected'),
+            // E53.2 — race lifecycle pushes → RaceController.
+            onRaceEvent: (evt) => {
+                this.raceController.applyPushedRace(evt, this.roomController?.currentRoomId ?? '');
+            },
             // E52.3 — server-pushed room events. RoomController updates
             // its state (track-follow, host-left revert); membership
             // changes surface as toasts.
@@ -858,6 +879,26 @@ class Game {
 
     private checkIdlePlayers() {
         return
+    }
+
+    /**
+     * E53.2 — race countdown: teleport the local car onto the start
+     * checkpoint (same math as TrackLifecycle's initial spawn) with
+     * zeroed velocity, and reset the lap counter so the first crossing
+     * arms a fresh lap.
+     */
+    private respawnAtStartLine(): void {
+        const start = this.track?.checkpoints?.[0];
+        const lp = this.playerManager.getLocalPlayer();
+        if (!start || !lp) return;
+        const dx = start.b.x - start.a.x;
+        const dy = start.b.y - start.a.y;
+        applySpawnTo(lp, {
+            x: (start.a.x + start.b.x) / 2,
+            y: (start.a.y + start.b.y) / 2,
+            angle: Math.atan2(dy, dx) + Math.PI / 2,
+        });
+        this.playerManager.resetLapCounter();
     }
 
     /**

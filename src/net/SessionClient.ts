@@ -256,6 +256,38 @@ export class SessionClient {
         }
     }
 
+    // --- E53.2 — race helpers ---
+
+    async startRace(roomId: string, durationMs?: number): Promise<{ ok: true } | null> {
+        try {
+            const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/race/start`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ sessionId: this.sessionId, durationMs }),
+            });
+            if (!res.ok) return null;
+            return { ok: true };
+        } catch (err) {
+            console.warn('[SessionClient] startRace failed', err);
+            return null;
+        }
+    }
+
+    async abortRace(roomId: string): Promise<{ ok: true } | null> {
+        try {
+            const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/race/abort`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ sessionId: this.sessionId }),
+            });
+            if (!res.ok) return null;
+            return { ok: true };
+        } catch (err) {
+            console.warn('[SessionClient] abortRace failed', err);
+            return null;
+        }
+    }
+
     /**
      * Beacon-style save for the page-unload path. `navigator.sendBeacon`
      * is the only API that reliably fires during `visibilitychange ==

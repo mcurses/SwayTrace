@@ -9,6 +9,7 @@ const path = require('path');
 const { performance: perfHooks } = require('perf_hooks');
 import { SessionStore } from './src/server/sessionStore';
 import { RoomStore } from './src/server/roomStore';
+import { RaceMachine } from './src/server/raceMachine';
 
 const app = express();
 const server = http.createServer(app);
@@ -118,6 +119,44 @@ function pushRoomEvent(
     }
 }
 
+// E53.2 — per-room race machines. The machine clock is perfHooks.now()
+// — the SAME clock that stamps tServerMs on every broadcast, so clients
+// sync phase deadlines through their existing ServerTimeSync offset.
+const raceMachineByRoomId = new Map<string, InstanceType<typeof RaceMachine>>();
+
+function pushRaceEvent(roomId: string): void {
+    const machine = raceMachineByRoomId.get(roomId);
+    const room = roomStore.get(roomId);
+    if (!machine || !room) return;
+    const payload = JSON.stringify({
+        kind: 'race-event',
+        roomId,
+        race: machine.snapshot(),
+    });
+    for (const sid of room.participants) {
+        const memberWs = wsBySessionId.get(sid);
+        if (memberWs && memberWs.readyState === WS.OPEN) {
+            memberWs.send(payload);
+        }
+    }
+}
+
+// Race tick: fire phase transitions at deadlines. 250 ms granularity is
+// fine — clients render countdowns from the ABSOLUTE deadline; the tick
+// only flips phases and cleans up machines of deleted rooms.
+setInterval(() => {
+    for (const [roomId, machine] of raceMachineByRoomId) {
+        const room = roomStore.get(roomId);
+        if (!room) {
+            raceMachineByRoomId.delete(roomId);
+            continue;
+        }
+        if (machine.tick(Math.floor(perfHooks.now()))) {
+            pushRaceEvent(roomId);
+        }
+    }
+}, 250);
+
 wss.on('connection', (ws, req) => {
     const iv = setInterval(() => { if (ws.readyState === WS.OPEN) ws.ping(); }, 30000);
     seqMap.set(ws, 0);
@@ -221,6 +260,22 @@ wss.on('connection', (ws, req) => {
                         lapNumber: Number(lf.lapNumber ?? 0),
                         finishServerMs: Date.now(),
                     });
+                    // E53.2 — route the finish into the sender's room
+                    // race (if one is running and the lap is on the
+                    // room's current track). Machine clock = perf clock.
+                    const machine = raceMachineByRoomId.get(senderRoomId);
+                    const raceRoom = roomStore.get(senderRoomId);
+                    if (machine && raceRoom
+                        && String(lf.trackId ?? '') === raceRoom.currentTrackId) {
+                        const accepted = machine.recordLapFinish({
+                            playerId: String(lf.playerId ?? ''),
+                            playerName: String(lf.playerName ?? ''),
+                            carType: String(playerState.carType ?? ''),
+                            lapMs: Number(lf.lapMs ?? 0),
+                            finishServerMs: Math.floor(perfHooks.now()),
+                        });
+                        if (accepted) pushRaceEvent(senderRoomId);
+                    }
                 }
             }
             // Strip the inbound queue so we don't echo the sender's
@@ -553,6 +608,16 @@ app.post('/rooms/:id/join', (req: any, res: any) => {
         memberName: sessionStore.getNameForSession(body.sessionId) || 'player',
         summary: roomStore.toSummary(result.room),
     });
+    // E53.2 — mid-race joiners race immediately; also brings the joiner
+    // up to speed on the current phase (push goes to the whole room).
+    const joinMachine = raceMachineByRoomId.get(req.params.id);
+    if (joinMachine) {
+        joinMachine.addParticipant({
+            id: body.sessionId,
+            name: sessionStore.getNameForSession(body.sessionId) || 'player',
+        });
+        pushRaceEvent(req.params.id);
+    }
     res.json({ ok: true });
 });
 
@@ -570,14 +635,65 @@ app.post('/rooms/:id/leave', (req: any, res: any) => {
     if (preRoom) {
         if (result.deleted) {
             pushRoomEvent(preRoom, 'room-closed');
+            raceMachineByRoomId.delete(req.params.id); // E53.2
         } else {
             pushRoomEvent(preRoom, 'member-left', {
                 memberName: sessionStore.getNameForSession(body.sessionId) || 'player',
                 summary: roomStore.toSummary(preRoom),
             });
+            // E53.2 — leavers keep their result, greyed.
+            raceMachineByRoomId.get(req.params.id)?.removeParticipant(body.sessionId);
         }
     }
     res.json({ ok: true, deleted: result.deleted });
+});
+
+// --- Races (E53) ---
+// Host-only start/abort; state flows to members as race-event pushes.
+
+app.post('/rooms/:id/race/start', (req: any, res: any) => {
+    const body = req.body ?? {};
+    const room = roomStore.get(req.params.id);
+    if (!room) return res.status(404).json({ error: 'not-found' });
+    if (room.hostSessionId !== body.sessionId) {
+        return res.status(403).json({ error: 'forbidden', reason: 'only the host can start a race' });
+    }
+    let machine = raceMachineByRoomId.get(req.params.id);
+    const existingPhase = machine?.snapshot().phase ?? 'lobby';
+    if (existingPhase !== 'lobby') {
+        return res.status(409).json({ error: 'race-active', reason: `race already ${existingPhase}` });
+    }
+    // Duration: host-provided now, room-settings field in E54.
+    machine = new RaceMachine({ durationMs: Number(body.durationMs) || undefined });
+    raceMachineByRoomId.set(req.params.id, machine);
+    const participants = Array.from(room.participants).map((sid: string) => ({
+        id: sid,
+        name: sessionStore.getNameForSession(sid) || 'player',
+    }));
+    machine.startRace(Math.floor(perfHooks.now()), participants);
+    pushRaceEvent(req.params.id);
+    res.json({ ok: true });
+});
+
+app.post('/rooms/:id/race/abort', (req: any, res: any) => {
+    const body = req.body ?? {};
+    const room = roomStore.get(req.params.id);
+    if (!room) return res.status(404).json({ error: 'not-found' });
+    if (room.hostSessionId !== body.sessionId) {
+        return res.status(403).json({ error: 'forbidden', reason: 'only the host can abort a race' });
+    }
+    const machine = raceMachineByRoomId.get(req.params.id);
+    if (machine) {
+        machine.abortRace();
+        pushRaceEvent(req.params.id);
+    }
+    res.json({ ok: true });
+});
+
+app.get('/rooms/:id/race', (req: any, res: any) => {
+    const machine = raceMachineByRoomId.get(req.params.id);
+    if (!machine) return res.json({ race: null });
+    res.json({ race: machine.snapshot(), serverNowMs: Math.floor(perfHooks.now()) });
 });
 
 app.post('/rooms/:id/track', (req: any, res: any) => {

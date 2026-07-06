@@ -972,6 +972,58 @@ export class AgentFacade {
         (this.game['net'] as any)?.forceDropConnection?.();
     }
 
+    // ---------- race probe helpers (E53.2) ----------
+
+    /** Host-only: start a race in the current room. */
+    async startRace(durationMs?: number): Promise<boolean> {
+        const rc: any = this.game['roomController'];
+        const sc: any = this.game['sessionClient'];
+        if (!rc?.room || !sc) return false;
+        const r = await sc.startRace(rc.room.id, durationMs);
+        return !!r;
+    }
+
+    /** Host-only: abort the current race. */
+    async abortRace(): Promise<boolean> {
+        const rc: any = this.game['roomController'];
+        const sc: any = this.game['sessionClient'];
+        if (!rc?.room || !sc) return false;
+        const r = await sc.abortRace(rc.room.id);
+        return !!r;
+    }
+
+    /** Current race view: server snapshot + clock-derived effective phase. */
+    getRaceState(): {
+        snapshot: import('../server/raceMachine').RaceSnapshot | null;
+        effectivePhase: string;
+        msUntilPhaseEnd: number;
+        inputFrozen: boolean;
+    } {
+        const race = (this.game as any).raceController;
+        const serverNow = (this.game as any).net.getServerTime();
+        const phase = race.effectivePhase(serverNow);
+        return {
+            snapshot: race.race,
+            effectivePhase: phase,
+            msUntilPhaseEnd: race.msUntilPhaseEnd(serverNow),
+            inputFrozen: phase === 'countdown',
+        };
+    }
+
+    /** Queue a synthetic lap finish (race integration probes). */
+    queueRaceLapFinish(lapMs: number): void {
+        const g: any = this.game;
+        const lp = g.playerManager?.getLocalPlayer?.();
+        if (!lp) return;
+        g.net?.queueLapFinish?.({
+            playerId: lp.id,
+            playerName: lp.name || 'probe',
+            trackId: this.getCurrentTrackId(),
+            lapMs,
+            lapNumber: 1,
+        });
+    }
+
     /** Force the pose-save scheduler tick to fire now (bypasses 2 s debounce). Awaits the POST. */
     async savePoseNow(): Promise<void> {
         const g: any = this.game;
