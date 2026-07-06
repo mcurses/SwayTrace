@@ -1,67 +1,67 @@
 {
-  "at": "2026-07-06T21:38:20.589Z",
+  "at": "2026-07-06T22:10:52.319Z",
   "metrics": {
     "perceivedDelayA": {
-      "count": 0,
-      "meanMs": null,
-      "p90Ms": null,
-      "maxMs": null
+      "count": 600,
+      "meanMs": 154.225751953125,
+      "p90Ms": 106,
+      "maxMs": 1113.716552734375
     },
     "perceivedDelayB": {
-      "count": 0,
-      "meanMs": null,
-      "p90Ms": null,
-      "maxMs": null
+      "count": 120,
+      "meanMs": 116.97995402018229,
+      "p90Ms": 200,
+      "maxMs": 200
     },
-    "visibilityMs": 4079
+    "visibilityMs": 103
   },
   "asserts": [
     {
       "id": "N1-mutual-visibility-2s",
-      "pass": false,
+      "pass": true,
       "detail": {
-        "roomId": "o64epd3zx8zy",
+        "roomId": "tokf0h8lzg9q",
         "joined": true,
-        "visibilityMs": 4079
+        "visibilityMs": 103
       }
     },
     {
       "id": "N2-burst-parity",
-      "pass": false,
+      "pass": true,
       "detail": {
         "burstsAtBBefore": 0,
-        "burstsAtBAfter": 0,
-        "pollHit": null
+        "burstsAtBAfter": 1,
+        "pollHit": 1
       }
     },
     {
       "id": "N3-perceived-delay-p90",
-      "pass": false,
+      "pass": true,
       "detail": {
         "budgetMs": 250,
         "a": {
-          "count": 0,
-          "meanMs": null,
-          "p90Ms": null,
-          "maxMs": null
+          "count": 600,
+          "meanMs": 154.225751953125,
+          "p90Ms": 106,
+          "maxMs": 1113.716552734375
         },
         "b": {
-          "count": 0,
-          "meanMs": null,
-          "p90Ms": null,
-          "maxMs": null
+          "count": 120,
+          "meanMs": 116.97995402018229,
+          "p90Ms": 200,
+          "maxMs": 200
         }
       }
     },
     {
       "id": "N4-reconnect-keeps-seat",
-      "pass": false,
+      "pass": true,
       "detail": {
         "sawDisconnect": true,
-        "reconnectMs": 1222,
-        "roomBeforeDrop": "o64epd3zx8zy",
-        "roomAfterDrop": "o64epd3zx8zy",
-        "bSeesAAgain": false
+        "reconnectMs": 818,
+        "roomBeforeDrop": "tokf0h8lzg9q",
+        "roomAfterDrop": "tokf0h8lzg9q",
+        "bSeesAAgain": true
       }
     },
     {
@@ -75,22 +75,22 @@
       "id": "N6-track-push-reaction-1s",
       "pass": true,
       "detail": {
-        "reactionMs": 15,
+        "reactionMs": 54,
         "reacted": true,
         "loaded": true
       }
     },
     {
       "id": "N7-adaptive-delay-tracks-cadence",
-      "pass": false,
+      "pass": true,
       "detail": {
-        "interpDelayMs": 100,
+        "interpDelayMs": 102,
         "interpDebug": {
-          "gapCount": 0,
-          "p90GapMs": null,
-          "delayMs": 100
+          "gapCount": 120,
+          "p90GapMs": 51,
+          "delayMs": 102
         },
-        "expectedDelay": null,
+        "expectedDelay": 102,
         "oldFixedMs": 100
       }
     },
@@ -98,38 +98,38 @@
       "id": "N8-jitter-adapts-no-teleports",
       "pass": true,
       "detail": {
-        "cleanDelayMs": 100,
-        "jitterDelayMs": 162,
-        "maxRemoteJump": 0
+        "cleanDelayMs": 102,
+        "jitterDelayMs": 158,
+        "maxRemoteJump": 9.760729261523238
       }
     },
     {
       "id": "N9-fuzz-no-errors",
       "pass": true,
       "detail": {
-        "seed": 91258,
+        "seed": 41145,
         "cycles": 20,
         "opsLog": [
-          "burst",
-          "burst",
+          "B-leave-rejoin",
           "B-leave-rejoin",
           "burst",
-          "burst",
           "B-leave-rejoin",
-          "burst",
-          "force-drop",
           "B-leave-rejoin",
           "burst",
           "force-drop",
           "force-drop",
+          "B-leave-rejoin",
           "force-drop",
-          "force-drop",
+          "A-host-cycle",
           "burst",
+          "B-leave-rejoin",
           "force-drop",
+          "B-leave-rejoin",
           "track-custom_rampeval",
-          "B-leave-rejoin",
-          "track-custom_rampsteep",
-          "track-custom_rampeval"
+          "A-host-cycle",
+          "burst",
+          "burst",
+          "B-leave-rejoin"
         ],
         "errorsA": [],
         "errorsB": [],

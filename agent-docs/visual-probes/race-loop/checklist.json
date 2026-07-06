@@ -1,0 +1,54 @@
+{
+  "at": "2026-07-06T22:09:58.363Z",
+  "raceMs": 12000,
+  "asserts": [
+    {
+      "id": "R1-countdown-both-1.5s",
+      "pass": true,
+      "detail": {
+        "started": true,
+        "cdAMs": 56,
+        "cdBMs": 56
+      }
+    },
+    {
+      "id": "R2-freeze-then-go",
+      "pass": true,
+      "detail": {
+        "frozenDist": 0,
+        "movedDist": 338.0510834348586,
+        "inputFrozenMid": true,
+        "racing": true
+      }
+    },
+    {
+      "id": "R3-laps-in-standings",
+      "pass": true,
+      "detail": {
+        "standingsHaveBoth": true
+      }
+    },
+    {
+      "id": "R4-identical-results",
+      "pass": true,
+      "detail": {
+        "resultsA": [
+          "cyaxp8zoyr77j5zd:29500",
+          "bbnyib5nikhd6d96:31000"
+        ],
+        "resultsB": [
+          "cyaxp8zoyr77j5zd:29500",
+          "bbnyib5nikhd6d96:31000"
+        ],
+        "overlayA": true
+      }
+    },
+    {
+      "id": "R5-back-to-lobby",
+      "pass": true,
+      "detail": {
+        "lobbyA": true
+      }
+    }
+  ]
+}

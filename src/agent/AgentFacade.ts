@@ -871,7 +871,10 @@ export class AgentFacade {
     async hostRoom(name: string): Promise<string> {
         const rc = this.game['roomController'];
         if (!rc) return '';
-        const created = await rc.host(name);
+        // E53.5 — seed the room with the current track, mirroring the
+        // real SessionPanel host flow (rooms with an empty currentTrackId
+        // reject race lap finishes as track mismatches).
+        const created = await rc.host(name, this.getCurrentTrackId() || undefined);
         return created?.id ?? '';
     }
 
