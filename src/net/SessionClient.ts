@@ -62,6 +62,8 @@ export interface BestLapPayload {
     bestMs: number;
     pathDownsampled: Array<[number, number]>;
     ghostFrames: unknown[];
+    /** E55.2 — car the lap was driven with ('unknown' server-side when absent). */
+    carType?: string;
 }
 
 export interface WorldClock {
@@ -75,6 +77,8 @@ export interface LeaderboardEntry {
     playerName: string;
     bestMs: number;
     updatedAt: number;
+    /** E55.2 — 'unknown' on legacy rows. */
+    carType?: string;
 }
 
 export interface RoomSummary {
@@ -117,10 +121,11 @@ export class SessionClient {
      * E29.5 — top N best laps for the given trackId across all sessions.
      * Returns an empty array when the endpoint is unreachable.
      */
-    async fetchLeaderboard(trackId: string, limit: number = 10): Promise<LeaderboardEntry[]> {
+    async fetchLeaderboard(trackId: string, limit: number = 10, carType?: string): Promise<LeaderboardEntry[]> {
         if (!trackId) return [];
         try {
-            const url = `${this.baseUrl}/leaderboard/${encodeURIComponent(trackId)}?limit=${limit}`;
+            const carParam = carType ? `&car=${encodeURIComponent(carType)}` : '';
+            const url = `${this.baseUrl}/leaderboard/${encodeURIComponent(trackId)}?limit=${limit}${carParam}`;
             const res = await fetch(url);
             if (!res.ok) return [];
             const body = await res.json() as { entries?: LeaderboardEntry[] };

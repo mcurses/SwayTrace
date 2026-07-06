@@ -537,7 +537,10 @@ app.get('/leaderboard/:trackId', (req: any, res: any) => {
     }
     const limitRaw = req.query?.limit;
     const limit = typeof limitRaw === 'string' ? parseInt(limitRaw, 10) : 10;
-    const top = sessionStore.topLapsForTrack(trackId, Number.isFinite(limit) ? limit : 10);
+    // E55.2 — optional per-car filter (?car=<carType>).
+    const carRaw = req.query?.car;
+    const car = typeof carRaw === 'string' && carRaw.length > 0 && carRaw.length <= 40 ? carRaw : undefined;
+    const top = sessionStore.topLapsForTrack(trackId, Number.isFinite(limit) ? limit : 10, car);
     res.json({ trackId, entries: top });
 });
 
@@ -567,6 +570,8 @@ app.post('/session/:id/best-lap', (req: any, res: any) => {
         bestMs: body.bestMs,
         pathDownsampled: body.pathDownsampled,
         ghostFrames: body.ghostFrames,
+        // E55.2 — record the car the lap was driven with.
+        carType: typeof body.carType === 'string' && body.carType.length <= 40 ? body.carType : undefined,
     }, Date.now());
     res.json({ ok: true, accepted });
 });

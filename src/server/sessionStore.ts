@@ -83,9 +83,17 @@ export class SessionStore {
                 pathJson TEXT NOT NULL,
                 ghostFramesJson TEXT NOT NULL,
                 updatedAt INTEGER NOT NULL,
+                carType TEXT NOT NULL DEFAULT 'unknown',
                 PRIMARY KEY (sessionId, trackId)
             );
         `);
+        // E55.2 — migrate pre-E55 databases: add the carType column,
+        // existing rows become 'unknown' (visible under the All filter
+        // only). PRAGMA check keeps the migration idempotent.
+        const lapCols = this.db.pragma('table_info(best_laps)') as Array<{ name: string }>;
+        if (!lapCols.some((c) => c.name === 'carType')) {
+            this.db.exec("ALTER TABLE best_laps ADD COLUMN carType TEXT NOT NULL DEFAULT 'unknown'");
+        }
     }
 
     getSnapshot(id: string): SessionSnapshot | null {
@@ -183,7 +191,7 @@ export class SessionStore {
      */
     upsertBestLap(
         sessionId: string,
-        lap: { trackId: string; bestMs: number; pathDownsampled: Array<[number, number]>; ghostFrames: unknown[] },
+        lap: { trackId: string; bestMs: number; pathDownsampled: Array<[number, number]>; ghostFrames: unknown[]; carType?: string },
         now: number,
     ): boolean {
         const existing = this.db.prepare(
@@ -191,18 +199,20 @@ export class SessionStore {
         ).get(sessionId, lap.trackId) as { bestMs: number } | undefined;
         if (existing && lap.bestMs >= existing.bestMs) return false;
         this.db.prepare(`
-            INSERT INTO best_laps (sessionId, trackId, bestMs, pathJson, ghostFramesJson, updatedAt)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO best_laps (sessionId, trackId, bestMs, pathJson, ghostFramesJson, updatedAt, carType)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(sessionId, trackId) DO UPDATE SET
                 bestMs = excluded.bestMs,
                 pathJson = excluded.pathJson,
                 ghostFramesJson = excluded.ghostFramesJson,
-                updatedAt = excluded.updatedAt
+                updatedAt = excluded.updatedAt,
+                carType = excluded.carType
         `).run(
             sessionId, lap.trackId, lap.bestMs,
             JSON.stringify(lap.pathDownsampled),
             JSON.stringify(lap.ghostFrames),
             now,
+            lap.carType || 'unknown',
         );
         return true;
     }
@@ -223,27 +233,36 @@ export class SessionStore {
      * Joins onto sessions.name so the leaderboard shows player names
      * instead of opaque sessionIds.
      */
-    topLapsForTrack(trackId: string, limit: number): Array<{
+    topLapsForTrack(trackId: string, limit: number, carType?: string): Array<{
         sessionId: string;
         playerName: string;
         bestMs: number;
         updatedAt: number;
+        carType: string;
     }> {
+        // E55.2 — optional per-car filter; rows always carry carType so
+        // the UI can label mixed (All) leaderboards.
+        const carFilter = carType ? 'AND bl.carType = ?' : '';
+        const params: unknown[] = [trackId];
+        if (carType) params.push(carType);
+        params.push(Math.max(1, Math.min(100, limit)));
         const rows = this.db.prepare(`
             SELECT bl.sessionId AS sessionId,
                    COALESCE(s.name, '') AS playerName,
                    bl.bestMs AS bestMs,
-                   bl.updatedAt AS updatedAt
+                   bl.updatedAt AS updatedAt,
+                   bl.carType AS carType
             FROM best_laps bl
             LEFT JOIN sessions s ON s.id = bl.sessionId
-            WHERE bl.trackId = ?
+            WHERE bl.trackId = ? ${carFilter}
             ORDER BY bl.bestMs ASC
             LIMIT ?
-        `).all(trackId, Math.max(1, Math.min(100, limit))) as Array<{
+        `).all(...params) as Array<{
             sessionId: string;
             playerName: string;
             bestMs: number;
             updatedAt: number;
+            carType: string;
         }>;
         return rows;
     }

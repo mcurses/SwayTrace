@@ -432,6 +432,9 @@ export class PlayerManager {
             bestMs: ms,
             pathDownsampled: pathPoints,
             ghostFrames: entry.ghostFrames,
+            // E55.2 — record the car so public leaderboards can filter;
+            // the private ghost / best-lap CACHE stays track-scoped.
+            carType: this.localPlayer?.car?.carType?.name ?? undefined,
         }).then(() => undefined).catch((err) => {
             console.warn('saveBest server POST failed', err);
         });
