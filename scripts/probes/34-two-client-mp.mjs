@@ -154,6 +154,31 @@ export async function run({ page, outDir, browser }) {
     const n4Pass = !!sawDisconnect && !!cameBack && reconnectMs < 5000
         && roomAfterDrop === roomBeforeDrop && !!bSeesAAgain;
 
+    // ---- N7 (E52.4): the delay tracks the MEASURED cadence:
+    // delay == clamp(2 × p90 gap, 60, 200). Machine-independent — the
+    // harness's CPU contention often drops the send cadence to ~20 Hz,
+    // so an absolute "< 100 ms" would flake; with a real 30 Hz link the
+    // same rule yields ~66 ms (see AdaptiveInterpDelay unit tests). ----
+    const interpDelayA = diagA.interpDelayMs;
+    const dbg = diagA.interpDebug;
+    const expectedDelay = dbg?.p90GapMs != null
+        ? Math.min(200, Math.max(60, Math.round(2 * dbg.p90GapMs)))
+        : null;
+    const n7Pass = !!dbg && dbg.gapCount > 30 && expectedDelay !== null
+        && interpDelayA === expectedDelay;
+
+    // ---- N8 (E52.4): under simulated jitter the delay adapts UP and
+    // remote motion stays continuous (no teleports) while B drives. ----
+    await page.evaluate(() => window.__SWAYTRACE_AGENT__.resetMaxRemoteJump());
+    await page.evaluate(() => window.__SWAYTRACE_AGENT__.setSnapshotJitterSim(80));
+    await pageB.keyboard.down('ArrowUp'); // B drives — real motion to interpolate
+    await new Promise(r => setTimeout(r, 4000));
+    const jitterDiagA = await page.evaluate(() => window.__SWAYTRACE_AGENT__.getNetDiag());
+    await pageB.keyboard.up('ArrowUp');
+    await page.evaluate(() => window.__SWAYTRACE_AGENT__.setSnapshotJitterSim(0));
+    const n8Pass = jitterDiagA.interpDelayMs > interpDelayA
+        && jitterDiagA.maxRemoteJump < 200;
+
     // ---- N6 (E52.3): host track change reaches the joiner as a push ----
     // Reaction = RoomController state update (≤ 1 s, was worst-case 5 s
     // with polling). The actual track LOAD (fetch + lighting bake) gets
@@ -181,6 +206,8 @@ export async function run({ page, outDir, browser }) {
         { id: 'N4-reconnect-keeps-seat', pass: n4Pass, detail: { sawDisconnect: !!sawDisconnect, reconnectMs, roomBeforeDrop, roomAfterDrop, bSeesAAgain: !!bSeesAAgain } },
         { id: 'N5-join-toast-pushed', pass: !!joinToastOnA, detail: { joinToastOnA: !!joinToastOnA } },
         { id: 'N6-track-push-reaction-1s', pass: n6Pass, detail: { reactionMs, reacted: !!reacted, loaded: !!loaded } },
+        { id: 'N7-adaptive-delay-tracks-cadence', pass: n7Pass, detail: { interpDelayMs: interpDelayA, interpDebug: dbg, expectedDelay, oldFixedMs: 100 } },
+        { id: 'N8-jitter-adapts-no-teleports', pass: n8Pass, detail: { cleanDelayMs: interpDelayA, jitterDelayMs: jitterDiagA.interpDelayMs, maxRemoteJump: jitterDiagA.maxRemoteJump } },
     ];
 
     await writeFile(path.join(subdir, 'checklist.json'), JSON.stringify({

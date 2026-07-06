@@ -10,7 +10,6 @@ import { GhostController } from '../race/GhostController';
 import { GHOST_DEFAULT_ON } from '../race/ghostConfig';
 import { COLLECTIBLES_ENABLED } from '../collectibles/config';
 import { applyBoostImpulse } from '../collectibles/boost';
-import { REMOTE_INTERPOLATION_DELAY_MS } from '../net/NetworkController';
 import { liveDebug } from '../debug/LiveDebugStream';
 import { applySpawnTo } from './SessionPoseManager';
 import { computeAbsoluteSteering } from './touch/absoluteSteering';
@@ -288,7 +287,9 @@ export class GameLoopDriver {
         g.camera.moveTowards(car.position, renderDtMs);
 
         const serverNow = g.net.getServerTime();
-        const renderTime = serverNow - REMOTE_INTERPOLATION_DELAY_MS;
+        // E52.4 — adaptive delay (2×p90 snapshot gap, clamped 60–200 ms)
+        // instead of the fixed 100 ms.
+        const renderTime = serverNow - g.net.getInterpolationDelayMs();
         g.playerManager.interpolateRemotes(renderTime, renderTime - 1000, g.net.socketId, serverNow);
         const trailRenderTimeMs = renderTime;
 

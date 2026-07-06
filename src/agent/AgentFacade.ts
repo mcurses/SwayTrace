@@ -934,6 +934,9 @@ export class AgentFacade {
         roomEventsReceived: number;
         accepted: number;
         droppedTrackMismatch: number;
+        interpDelayMs: number;
+        interpDebug: { gapCount: number; p90GapMs: number | null; delayMs: number } | null;
+        maxRemoteJump: number;
     } {
         const pm: any = this.game['playerManager'];
         const net: any = this.game['net'];
@@ -945,7 +948,18 @@ export class AgentFacade {
             roomEventsReceived: net?.getRoomEventsReceived?.() ?? 0,
             accepted: netStats.accepted,
             droppedTrackMismatch: netStats.droppedTrackMismatch,
+            interpDelayMs: net?.getInterpolationDelayMs?.() ?? 0,
+            interpDebug: net?.getInterpDelayDebug?.() ?? null,
+            maxRemoteJump: pm?.getMaxRemoteJump?.() ?? 0,
         };
+    }
+
+    /** E52.4 — probe hooks: jitter simulation + jump-detector reset. */
+    setSnapshotJitterSim(maxMs: number): void {
+        (this.game['net'] as any)?.setSnapshotJitterSim?.(maxMs);
+    }
+    resetMaxRemoteJump(): void {
+        (this.game['playerManager'] as any)?.resetMaxRemoteJump?.();
     }
 
     /** Queue a synthetic outbound spark burst (effect-parity assertions). */

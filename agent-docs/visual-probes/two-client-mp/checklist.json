@@ -1,17 +1,17 @@
 {
-  "at": "2026-07-06T21:20:39.004Z",
+  "at": "2026-07-06T21:28:54.108Z",
   "metrics": {
     "perceivedDelayA": {
-      "count": 123,
-      "meanMs": 97.50778868140245,
-      "p90Ms": 100,
-      "maxMs": 100
+      "count": 122,
+      "meanMs": 98.14837146196209,
+      "p90Ms": 102,
+      "maxMs": 102
     },
     "perceivedDelayB": {
-      "count": 120,
-      "meanMs": 97.46793009440104,
-      "p90Ms": 100,
-      "maxMs": 100
+      "count": 123,
+      "meanMs": 110.8963196297002,
+      "p90Ms": 200,
+      "maxMs": 200
     },
     "visibilityMs": 103
   },
@@ -20,7 +20,7 @@
       "id": "N1-mutual-visibility-2s",
       "pass": true,
       "detail": {
-        "roomId": "328h15g4uqeq",
+        "roomId": "pwss1pwds2ld",
         "joined": true,
         "visibilityMs": 103
       }
@@ -40,16 +40,16 @@
       "detail": {
         "budgetMs": 250,
         "a": {
-          "count": 123,
-          "meanMs": 97.50778868140245,
-          "p90Ms": 100,
-          "maxMs": 100
+          "count": 122,
+          "meanMs": 98.14837146196209,
+          "p90Ms": 102,
+          "maxMs": 102
         },
         "b": {
-          "count": 120,
-          "meanMs": 97.46793009440104,
-          "p90Ms": 100,
-          "maxMs": 100
+          "count": 123,
+          "meanMs": 110.8963196297002,
+          "p90Ms": 200,
+          "maxMs": 200
         }
       }
     },
@@ -58,9 +58,9 @@
       "pass": true,
       "detail": {
         "sawDisconnect": true,
-        "reconnectMs": 912,
-        "roomBeforeDrop": "328h15g4uqeq",
-        "roomAfterDrop": "328h15g4uqeq",
+        "reconnectMs": 911,
+        "roomBeforeDrop": "pwss1pwds2ld",
+        "roomAfterDrop": "pwss1pwds2ld",
         "bSeesAAgain": true
       }
     },
@@ -75,9 +75,32 @@
       "id": "N6-track-push-reaction-1s",
       "pass": true,
       "detail": {
-        "reactionMs": 14,
+        "reactionMs": 16,
         "reacted": true,
         "loaded": true
+      }
+    },
+    {
+      "id": "N7-adaptive-delay-tracks-cadence",
+      "pass": true,
+      "detail": {
+        "interpDelayMs": 100,
+        "interpDebug": {
+          "gapCount": 40,
+          "p90GapMs": 50,
+          "delayMs": 100
+        },
+        "expectedDelay": 100,
+        "oldFixedMs": 100
+      }
+    },
+    {
+      "id": "N8-jitter-adapts-no-teleports",
+      "pass": true,
+      "detail": {
+        "cleanDelayMs": 100,
+        "jitterDelayMs": 102,
+        "maxRemoteJump": 10.370501646519187
       }
     }
   ]

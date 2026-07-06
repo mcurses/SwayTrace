@@ -66,6 +66,18 @@ export class PlayerManager {
     getRemoteDelayStats(): DelayStatsSnapshot {
         return this.remoteDelayStats.snapshot();
     }
+    // E52.4 — teleport detector: largest per-frame positional jump of
+    // any interpolated remote since the last reset. Probe 34 asserts
+    // it stays sane under simulated jitter.
+    private maxRemoteJump = 0;
+    private lastInterpPos: Map<string, { x: number; y: number }> = new Map();
+    getMaxRemoteJump(): number {
+        return this.maxRemoteJump;
+    }
+    resetMaxRemoteJump(): void {
+        this.maxRemoteJump = 0;
+        this.lastInterpPos.clear();
+    }
     /** P095 — multiplayer drop diagnostics. */
     getNetStats(): { accepted: number; droppedTrackMismatch: number; lastDroppedSample: any } {
         return {
@@ -189,6 +201,7 @@ export class PlayerManager {
         delete this.players[id];
         this.lastSeenMs.delete(id);
         this.lastRemoteMeta.delete(id);
+        this.lastInterpPos.delete(id);
     }
 
     interpolateRemotes(renderTimeMs: number, pruneBeforeMs: number, localPlayerId: string, serverNowMs?: number): void {
@@ -215,6 +228,14 @@ export class PlayerManager {
                 const interpolated = Interpolator.sample(before, after, renderTimeMs);
 
                 if (interpolated) {
+                    // E52.4 — teleport detector (per-frame jump).
+                    const prev = this.lastInterpPos.get(id);
+                    if (prev) {
+                        const jump = Math.hypot(interpolated.x - prev.x, interpolated.y - prev.y);
+                        if (jump > this.maxRemoteJump) this.maxRemoteJump = jump;
+                    }
+                    this.lastInterpPos.set(id, { x: interpolated.x, y: interpolated.y });
+
                     player.car.position.x = interpolated.x;
                     player.car.position.y = interpolated.y;
                     player.car.angle = interpolated.angle;

@@ -10,8 +10,12 @@ import SequenceGate from "./SequenceGate";
 import ServerMessageDecoder from "./ServerMessageDecoder";
 import { translatePlayerState } from "./ServerMessageTranslator";
 import { parseRoomEventText, RoomEventMessage } from "./RoomEventMessage";
+import { AdaptiveInterpDelay } from "./AdaptiveInterpDelay";
 
-// Render remote players slightly in the past so interpolation has future snapshots available.
+// E52.4 — the render path uses the ADAPTIVE delay now
+// (getInterpolationDelayMs). This constant remains as the default/
+// fallback and as the fixed lag for remote TRAIL stamps (WorldRenderer)
+// — stamps are persistent marks, a small delay mismatch is invisible.
 export const REMOTE_INTERPOLATION_DELAY_MS = 100;
 
 const MAX_STAMPS_PER_SEND = 5;
@@ -100,6 +104,12 @@ export class NetworkController {
     private remoteBurstsReceived: number = 0;
     // E52.3 — count of parsed room-event pushes (diag).
     private roomEventsReceived: number = 0;
+    // E52.4 — adaptive interpolation delay fed by per-sender snapshot
+    // gaps (sender-clock tMs deltas).
+    private readonly interpDelay = new AdaptiveInterpDelay();
+    private lastSnapshotTMsBySender: Map<string, number> = new Map();
+    // E52.4 — probe hook: artificial incoming jitter (0 = off).
+    private jitterSimMaxMs: number = 0;
 
     constructor(callbacks: NetworkControllerCallbacks, effects: VisualEffectsController) {
         this.callbacks = callbacks;
@@ -109,6 +119,7 @@ export class NetworkController {
             onClose: () => {
                 this.sequenceGate.reset();
                 this.timeSync.reset();
+                this.lastSnapshotTMsBySender.clear();
                 this.callbacks.onDisconnect?.();
             },
             onMessage: (buffer) => this.handleIncoming(buffer),
@@ -216,6 +227,21 @@ export class NetworkController {
         return this.roomEventsReceived;
     }
 
+    /** E52.4 — current adaptive interpolation delay (GameLoopDriver reads per frame). */
+    getInterpolationDelayMs(): number {
+        return this.interpDelay.currentDelayMs();
+    }
+
+    /** E52.4 — cadence + delay diag view. */
+    getInterpDelayDebug(): { gapCount: number; p90GapMs: number | null; delayMs: number } {
+        return this.interpDelay.debugSnapshot();
+    }
+
+    /** E52.4 — probe hook: artificial incoming jitter (0 = off). */
+    setSnapshotJitterSim(maxMs: number): void {
+        this.jitterSimMaxMs = Math.max(0, maxMs);
+    }
+
     /**
      * E52.1 — testability hook: queue a synthetic spark burst into the
      * outbound buffer, exactly as if the local SparkEmitter produced it.
@@ -261,6 +287,18 @@ export class NetworkController {
     }
 
     private handleIncoming(buffer: ArrayBuffer): void {
+        // E52.4 — probe hook: simulate network jitter with a random
+        // per-message delay. Random delays occasionally reorder frames
+        // (the sequence gate then drops them) — the realistic failure
+        // mode we're hardening against.
+        if (this.jitterSimMaxMs > 0) {
+            setTimeout(() => this.processIncoming(buffer), Math.random() * this.jitterSimMaxMs);
+            return;
+        }
+        this.processIncoming(buffer);
+    }
+
+    private processIncoming(buffer: ArrayBuffer): void {
         if (!this.messageDecoder) {
             return;
         }
@@ -277,6 +315,14 @@ export class NetworkController {
 
         const translated = translatePlayerState(playerState);
         const { snapshot, trailStamps, bursts, trackId, carType, lapFinishes, boosting, boostMsRemaining } = translated;
+
+        // E52.4 — feed the adaptive delay with per-sender snapshot gaps
+        // (remote senders only; the own echo isn't interpolated).
+        if (playerState.id !== this.transport.socketId && snapshot?.tMs) {
+            const last = this.lastSnapshotTMsBySender.get(playerState.id);
+            if (last !== undefined) this.interpDelay.recordGap(snapshot.tMs - last);
+            this.lastSnapshotTMsBySender.set(playerState.id, snapshot.tMs);
+        }
         const remoteRoomId = typeof (playerState as any).roomId === 'string' ? (playerState as any).roomId : '';
 
         this.effects.applyRemoteBursts(bursts, { score: snapshot.score }, playerState.id);
