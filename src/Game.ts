@@ -501,6 +501,19 @@ class Game {
             // E52.2 — reconnect lifecycle → event bus → ConnectionStatus UI.
             onReconnecting: (attempt, delayMs) => this.eventBus.emit('network:reconnecting', { attempt, delayMs }),
             onReconnected: () => this.eventBus.emit('network:reconnected'),
+            // E52.3 — server-pushed room events. RoomController updates
+            // its state (track-follow, host-left revert); membership
+            // changes surface as toasts.
+            onRoomEvent: (evt) => {
+                this.roomController?.applyPushedEvent(evt);
+                if (evt.type === 'member-joined' && evt.memberName) {
+                    this.eventBus.emit('mp:roomNotice', { text: `${evt.memberName} joined` });
+                } else if (evt.type === 'member-left' && evt.memberName) {
+                    this.eventBus.emit('mp:roomNotice', { text: `${evt.memberName} left` });
+                } else if (evt.type === 'host-changed') {
+                    this.eventBus.emit('mp:roomNotice', { text: `${evt.memberName || 'someone'} is now the host` });
+                }
+            },
             // E21.5 — every PlayerState broadcast carries the server's
             // authoritative collectibles list; reconcile locally.
             // Gated behind COLLECTIBLES_ENABLED so a disabled-client

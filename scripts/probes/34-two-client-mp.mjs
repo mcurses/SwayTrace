@@ -26,6 +26,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.join(__dirname, 'fixtures');
 
 const TRACK = 'custom_rampeval';
+const TRACK_B = 'custom_rampsteep';
 
 async function loadAllFixtures(page) {
     const files = (await readdir(FIXTURES_DIR)).filter(f => f.endsWith('.json'));
@@ -90,6 +91,13 @@ export async function run({ page, outDir, browser }) {
     const joined = await pageB.evaluate(async (id) =>
         await window.__SWAYTRACE_AGENT__.joinRoom(id), roomId);
 
+    // ---- N5 (E52.3): join is announced to A as a pushed toast ----
+    // Checked FIRST because the toast TTL is 4 s.
+    const joinToastOnA = await pollPage(page, () => {
+        const el = document.querySelector('[data-testid="mp-toasts"]');
+        return el && /joined/.test(el.textContent || '') ? true : null;
+    }, 3000);
+
     // ---- N1: mutual visibility within 2 s (condition-polled) ----
     const joinT0 = Date.now();
     const seenByA = await pollPage(page,
@@ -146,6 +154,23 @@ export async function run({ page, outDir, browser }) {
     const n4Pass = !!sawDisconnect && !!cameBack && reconnectMs < 5000
         && roomAfterDrop === roomBeforeDrop && !!bSeesAAgain;
 
+    // ---- N6 (E52.3): host track change reaches the joiner as a push ----
+    // Reaction = RoomController state update (≤ 1 s, was worst-case 5 s
+    // with polling). The actual track LOAD (fetch + lighting bake) gets
+    // a generous separate budget.
+    const trackT0 = Date.now();
+    await page.evaluate(async (tid) => {
+        await window.__SWAYTRACE_AGENT__.setRoomTrack(tid);
+    }, TRACK_B);
+    const reacted = await pollPage(pageB, (tid) => {
+        const d = window.__SWAYTRACE_AGENT__.diagnoseMP();
+        return d.roomCurrentTrackId === tid ? true : null;
+    }, 3000, TRACK_B, 50);
+    const reactionMs = Date.now() - trackT0;
+    const loaded = await pollPage(pageB, (tid) =>
+        (window.__SWAYTRACE_AGENT__.getCurrentTrackId() === tid ? true : null), 10000, TRACK_B);
+    const n6Pass = !!reacted && reactionMs <= 1000 && !!loaded;
+
     await page.screenshot({ path: path.join(subdir, 'clientA.png') });
     await pageB.screenshot({ path: path.join(subdir, 'clientB.png') });
 
@@ -154,6 +179,8 @@ export async function run({ page, outDir, browser }) {
         { id: 'N2-burst-parity', pass: n2Pass, detail: { burstsAtBBefore, burstsAtBAfter, pollHit: burstArrived } },
         { id: 'N3-perceived-delay-p90', pass: n3Pass, detail: { budgetMs: DELAY_BUDGET_MS, a: diagA.remoteDelay, b: diagB.remoteDelay } },
         { id: 'N4-reconnect-keeps-seat', pass: n4Pass, detail: { sawDisconnect: !!sawDisconnect, reconnectMs, roomBeforeDrop, roomAfterDrop, bSeesAAgain: !!bSeesAAgain } },
+        { id: 'N5-join-toast-pushed', pass: !!joinToastOnA, detail: { joinToastOnA: !!joinToastOnA } },
+        { id: 'N6-track-push-reaction-1s', pass: n6Pass, detail: { reactionMs, reacted: !!reacted, loaded: !!loaded } },
     ];
 
     await writeFile(path.join(subdir, 'checklist.json'), JSON.stringify({

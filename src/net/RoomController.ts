@@ -17,8 +17,11 @@
  */
 
 import { SessionClient, RoomSummary } from './SessionClient';
+import type { RoomEventMessage } from './RoomEventMessage';
 
-const POLL_INTERVAL_MS = 5000;
+// E52.3 — room changes arrive as ws pushes now; the poll is only a
+// safety backstop (missed push during a reconnect gap, server bug).
+const POLL_INTERVAL_MS = 30_000;
 
 export interface RoomEvents {
     onTrackChanged?: (trackId: string) => void;
@@ -106,6 +109,32 @@ export class RoomController {
         this.currentRoom = { ...this.currentRoom, currentTrackId: trackId };
         this.events.onUpdated?.(this.currentRoom);
         return result;
+    }
+
+    /**
+     * E52.3 — apply a server-pushed room event. Replaces the fast poll
+     * as the primary update mechanism. Events for other rooms (or while
+     * in a temp session) are ignored — the server only pushes to
+     * members, but a stale frame can arrive right after leave().
+     */
+    applyPushedEvent(evt: RoomEventMessage): void {
+        if (!this.currentRoom || evt.roomId !== this.currentRoom.id) return;
+
+        if (evt.type === 'room-closed') {
+            this.resetToTemp();
+            this.events.onLeftRoom?.();
+            return;
+        }
+
+        if (!evt.room) return;
+        const prevTrackId = this.currentRoom.currentTrackId;
+        this.currentRoom = evt.room;
+        this.events.onUpdated?.(evt.room);
+        if (evt.room.currentTrackId
+            && evt.room.currentTrackId !== prevTrackId
+            && !this.isHostFlag) {
+            this.events.onTrackChanged?.(evt.room.currentTrackId);
+        }
     }
 
     private startPolling(): void {

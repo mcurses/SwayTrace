@@ -92,14 +92,56 @@ protobuf.load(path.join(__dirname, 'src', 'assets', 'player.proto'), (err, root)
 // "(i)" scope answer in the E31 design).
 const roomIdByWs = new WeakMap<any, string>();
 
-wss.on('connection', (ws) => {
+// E52.3 — sessionId → live socket, learned from the `?session=` query
+// at connect time (same per-tab id the REST layer uses since the E52
+// identity unification). Lets REST-triggered room changes push events
+// to members without waiting for their next PlayerState.
+const wsBySessionId = new Map<string, any>();
+
+function pushRoomEvent(
+    room: { id: string; participants: Set<string> },
+    type: string,
+    extra: { memberName?: string; summary?: any } = {},
+): void {
+    const payload = JSON.stringify({
+        kind: 'room-event',
+        type,
+        roomId: room.id,
+        memberName: extra.memberName,
+        room: extra.summary,
+    });
+    for (const sid of room.participants) {
+        const ws = wsBySessionId.get(sid);
+        if (ws && ws.readyState === WS.OPEN) {
+            ws.send(payload);
+        }
+    }
+}
+
+wss.on('connection', (ws, req) => {
     const iv = setInterval(() => { if (ws.readyState === WS.OPEN) ws.ping(); }, 30000);
     seqMap.set(ws, 0);
+
+    // E52.3 — register the sessionId announced in the connect URL.
+    let announcedSessionId = '';
+    try {
+        const url = new URL(req.url ?? '', 'http://localhost');
+        const sid = url.searchParams.get('session') ?? '';
+        if (SESSION_ID_PATTERN.test(sid)) {
+            announcedSessionId = sid;
+            wsBySessionId.set(sid, ws);
+        }
+    } catch { /* ignore malformed URLs */ }
 
     ws.on('close', () => {
         clearInterval(iv);
         seqMap.delete(ws);
         roomIdByWs.delete(ws);
+        // Only unmap if this socket is still the current one for the id
+        // (a reconnect may have registered a fresh socket already).
+        if (announcedSessionId && wsBySessionId.get(announcedSessionId) === ws) {
+            wsBySessionId.delete(announcedSessionId);
+        }
     });
 
     ws.on('message', (data) => {
@@ -505,15 +547,35 @@ app.post('/rooms/:id/join', (req: any, res: any) => {
             : result.code === 'capacity' ? 503 : 400;
         return res.status(status).json({ error: result.code, reason: result.reason });
     }
+    // E52.3 — announce the join to everyone in the room (incl. the
+    // joiner — confirms their own arrival + fresh participant count).
+    pushRoomEvent(result.room, 'member-joined', {
+        memberName: sessionStore.getNameForSession(body.sessionId) || 'player',
+        summary: roomStore.toSummary(result.room),
+    });
     res.json({ ok: true });
 });
 
 app.post('/rooms/:id/leave', (req: any, res: any) => {
     const body = req.body ?? {};
+    // E52.3 — capture membership BEFORE the mutation: when the host
+    // leaves the store deletes the room, and we still need the member
+    // list to tell everyone it's gone.
+    const preRoom = roomStore.get(req.params.id);
     const result = roomStore.leave(req.params.id, body.sessionId);
     if (result.ok !== true) {
         const status = result.code === 'not-found' ? 404 : 400;
         return res.status(status).json({ error: result.code, reason: result.reason });
+    }
+    if (preRoom) {
+        if (result.deleted) {
+            pushRoomEvent(preRoom, 'room-closed');
+        } else {
+            pushRoomEvent(preRoom, 'member-left', {
+                memberName: sessionStore.getNameForSession(body.sessionId) || 'player',
+                summary: roomStore.toSummary(preRoom),
+            });
+        }
     }
     res.json({ ok: true, deleted: result.deleted });
 });
@@ -526,6 +588,10 @@ app.post('/rooms/:id/track', (req: any, res: any) => {
             : result.code === 'forbidden' ? 403 : 400;
         return res.status(status).json({ error: result.code, reason: result.reason });
     }
+    // E52.3 — joiners follow the host's track within a push, not a poll.
+    pushRoomEvent(result.room, 'track-changed', {
+        summary: roomStore.toSummary(result.room),
+    });
     res.json({ ok: true });
 });
 

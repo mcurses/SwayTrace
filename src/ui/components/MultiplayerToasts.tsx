@@ -21,7 +21,7 @@ export default function MultiplayerToasts({ events }: { events: GameEventBus | u
 
     useEffect(() => {
         if (!events) return;
-        const off = events.on('mp:remoteLapFinish', (ev) => {
+        const offLap = events.on('mp:remoteLapFinish', (ev) => {
             const name = ev.playerName || 'player';
             const lapStr = fmtLap(ev.lapMs);
             const text = `${name} — lap ${ev.lapNumber}: ${lapStr}`;
@@ -30,7 +30,14 @@ export default function MultiplayerToasts({ events }: { events: GameEventBus | u
                 { id: `${ev.playerId}-${ev.lapNumber}-${ev.finishServerMs}`, text, expiresAt: Date.now() + TOAST_TTL_MS },
             ]);
         });
-        return () => { off(); };
+        // E52.3 — room membership notices pushed over the ws channel.
+        const offNotice = events.on('mp:roomNotice', (ev) => {
+            setToasts((cur) => [
+                ...cur,
+                { id: `notice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text: ev.text, expiresAt: Date.now() + TOAST_TTL_MS },
+            ]);
+        });
+        return () => { offLap(); offNotice(); };
     }, [events]);
 
     useEffect(() => {

@@ -9,6 +9,7 @@ import ServerTimeSync from "./ServerTimeSync";
 import SequenceGate from "./SequenceGate";
 import ServerMessageDecoder from "./ServerMessageDecoder";
 import { translatePlayerState } from "./ServerMessageTranslator";
+import { parseRoomEventText, RoomEventMessage } from "./RoomEventMessage";
 
 // Render remote players slightly in the past so interpolation has future snapshots available.
 export const REMOTE_INTERPOLATION_DELAY_MS = 100;
@@ -33,6 +34,9 @@ export interface NetworkControllerCallbacks {
     // E52.2 — reconnect lifecycle (UI indicator + probes).
     onReconnecting?: (attempt: number, delayMs: number) => void;
     onReconnected?: () => void;
+    // E52.3 — server-pushed room events (track change, member join/leave,
+    // host change, room closed).
+    onRoomEvent?: (evt: RoomEventMessage) => void;
     // E21.5 — server broadcasts the authoritative collectibles list on
     // every PlayerState (sender-agnostic). Clients reconcile their local
     // CollectibleController.
@@ -94,6 +98,8 @@ export class NetworkController {
     // players (own echo excluded). Probe 34 asserts this moves when a
     // peer emits.
     private remoteBurstsReceived: number = 0;
+    // E52.3 — count of parsed room-event pushes (diag).
+    private roomEventsReceived: number = 0;
 
     constructor(callbacks: NetworkControllerCallbacks, effects: VisualEffectsController) {
         this.callbacks = callbacks;
@@ -106,6 +112,13 @@ export class NetworkController {
                 this.callbacks.onDisconnect?.();
             },
             onMessage: (buffer) => this.handleIncoming(buffer),
+            onTextMessage: (text) => {
+                const evt = parseRoomEventText(text);
+                if (evt) {
+                    this.roomEventsReceived++;
+                    this.callbacks.onRoomEvent?.(evt);
+                }
+            },
             onError: (error) => this.callbacks.onError?.(error),
             onReconnecting: (attempt, delayMs) => this.callbacks.onReconnecting?.(attempt, delayMs),
             onReconnected: () => {
@@ -196,6 +209,11 @@ export class NetworkController {
     /** E52.1 — effect-parity counter for probes/diag. */
     getRemoteBurstsReceived(): number {
         return this.remoteBurstsReceived;
+    }
+
+    /** E52.3 — parsed room-event push counter for probes/diag. */
+    getRoomEventsReceived(): number {
+        return this.roomEventsReceived;
     }
 
     /**

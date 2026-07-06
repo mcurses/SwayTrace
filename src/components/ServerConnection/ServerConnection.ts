@@ -14,12 +14,15 @@
  */
 
 import { computeBackoffDelayMs } from '../../net/ReconnectPolicy';
+import { getSessionId } from '../../net/SessionId';
 
 export interface ServerConnectionCallbacks {
     onOpen: () => void;
     onClose: () => void;
     onMessage: (buffer: ArrayBuffer) => void;
     onError: (error: unknown) => void;
+    /** E52.3 — JSON text frames (room-event side channel). */
+    onTextMessage?: (text: string) => void;
     /** E52.2 — a retry is scheduled (attempt count, delay until it fires). */
     onReconnecting?: (attempt: number, delayMs: number) => void;
     /** E52.2 — a reconnect attempt succeeded. */
@@ -105,6 +108,10 @@ export default class ServerConnection {
         this.ws.onmessage = (event) => {
             if (event.data instanceof ArrayBuffer) {
                 this.callbacks.onMessage(event.data);
+            } else if (typeof event.data === 'string') {
+                // E52.3 — room-event side channel. Pre-E52 clients
+                // dropped text frames here, which keeps this additive.
+                this.callbacks.onTextMessage?.(event.data);
             }
         };
     }
@@ -129,22 +136,28 @@ export default class ServerConnection {
     }
 
     private resolveSocketUrl(): string {
+        // E52.3 — announce the session id at connect time so the server
+        // can map sessionId → socket for room-event pushes BEFORE the
+        // first PlayerState arrives.
+        const q = `?session=${encodeURIComponent(this.socketId)}`;
         switch (location.hostname) {
             case 'localhost':
-                return 'ws://localhost:3000/ws';
+                return `ws://localhost:3000/ws${q}`;
             case 'cars.puhoy.net':
-                return 'wss://cars.puhoy.net/ws';
+                return `wss://cars.puhoy.net/ws${q}`;
             default:
-                return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+                return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${q}`;
         }
     }
 
     private ensureSessionId(): string {
-        let sessionId = localStorage.getItem('sessionId');
-        if (!sessionId) {
-            sessionId = Math.random().toString(36).substring(2) + Date.now().toString(36);
-            localStorage.setItem('sessionId', sessionId);
-        }
-        return sessionId;
+        // E52.3 — unified identity: the SAME per-tab id (E28 SessionId)
+        // as the REST layer. The old localStorage id was shared across
+        // tabs, so two tabs of one browser collided on the wire (same
+        // PlayerState.id, same temp roomId — they saw each other in
+        // "private" temp sessions and overwrote each other's remote
+        // entry). Per-tab everywhere fixes that and lets the server key
+        // room pushes by the REST sessionId.
+        return getSessionId();
     }
 }

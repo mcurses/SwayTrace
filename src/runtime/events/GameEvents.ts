@@ -23,6 +23,8 @@ export interface GameEvents {
   "runtime:error": { message: string; error: unknown };
   // E29.3 — a remote player finished a lap on the local player's track.
   // UI listens to render a transient toast.
+  // E52.3 — generic transient room notice ("Alice joined", "host left"…).
+  "mp:roomNotice": { text: string };
   "mp:remoteLapFinish": {
     playerId: string;
     playerName: string;

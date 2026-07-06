@@ -931,6 +931,7 @@ export class AgentFacade {
         connected: boolean;
         remoteDelay: { count: number; meanMs: number | null; p90Ms: number | null; maxMs: number | null };
         remoteBurstsReceived: number;
+        roomEventsReceived: number;
         accepted: number;
         droppedTrackMismatch: number;
     } {
@@ -941,6 +942,7 @@ export class AgentFacade {
             connected: !!net?.connected,
             remoteDelay: pm?.getRemoteDelayStats?.() ?? { count: 0, meanMs: null, p90Ms: null, maxMs: null },
             remoteBurstsReceived: net?.getRemoteBurstsReceived?.() ?? 0,
+            roomEventsReceived: net?.getRoomEventsReceived?.() ?? 0,
             accepted: netStats.accepted,
             droppedTrackMismatch: netStats.droppedTrackMismatch,
         };
