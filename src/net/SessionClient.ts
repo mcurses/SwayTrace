@@ -92,6 +92,9 @@ export interface RoomSummary {
         carPolicy: string;
         maxPlayers: number;
     };
+    // E54.3 — browser-ready extras on the LIST endpoint only.
+    trackName?: string;
+    raceStatus?: { phase: string; msRemaining: number };
 }
 
 export class SessionClient {

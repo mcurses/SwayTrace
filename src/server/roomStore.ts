@@ -208,14 +208,17 @@ export class RoomStore {
         return this.rooms.get(id) ?? null;
     }
 
-    /** All PUBLIC rooms, newest first. Excludes private/unlisted (when we add them later). */
+    /**
+     * All PUBLIC rooms. E54.3 — fullest rooms first (a browser wants
+     * "where the players are"), newest as the tiebreak.
+     */
     listPublic(): RoomSummary[] {
         const list: RoomSummary[] = [];
         for (const r of this.rooms.values()) {
             if (!r.isPublic) continue;
             list.push(this.toSummary(r));
         }
-        list.sort((a, b) => b.createdAt - a.createdAt);
+        list.sort((a, b) => (b.participantCount - a.participantCount) || (b.createdAt - a.createdAt));
         return list;
     }
 

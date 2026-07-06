@@ -183,6 +183,28 @@ export default function SessionPanel({ controller, client, visible = true, curre
         if (mobile && !room) void refreshRooms();
     }, [mobile]);
 
+    // E54.3 — auto-refresh the browse list every 5 s while it's visible
+    // (popover open on desktop, always inline on mobile) and we're not
+    // in a room.
+    useEffect(() => {
+        const browsing = !room && (opened || mobile);
+        if (!browsing) return;
+        const iv = window.setInterval(() => { void refreshRooms(); }, 5000);
+        return () => window.clearInterval(iv);
+    }, [room, opened, mobile]);
+
+    function raceStatusLabel(r: RoomSummary): string {
+        const st = r.raceStatus;
+        if (!st || st.phase === 'lobby') return 'lobby';
+        if (st.phase === 'racing') {
+            const total = Math.ceil(st.msRemaining / 1000);
+            const m = Math.floor(total / 60);
+            const s = total - m * 60;
+            return `racing — ${m}:${String(s).padStart(2, '0')} left`;
+        }
+        return st.phase; // countdown / results
+    }
+
     const body = (
         <Stack gap="sm">
             {room ? (
@@ -193,6 +215,18 @@ export default function SessionPanel({ controller, client, visible = true, curre
                     <Text size="xs" c="dimmed">
                         Host: {room.hostName || 'anon'} · {room.participantCount} players · id {room.id}
                     </Text>
+                    {/* E54.3 — shareable join link (any member). */}
+                    <Button
+                        data-testid="copy-invite"
+                        size={sz}
+                        variant="default"
+                        onClick={() => {
+                            const url = `${window.location.origin}/?room=${room.id}`;
+                            void navigator.clipboard?.writeText(url).catch(() => {});
+                        }}
+                    >
+                        Copy invite link
+                    </Button>
                     {/* E54.1 — host-only room settings (duration, players, car policy, visibility). */}
                     {controller?.isHost && (
                         <>
@@ -319,7 +353,8 @@ export default function SessionPanel({ controller, client, visible = true, curre
                                 <Stack gap={0}>
                                     <Text size={sz} fw={500}>{r.name}</Text>
                                     <Text size="xs" c="dimmed">
-                                        {r.hostName || 'anon'} · {r.participantCount}p
+                                        {r.hostName || 'anon'} · {r.participantCount}/{r.settings?.maxPlayers ?? '?'} players
+                                        {r.trackName ? ` · ${r.trackName}` : ''} · {raceStatusLabel(r)}
                                     </Text>
                                 </Stack>
                                 <Badge size={sz}>join</Badge>

@@ -331,6 +331,11 @@ class Game {
             },
         );
 
+        // E54.3 — `?room=<id>` invite links: auto-join after the instant-
+        // drive spawn. Mirrors the proven `?track=` param. Errors keep
+        // free drive untouched and surface as a toast.
+        void this.joinRoomFromUrl();
+
         this.scheduler.add('save', SCHEDULER_INTERVALS.saveSessionMs, () => {
             this.state.persist();
         });
@@ -889,6 +894,23 @@ class Game {
 
     private checkIdlePlayers() {
         return
+    }
+
+    /**
+     * E54.3 — invite-link auto-join. Bad/full/gone rooms leave free
+     * drive untouched and explain themselves in a toast.
+     */
+    private async joinRoomFromUrl(): Promise<void> {
+        if (typeof window === 'undefined') return;
+        let roomId = '';
+        try {
+            roomId = new URLSearchParams(window.location.search).get('room') ?? '';
+        } catch { return; }
+        if (!roomId || !this.roomController) return;
+        const result = await this.roomController.join(roomId);
+        if (!result) {
+            this.eventBus.emit('mp:roomNotice', { text: `couldn't join room ${roomId} — it may be full or gone` });
+        }
     }
 
     /**

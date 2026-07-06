@@ -590,8 +590,48 @@ app.post('/rooms', (req: any, res: any) => {
     res.json({ id: result.room.id });
 });
 
+// E54.3 — resolve a display name for the room's track: shared tracks
+// live on disk here, so join "shared_<id>" → bundle.name. Small LRU-ish
+// cache; the list endpoint is polled while the browser tab is open.
+const trackNameCache = new Map<string, string>();
+function trackNameForId(trackId: string): string {
+    if (!trackId) return '';
+    const cached = trackNameCache.get(trackId);
+    if (cached !== undefined) return cached;
+    let name = trackId;
+    const rawId = trackId.startsWith('shared_') ? trackId.slice('shared_'.length) : trackId;
+    const filePath = trackPath(rawId);
+    if (filePath && fs.existsSync(filePath)) {
+        try {
+            const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+            if (typeof parsed.name === 'string' && parsed.name) name = parsed.name;
+        } catch { /* fall back to the id */ }
+    }
+    if (trackNameCache.size > 200) trackNameCache.clear();
+    trackNameCache.set(trackId, name);
+    return name;
+}
+
+function raceStatusForRoom(roomId: string): { phase: string; msRemaining: number } {
+    const machine = raceMachineByRoomId.get(roomId);
+    if (!machine) return { phase: 'lobby', msRemaining: 0 };
+    const snap = machine.snapshot();
+    return {
+        phase: snap.phase,
+        msRemaining: snap.phaseEndsAtMs !== null
+            ? Math.max(0, snap.phaseEndsAtMs - Math.floor(perfHooks.now()))
+            : 0,
+    };
+}
+
 app.get('/rooms', (_req: any, res: any) => {
-    res.json({ rooms: roomStore.listPublic() });
+    // E54.3 — browser-ready rows: track display name + live race status.
+    const rooms = roomStore.listPublic().map((r) => ({
+        ...r,
+        trackName: trackNameForId(r.currentTrackId),
+        raceStatus: raceStatusForRoom(r.id),
+    }));
+    res.json({ rooms });
 });
 
 app.get('/rooms/:id', (req: any, res: any) => {
