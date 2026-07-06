@@ -38,6 +38,12 @@ export default function AppUI(props: AppUIProps) {
   // bottom drawer behind a hamburger toggle, freeing the top-left
   // / top-right corners. BestLapDisplay + MultiplayerToasts stay
   // always-on at top-center. MiniMap is re-anchored in Game.ts.
+  // E55.1 — the room's fixed-car policy locks the car select.
+  const carPolicy = (props as any).roomController?.room?.settings?.carPolicy ?? 'any';
+  const lockedCar = typeof carPolicy === 'string' && carPolicy.startsWith('fixed:')
+    ? carPolicy.slice('fixed:'.length)
+    : null;
+
   // E53.3 — self-positioned (fixed) race HUD, shared by both layouts.
   const raceHud = (
     <RaceHUD
@@ -76,6 +82,7 @@ export default function AppUI(props: AppUIProps) {
             carTypes={props.carTypes}
             tracks={props.tracks}
             actions={props.actions}
+            lockedCar={lockedCar}
           />
         </MobileMenu>
       </>
@@ -121,6 +128,7 @@ export default function AppUI(props: AppUIProps) {
             carTypes={props.carTypes}
             tracks={props.tracks}
             actions={props.actions}
+            lockedCar={lockedCar}
           />
         )}
       </PanelSlot>

@@ -23,9 +23,11 @@ interface Props {
         loadTrack(name: string): void;
         toggleEditor(): void;
     };
+    /** E55.1 — non-null when the room's car policy locks everyone to this car. */
+    lockedCar?: string | null;
 }
 
-export default function PlayerControlsButton({ session, carTypes, tracks, actions }: Props) {
+export default function PlayerControlsButton({ session, carTypes, tracks, actions, lockedCar = null }: Props) {
     const [opened, setOpened] = useState(false);
     // P113 — on touch devices Mantine's `searchable` Select renders a
     // text input that focuses on open and pops up the soft keyboard,
@@ -57,15 +59,22 @@ export default function PlayerControlsButton({ session, carTypes, tracks, action
                         maxLength={8}
                         onChange={(e) => actions.setPlayerName(e.currentTarget.value.slice(0, 8))}
                     />
-                    <Select
-                        label="Car"
-                        size={sz}
-                        value={session.carType}
-                        data={carTypes.map((c) => ({ value: c, label: c }))}
-                        onChange={(v) => v && actions.setCarType(v)}
-                        searchable={!mobile}
-                        allowDeselect={false}
-                    />
+                    <Tooltip
+                        label={`Room rule: everyone drives ${lockedCar}`}
+                        disabled={!lockedCar}
+                    >
+                        <Select
+                            label={lockedCar ? 'Car (locked by room)' : 'Car'}
+                            size={sz}
+                            value={session.carType}
+                            data={carTypes.map((c) => ({ value: c, label: c }))}
+                            onChange={(v) => v && actions.setCarType(v)}
+                            searchable={!mobile}
+                            allowDeselect={false}
+                            disabled={!!lockedCar}
+                            data-testid="car-select"
+                        />
+                    </Tooltip>
                     <Select
                         label="Track"
                         size={sz}

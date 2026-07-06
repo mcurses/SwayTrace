@@ -873,6 +873,11 @@ export class AgentFacade {
         return this.game['roomController']?.room ?? null;
     }
 
+    /** E55.1 — the local player's current car type (probe helper). */
+    getLocalCarType(): string {
+        return (this.game as any).session?.carType ?? '';
+    }
+
     async hostRoom(name: string): Promise<string> {
         const rc = this.game['roomController'];
         if (!rc) return '';

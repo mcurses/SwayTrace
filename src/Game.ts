@@ -16,6 +16,8 @@ import { TrackLifecycle } from "./runtime/TrackLifecycle";
 import { GameLoopDriver } from "./runtime/GameLoopDriver";
 import { RoomController } from "./net/RoomController";
 import { RaceController } from "./race/RaceController";
+import { carForPolicy } from "./race/carPolicy";
+import type { RoomSummary } from "./net/SessionClient";
 import { VisualEffectsController } from "./render/VisualEffectsController";
 import { PlayerManager } from "./players/PlayerManager";
 import Score from "./components/Score/Score";
@@ -188,6 +190,9 @@ class Game {
     // current room arrives). GameLoopDriver reads effectivePhase each
     // frame for the countdown input freeze.
     public raceController: RaceController = new RaceController();
+    // E55.1 — the player's OWN car pick, remembered while a fixed-car
+    // room policy overrides it; restored on leave / policy relax.
+    private ownCarChoice: string | null = null;
     // P089 — server-authoritative time-of-day. Anchor + cycle fetched
     // once at bootstrap; per-frame timeOfDay is derived from
     // `(Date.now() - worldStart) / cycleMs % 1`. Null = fallback to the
@@ -297,7 +302,12 @@ class Game {
         this.raceController = new RaceController({
             onSnapshot: (race) => this.eventBus.emit('race:updated', { race }),
             onPhaseChange: (phase) => {
-                if (phase === 'countdown') this.respawnAtStartLine();
+                if (phase === 'countdown') {
+                    // E55.1 — re-assert the car policy so nobody races
+                    // the wrong car, then line everyone up.
+                    this.applyCarPolicy(this.roomController?.room ?? null);
+                    this.respawnAtStartLine();
+                }
             },
         });
 
@@ -322,10 +332,12 @@ class Game {
                 },
                 onLeftRoom: () => {
                     this.raceController.clear(); // E53.2
+                    this.applyCarPolicy(null); // E55.1 — restore own pick
                     this.eventBus.emit('mp:roomLeft' as any, {} as any);
                 },
                 onUpdated: (summary) => {
                     if (summary === null) this.raceController.clear(); // E53.2 — manual leave
+                    this.applyCarPolicy(summary); // E55.1
                     this.eventBus.emit('mp:roomChanged' as any, { summary } as any);
                 },
             },
@@ -820,6 +832,27 @@ class Game {
     setCarType(carTypeName: string) {
         this.state.updateCarType(carTypeName);
         // PlayerManager updates via the session:carChanged subscription in setup().
+    }
+
+    /**
+     * E55.1 — enforce the room car policy on the local player. Fixed
+     * policy: remember the player's own pick once, switch to the locked
+     * car. Relaxed/left: restore the pick. Idempotent per summary.
+     */
+    private applyCarPolicy(summary: RoomSummary | null): void {
+        const policy = summary?.settings?.carPolicy ?? 'any';
+        const current = this.session?.carType ?? '';
+        const target = carForPolicy(policy, this.ownCarChoice ?? current);
+        if (policy !== 'any' && policy.startsWith('fixed:')) {
+            if (current !== target) {
+                if (this.ownCarChoice === null) this.ownCarChoice = current;
+                this.setCarType(target);
+            }
+        } else if (this.ownCarChoice !== null) {
+            const restore = this.ownCarChoice;
+            this.ownCarChoice = null;
+            if (current !== restore) this.setCarType(restore);
+        }
     }
 
     loadTrack(name: string, options: { skipStateUpdate?: boolean } = {}) {
