@@ -42,56 +42,66 @@ existing authority model) and the results ranking is computed server-side.
 ### S53.1 — Server race state machine (pure module)
 
 **ACs:**
-- [ ] New pure module `src/server/raceMachine.ts`: phases `lobby → countdown(5 s) →
-  racing(durationMs) → results(15 s) → lobby`; inputs: host `startRace`, host `abortRace`,
-  `tick(nowMs)`, lap-finish records; outputs: phase + phase deadline timestamps + per-player
-  best-lap-this-race table. No I/O, no Date.now() inside (clock injected).
-- [ ] Config: `durationMs` (default 180 000, min 60 s, max 10 min) read from the room record
-  (field exists now; host-editable UI arrives in E54).
-- [ ] Edge cases unit-tested: lap finished exactly at time-up counts if started before deadline
-  crossing? (decide + test: lap COUNTS if the finish event's server stamp ≤ deadline);
-  player joins mid-race (allowed, races immediately); player leaves mid-race (kept in results,
-  marked left); zero finishers (results show "no laps").
-- [ ] ≥ 10 unit tests, all green; build/typecheck/lint clean.
+- [x] `src/server/raceMachine.ts`: lobby → countdown(5 s) → racing(durationMs) → results(15 s)
+  → lobby; startRace/abortRace/tick/recordLapFinish/add+removeParticipant; snapshot() with
+  sorted standings. No I/O, injected clock (server passes perfHooks.now() — the tServerMs
+  clock, so deadlines sync via the existing ServerTimeSync offset; scaffold assumed wall
+  clock, corrected at epic-start).
+- [x] `durationMs` clamp — DEVIATION: min lowered 60 s → 10 s (still a sane product floor,
+  and makes short probe races possible without a test-only bypass). Default 180 s, max 10 min.
+  Host passes durationMs on start; the room-settings field arrives in E54.
+- [x] Edge cases tested: tie rule (lap counts iff server stamp ≤ racing deadline, even when
+  delivered in results phase); mid-race join races immediately; leaver kept + marked left;
+  zero finishers; cascade through missed deadlines; standings clear on new race.
+- [x] 14 unit tests green; build/typecheck/lint clean.
 
 ### S53.2 — Wire-up: room race state on the server + client RaceController
 
 **ACs:**
-- [ ] Server ties a `raceMachine` instance to each room; host command arrives via REST or ws
-  message; phase transitions + snapshots broadcast to room members over the E52.3 push channel;
-  in-race lap finishes routed into the machine (server-stamped).
-- [ ] New `src/net/RaceController.ts` on the client: consumes phase pushes, exposes race state
-  to UI/game; on `countdown` → all local players respawn at the start line with input frozen;
-  at `racing` start (synced via ServerTimeSync, ±150 ms across clients) input unfreezes.
-- [ ] Temp sessions (not in a room) are unaffected — free drive stays the default experience.
-- [ ] Unit tests: message decode → controller state; freeze/unfreeze gating.
+- [x] Server: raceMachineByRoomId + 250 ms tick (transitions push race-event JSON frames to
+  room members), host-only POST /rooms/:id/race/start|abort (403 non-host, 409 while active),
+  GET /rooms/:id/race backstop, lap finishes routed into the sender's room machine when the
+  lap's trackId matches the room track, join adds mid-race participants, leave/room-close
+  cleans up.
+- [x] Client: `src/race/RaceController.ts` (placed in src/race/ with the other race modules,
+  not src/net/ as scaffolded) — consumes pushes; `effectivePhase(serverNow)` derives GO from
+  the synced deadline (no wait for the server push). Countdown → Game.respawnAtStartLine
+  (start-checkpoint spawn + zero velocity + lap-counter reset); GameLoopDriver freezes input
+  (InputController.setFrozen) while effective phase is countdown; unfreezes at the deadline
+  (±ServerTimeSync accuracy, probe-verified within the ±150 ms budget).
+- [x] Temp sessions unaffected: controller inert without a race-event for the CURRENT room;
+  cleared on leave/room-change.
+- [x] 6 RaceController tests + 3 InputController freeze tests + parseRaceEventText coverage.
 
 ### S53.3 — In-race HUD: countdown, race clock, live standings
 
 **ACs:**
-- [ ] Countdown overlay (3-2-1-GO, big and center, driven off synced deadline — no drift).
-- [ ] Race clock (remaining m:ss) shown while racing; turns red < 30 s.
-- [ ] Live standings panel (slot-mounted like LeaderboardPanel): players ranked by best lap
-  this race, "—" for no lap yet; updates on lap-finish pushes.
-- [ ] All three appear only in a room with an active race phase; free drive HUD unchanged.
+- [x] Countdown overlay (3-2-1 + GO flash, center, from the synced deadline polled at 100 ms).
+- [x] Race clock (m:ss remaining, top-center, red < 30 s).
+- [x] Live standings (fixed top-right card — self-positioned rather than slot-mounted so the
+  RaceHUD needs no per-slot plumbing; own row highlighted, leavers greyed, "—" for no lap).
+- [x] Everything renders only while a race snapshot exists for the current room; free-drive
+  HUD unchanged (RaceHUD returns null otherwise).
 
 ### S53.4 — Results screen + return to lobby
 
 **ACs:**
-- [ ] At time-up: results overlay ranked by best lap this race (name, car, best lap, laps
-  driven), own row highlighted, "left" players greyed; auto-dismiss when the machine returns
-  to lobby (15 s) or on click.
-- [ ] Best laps set during a race still feed the all-time per-track leaderboard (existing
-  `/session/:id/best-lap` path unchanged).
-- [ ] Host sees a "Start race" affordance in lobby phase (minimal placement now; E54/E57 will
-  re-home it); non-hosts see "waiting for host".
+- [x] Results overlay at time-up: rank, name, lap count, best lap; own row highlighted;
+  leavers greyed "(left)"; click-to-dismiss; auto-clears when the machine returns to lobby.
+  (Car-per-row display lands with E55.3, where carType becomes meaningful data.)
+- [x] All-time leaderboard path untouched — lap-finish handling in Game/PlayerManager is
+  unchanged; the race machine only OBSERVES the same events server-side.
+- [x] SessionPanel: host-only "Start race" button (disabled while a race is active), joiners
+  see "waiting for the host…"; phase state resets on room leave.
 
 ### S53.5 — Probe 35: two-client race integration
 
 **ACs:**
-- [ ] `scripts/probes/35-race-loop.mjs` (extends the probe-34 harness): host + joiner, host
-  starts a short race (probe overrides duration ≤ 20 s), asserts: countdown visible on both
-  within tolerance; input frozen during countdown (car doesn't move); both clients' lap
-  finishes appear in standings; at time-up both render the SAME ranking; machine returns to
-  lobby.
-- [ ] Probe green twice consecutively; full suite + jest no new failures vs baseline.
+- [x] `scripts/probes/35-race-loop.mjs`: 12 s race; R1 countdown on both < 1.5 s; R2 held
+  throttle moves the car 0 units during countdown, > 20 units after GO; R3 both clients' lap
+  finishes appear in pushed standings; R4 identical results ranking on both clients (faster
+  lap first) + results overlay; R5 back to lobby. Found + fixed: facade hostRoom now seeds
+  the room's currentTrackId like the real host flow (empty id made the server reject race
+  laps as track mismatches).
+- [x] 5/5 green twice consecutively; probes 16/19/34 green; jest 618 pass (+ 3 baseline);
+  lint 0 errors.
