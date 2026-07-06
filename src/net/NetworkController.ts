@@ -105,9 +105,10 @@ export class NetworkController {
     // E52.3 — count of parsed room-event pushes (diag).
     private roomEventsReceived: number = 0;
     // E52.4 — adaptive interpolation delay fed by per-sender snapshot
-    // gaps (sender-clock tMs deltas).
+    // ARRIVAL gaps (receiver clock — captures cadence + delivery jitter;
+    // sender-clock gaps are blind to jitter).
     private readonly interpDelay = new AdaptiveInterpDelay();
-    private lastSnapshotTMsBySender: Map<string, number> = new Map();
+    private lastSnapshotArrivalMsBySender: Map<string, number> = new Map();
     // E52.4 — probe hook: artificial incoming jitter (0 = off).
     private jitterSimMaxMs: number = 0;
 
@@ -119,7 +120,7 @@ export class NetworkController {
             onClose: () => {
                 this.sequenceGate.reset();
                 this.timeSync.reset();
-                this.lastSnapshotTMsBySender.clear();
+                this.lastSnapshotArrivalMsBySender.clear();
                 this.callbacks.onDisconnect?.();
             },
             onMessage: (buffer) => this.handleIncoming(buffer),
@@ -316,12 +317,13 @@ export class NetworkController {
         const translated = translatePlayerState(playerState);
         const { snapshot, trailStamps, bursts, trackId, carType, lapFinishes, boosting, boostMsRemaining } = translated;
 
-        // E52.4 — feed the adaptive delay with per-sender snapshot gaps
+        // E52.4 — feed the adaptive delay with per-sender ARRIVAL gaps
         // (remote senders only; the own echo isn't interpolated).
-        if (playerState.id !== this.transport.socketId && snapshot?.tMs) {
-            const last = this.lastSnapshotTMsBySender.get(playerState.id);
-            if (last !== undefined) this.interpDelay.recordGap(snapshot.tMs - last);
-            this.lastSnapshotTMsBySender.set(playerState.id, snapshot.tMs);
+        if (playerState.id !== this.transport.socketId) {
+            const nowMs = Date.now();
+            const last = this.lastSnapshotArrivalMsBySender.get(playerState.id);
+            if (last !== undefined) this.interpDelay.recordGap(nowMs - last);
+            this.lastSnapshotArrivalMsBySender.set(playerState.id, nowMs);
         }
         const remoteRoomId = typeof (playerState as any).roomId === 'string' ? (playerState as any).roomId : '';
 

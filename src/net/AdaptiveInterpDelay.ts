@@ -10,8 +10,11 @@
  * 2× p90 keeps one gap of headroom past the typical worst gap, so the
  * interpolator almost always has a future snapshot (falling back to
  * capped extrapolation when it doesn't — same as before). Gaps are
- * measured in SENDER time (snapshot.tMs), so network jitter shows up
- * as gap variance on the receiver.
+ * measured in ARRIVAL time (receiver clock between consecutive
+ * snapshots of one sender): sender-clock gaps would be blind to
+ * delivery jitter — the sender stamps equidistantly no matter how the
+ * network smears delivery — while arrival gaps capture cadence AND
+ * jitter in one signal (probe 34 N8 caught exactly this).
  */
 
 export const INTERP_DELAY_DEFAULT_MS = 100;
