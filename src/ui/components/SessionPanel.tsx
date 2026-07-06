@@ -3,6 +3,8 @@ import { Popover, Button, Stack, Group, Text, TextInput, Badge, Loader, Divider,
 import { RoomController } from '../../net/RoomController';
 import { RoomSummary, SessionClient } from '../../net/SessionClient';
 import { isTouchDevice } from '../../runtime/MobileEnv';
+import type { GameEventBus } from '../../runtime/events/GameEvents';
+import type { RacePhase } from '../../server/raceMachine';
 
 interface Props {
     /** Game exposes this on `window.__SWAYTRACE_AGENT__.game.roomController` */
@@ -18,9 +20,11 @@ interface Props {
      * Returns the trackId to use for the room.
      */
     publishCurrentTrackIfLocal?: () => Promise<string>;
+    /** E53.4 — race phase updates drive the Start-race affordance. */
+    events?: GameEventBus | null;
 }
 
-export default function SessionPanel({ controller, client, visible = true, currentTrackName, publishCurrentTrackIfLocal }: Props) {
+export default function SessionPanel({ controller, client, visible = true, currentTrackName, publishCurrentTrackIfLocal, events }: Props) {
     const [room, setRoom] = useState<RoomSummary | null>(controller?.room ?? null);
     const [opened, setOpened] = useState(false);
     const [rooms, setRooms] = useState<RoomSummary[]>([]);
@@ -29,6 +33,19 @@ export default function SessionPanel({ controller, client, visible = true, curre
     const [joinId, setJoinId] = useState('');
     const [busy, setBusy] = useState(false);
     const [joinError, setJoinError] = useState<string | null>(null);
+    // E53.4 — server race phase (lobby when no race exists / after leave).
+    const [racePhase, setRacePhase] = useState<RacePhase>('lobby');
+
+    useEffect(() => {
+        if (!events) return;
+        return events.on('race:updated', (ev) => setRacePhase(ev.race.phase));
+    }, [events]);
+
+    // Leaving a room clears the race (no event fires) — reset the phase
+    // so a freshly hosted room starts with a usable Start-race button.
+    useEffect(() => {
+        if (!room) setRacePhase('lobby');
+    }, [room]);
 
     // Re-render when the controller fires onUpdated. We poll the
     // controller's snapshot getter (cheap; just a property read) to
@@ -162,6 +179,28 @@ export default function SessionPanel({ controller, client, visible = true, curre
                     <Text size="xs" c="dimmed">
                         Host: {room.hostName || 'anon'} · {room.participantCount} players · id {room.id}
                     </Text>
+                    {/* E53.4 — race controls. Host starts; everyone else waits. */}
+                    {controller?.isHost ? (
+                        <Button
+                            data-testid="start-race"
+                            size={sz}
+                            color="green"
+                            disabled={racePhase !== 'lobby' || busy}
+                            onClick={async () => {
+                                if (!client || !room) return;
+                                setBusy(true);
+                                try { await client.startRace(room.id); } finally { setBusy(false); }
+                            }}
+                        >
+                            {racePhase === 'lobby' ? 'Start race' : `Race ${racePhase}…`}
+                        </Button>
+                    ) : (
+                        racePhase === 'lobby' && (
+                            <Text size="xs" c="dimmed" data-testid="waiting-for-host">
+                                waiting for the host to start a race…
+                            </Text>
+                        )
+                    )}
                     <Button color="red" variant="default" size={sz} onClick={handleLeave} loading={busy}>
                         Leave room
                     </Button>

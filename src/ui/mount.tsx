@@ -39,6 +39,10 @@ export type MountDeps = {
   /** E42.3 — touch joystick / buttons push analog actions into the
       input controller; mount only on coarse-pointer devices. */
   inputController?: InputController | null;
+  /** E53.3 — clock-derived race view for the RaceHUD (polled ~100 ms). */
+  getRaceView?: () => import('./components/RaceHUD').RaceView;
+  /** E53.3 — own player id for the standings/results highlight. */
+  localPlayerId?: string;
 };
 
 function UIRoot(props: MountDeps & {

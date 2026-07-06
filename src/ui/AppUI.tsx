@@ -4,6 +4,7 @@ import HighscorePanel from './components/HighscorePanel';
 import BestLapDisplay from './components/BestLapDisplay';
 import MultiplayerToasts from './components/MultiplayerToasts';
 import ConnectionStatus from './components/ConnectionStatus';
+import RaceHUD from './components/RaceHUD';
 import LeaderboardPanel from './components/LeaderboardPanel';
 import SessionPanel from './components/SessionPanel';
 import PlayerControlsButton from './components/PlayerControlsButton';
@@ -37,9 +38,19 @@ export default function AppUI(props: AppUIProps) {
   // bottom drawer behind a hamburger toggle, freeing the top-left
   // / top-right corners. BestLapDisplay + MultiplayerToasts stay
   // always-on at top-center. MiniMap is re-anchored in Game.ts.
+  // E53.3 — self-positioned (fixed) race HUD, shared by both layouts.
+  const raceHud = (
+    <RaceHUD
+      events={props.events as any}
+      getRaceView={(props as any).getRaceView}
+      localPlayerId={(props as any).localPlayerId ?? ''}
+    />
+  );
+
   if (isTouchDevice()) {
     return (
       <>
+        {raceHud}
         <PanelSlot anchor="TC">
           <BestLapDisplay
             bestLapMs={props.hud.lap?.best ?? null}
@@ -55,6 +66,7 @@ export default function AppUI(props: AppUIProps) {
             visible={true}
             currentTrackName={props.session?.trackName}
             publishCurrentTrackIfLocal={(props as any).publishCurrentTrackIfLocal}
+          events={props.events as any}
           />
           <LeaderboardPanel trackName={props.session.trackName} visible={true} />
           {highscoreOpen && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
@@ -71,6 +83,7 @@ export default function AppUI(props: AppUIProps) {
 
   return (
     <>
+      {raceHud}
       <PanelSlot anchor="TL">
         <SessionPanel
           controller={(props as any).roomController ?? null}
@@ -78,6 +91,7 @@ export default function AppUI(props: AppUIProps) {
           visible={chromeVisible}
           currentTrackName={props.session?.trackName}
           publishCurrentTrackIfLocal={(props as any).publishCurrentTrackIfLocal}
+          events={props.events as any}
         />
       </PanelSlot>
       <PanelSlot anchor="TC">

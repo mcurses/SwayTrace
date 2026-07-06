@@ -622,6 +622,16 @@ class Game {
             sessionClient: this.sessionClient,
             publishCurrentTrackIfLocal: () => this.publishCurrentTrackIfLocal(),
             inputController: this.inputController,
+            // E53.3 — clock-derived race view for the RaceHUD.
+            getRaceView: () => {
+                const serverNow = this.net.getServerTime();
+                return {
+                    snapshot: this.raceController.race,
+                    effectivePhase: this.raceController.effectivePhase(serverNow),
+                    msUntilPhaseEnd: this.raceController.msUntilPhaseEnd(serverNow),
+                };
+            },
+            localPlayerId: this.sessionClient.getSessionId(),
         });
 
         // E36.4 — hotkey bindings live in HotkeyManager. Game just
