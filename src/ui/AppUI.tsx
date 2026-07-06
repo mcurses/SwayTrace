@@ -66,6 +66,7 @@ export default function AppUI(props: AppUIProps) {
             visible={true}
             currentTrackName={props.session?.trackName}
             publishCurrentTrackIfLocal={(props as any).publishCurrentTrackIfLocal}
+          carTypes={props.carTypes}
           events={props.events as any}
           />
           <LeaderboardPanel trackName={props.session.trackName} visible={true} />
@@ -91,6 +92,7 @@ export default function AppUI(props: AppUIProps) {
           visible={chromeVisible}
           currentTrackName={props.session?.trackName}
           publishCurrentTrackIfLocal={(props as any).publishCurrentTrackIfLocal}
+          carTypes={props.carTypes}
           events={props.events as any}
         />
       </PanelSlot>

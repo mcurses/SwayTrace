@@ -19,6 +19,37 @@ const ROOM_LIMITS = {
     totalRoomsMax: 50,
 };
 
+// E54.1 — host-editable room settings. raceDurationMs bounds mirror the
+// RaceMachine clamp; maxPlayers is bounded by the global participants
+// cap. carPolicy: 'any' | 'fixed:<carType>' (enforced client-side in
+// E55; the server records + distributes it).
+export const ROOM_SETTINGS_BOUNDS = {
+    raceDurationMinMs: 10_000,
+    raceDurationMaxMs: 600_000,
+    maxPlayersMin: 2,
+    maxPlayersMax: ROOM_LIMITS.participantsMax,
+};
+
+export interface RoomSettings {
+    raceDurationMs: number;
+    carPolicy: string;
+    maxPlayers: number;
+}
+
+export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
+    raceDurationMs: 180_000,
+    carPolicy: 'any',
+    maxPlayers: 8,
+};
+
+export interface RoomSettingsPatch {
+    name?: string;
+    isPublic?: boolean;
+    raceDurationMs?: number;
+    carPolicy?: string;
+    maxPlayers?: number;
+}
+
 export interface RoomState {
     id: string;
     name: string;
@@ -27,6 +58,7 @@ export interface RoomState {
     isPublic: boolean;
     createdAt: number;
     participants: Set<string>;
+    settings: RoomSettings;
 }
 
 export interface RoomSummary {
@@ -37,6 +69,8 @@ export interface RoomSummary {
     currentTrackId: string;
     participantCount: number;
     createdAt: number;
+    isPublic: boolean;
+    settings: RoomSettings;
 }
 
 export interface RoomCreateInput {
@@ -87,8 +121,56 @@ export class RoomStore {
             isPublic: input.isPublic !== false, // default true
             createdAt: Date.now(),
             participants: new Set([input.hostSessionId]),
+            settings: { ...DEFAULT_ROOM_SETTINGS },
         };
         this.rooms.set(id, room);
+        return { ok: true, room };
+    }
+
+    /**
+     * E54.1 — host-only settings update. Every present field is
+     * validated; the first violation rejects the whole patch with a
+     * client-surfaceable reason. Lowering maxPlayers below the current
+     * participant count kicks nobody — it only blocks NEW joins.
+     */
+    updateSettings(roomId: string, sessionId: string, patch: RoomSettingsPatch): { ok: true; room: RoomState } | RoomError {
+        const room = this.rooms.get(roomId);
+        if (!room) return { ok: false, code: 'not-found', reason: 'room not found' };
+        if (room.hostSessionId !== sessionId) {
+            return { ok: false, code: 'forbidden', reason: 'only the host can change settings' };
+        }
+        const B = ROOM_SETTINGS_BOUNDS;
+        if (patch.name !== undefined) {
+            if (typeof patch.name !== 'string' || patch.name.length === 0 || patch.name.length > ROOM_LIMITS.nameMax) {
+                return { ok: false, code: 'invalid-input', reason: `name length must be 1..${ROOM_LIMITS.nameMax}` };
+            }
+        }
+        if (patch.isPublic !== undefined && typeof patch.isPublic !== 'boolean') {
+            return { ok: false, code: 'invalid-input', reason: 'isPublic must be boolean' };
+        }
+        if (patch.raceDurationMs !== undefined) {
+            const d = patch.raceDurationMs;
+            if (typeof d !== 'number' || !Number.isFinite(d) || d < B.raceDurationMinMs || d > B.raceDurationMaxMs) {
+                return { ok: false, code: 'invalid-input', reason: `raceDurationMs must be ${B.raceDurationMinMs}..${B.raceDurationMaxMs}` };
+            }
+        }
+        if (patch.carPolicy !== undefined) {
+            const ok = patch.carPolicy === 'any' || /^fixed:[A-Za-z0-9_-]{1,40}$/.test(patch.carPolicy);
+            if (!ok) {
+                return { ok: false, code: 'invalid-input', reason: "carPolicy must be 'any' or 'fixed:<carType>'" };
+            }
+        }
+        if (patch.maxPlayers !== undefined) {
+            const m = patch.maxPlayers;
+            if (typeof m !== 'number' || !Number.isInteger(m) || m < B.maxPlayersMin || m > B.maxPlayersMax) {
+                return { ok: false, code: 'invalid-input', reason: `maxPlayers must be ${B.maxPlayersMin}..${B.maxPlayersMax}` };
+            }
+        }
+        if (patch.name !== undefined) room.name = patch.name;
+        if (patch.isPublic !== undefined) room.isPublic = patch.isPublic;
+        if (patch.raceDurationMs !== undefined) room.settings.raceDurationMs = patch.raceDurationMs;
+        if (patch.carPolicy !== undefined) room.settings.carPolicy = patch.carPolicy;
+        if (patch.maxPlayers !== undefined) room.settings.maxPlayers = patch.maxPlayers;
         return { ok: true, room };
     }
 
@@ -116,8 +198,10 @@ export class RoomStore {
         if (room.participants.has(sessionId)) {
             return { ok: true, room };
         }
-        if (room.participants.size >= ROOM_LIMITS.participantsMax) {
-            return { ok: false, code: 'capacity', reason: `room full (${ROOM_LIMITS.participantsMax})` };
+        // E54.1 — the room's own maxPlayers governs (≤ the global cap).
+        const cap = Math.min(room.settings.maxPlayers, ROOM_LIMITS.participantsMax);
+        if (room.participants.size >= cap) {
+            return { ok: false, code: 'capacity', reason: `room full (${cap})` };
         }
         room.participants.add(sessionId);
         return { ok: true, room };
@@ -163,6 +247,8 @@ export class RoomStore {
             currentTrackId: r.currentTrackId,
             participantCount: r.participants.size,
             createdAt: r.createdAt,
+            isPublic: r.isPublic,
+            settings: { ...r.settings },
         };
     }
 

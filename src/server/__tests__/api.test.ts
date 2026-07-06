@@ -253,3 +253,46 @@ describe('E31 rooms REST', () => {
         await fetch(`${BASE}/rooms/${id}/leave`, json({ sessionId: host }));
     });
 });
+
+describe('E54.1 room settings REST', () => {
+    it('host updates settings; join respects maxPlayers; race uses the room duration', async () => {
+        const host = rid();
+        const cr = await fetch(`${BASE}/rooms`, json({ name: 'Cfg Room', hostSessionId: host, currentTrackId: 't1' }));
+        const { id } = await cr.json() as any;
+
+        // Defaults present in the summary.
+        const before = await (await fetch(`${BASE}/rooms/${id}`)).json() as any;
+        expect(before.settings).toMatchObject({ raceDurationMs: 180_000, carPolicy: 'any', maxPlayers: 8 });
+
+        // Non-host forbidden.
+        const forb = await fetch(`${BASE}/rooms/${id}/settings`, json({ sessionId: rid(), maxPlayers: 4 }));
+        expect(forb.status).toBe(403);
+
+        // Invalid rejected with a reason.
+        const bad = await fetch(`${BASE}/rooms/${id}/settings`, json({ sessionId: host, raceDurationMs: 5 }));
+        expect(bad.status).toBe(400);
+        expect(((await bad.json()) as any).reason).toBeTruthy();
+
+        // Valid patch lands.
+        const ok = await fetch(`${BASE}/rooms/${id}/settings`, json({
+            sessionId: host, maxPlayers: 2, raceDurationMs: 60_000, carPolicy: 'fixed:hoonivan', name: 'Renamed',
+        }));
+        expect(ok.status).toBe(200);
+        const after = await (await fetch(`${BASE}/rooms/${id}`)).json() as any;
+        expect(after.name).toBe('Renamed');
+        expect(after.settings).toMatchObject({ maxPlayers: 2, raceDurationMs: 60_000, carPolicy: 'fixed:hoonivan' });
+
+        // maxPlayers=2: second member fits, third rejected.
+        expect((await fetch(`${BASE}/rooms/${id}/join`, json({ sessionId: rid() }))).status).toBe(200);
+        expect((await fetch(`${BASE}/rooms/${id}/join`, json({ sessionId: rid() }))).status).toBe(503);
+
+        // Race start without explicit duration uses the room setting.
+        const start = await fetch(`${BASE}/rooms/${id}/race/start`, json({ sessionId: host }));
+        expect(start.status).toBe(200);
+        const race = await (await fetch(`${BASE}/rooms/${id}/race`)).json() as any;
+        expect(race.race.durationMs).toBe(60_000);
+
+        await fetch(`${BASE}/rooms/${id}/race/abort`, json({ sessionId: host }));
+        await fetch(`${BASE}/rooms/${id}/leave`, json({ sessionId: host }));
+    });
+});

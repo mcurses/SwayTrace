@@ -53,9 +53,11 @@ describe('RoomStore', () => {
         expect(store.listPublic()[0].participantCount).toBe(2);
     });
 
-    it('caps participants at 16', () => {
+    it('caps participants at 16 even when settings ask for the max', () => {
         const created = store.create({ name: 'Big', hostSessionId: 'alice' });
         if (!created.ok) throw new Error('create failed');
+        // E54.1 — default maxPlayers is 8; raise to the global cap first.
+        store.updateSettings(created.room.id, 'alice', { maxPlayers: 16 });
         for (let i = 0; i < 15; i++) {
             const r = store.join(created.room.id, `p${i}`);
             expect(r.ok).toBe(true);
@@ -119,6 +121,89 @@ describe('RoomStore', () => {
 
     it('get on unknown room returns null', () => {
         expect(store.get('nope')).toBeNull();
+    });
+
+    // --- E54.1 — room settings ---
+
+    it('creates rooms with default settings', () => {
+        const created = store.create({ name: 'Room', hostSessionId: 'alice' });
+        if (!created.ok) throw new Error('create failed');
+        expect(created.room.settings).toEqual({
+            raceDurationMs: 180_000,
+            carPolicy: 'any',
+            maxPlayers: 8,
+        });
+        expect(store.toSummary(created.room).settings).toEqual(created.room.settings);
+    });
+
+    it('host can update settings; changes land in the summary', () => {
+        const created = store.create({ name: 'Room', hostSessionId: 'alice' });
+        if (!created.ok) throw new Error('create failed');
+        const r = store.updateSettings(created.room.id, 'alice', {
+            raceDurationMs: 60_000,
+            carPolicy: 'fixed:hoonivan',
+            maxPlayers: 4,
+            name: 'Renamed',
+            isPublic: false,
+        });
+        expect(r.ok).toBe(true);
+        const room = store.get(created.room.id)!;
+        expect(room.settings).toMatchObject({ raceDurationMs: 60_000, carPolicy: 'fixed:hoonivan', maxPlayers: 4 });
+        expect(room.name).toBe('Renamed');
+        expect(room.isPublic).toBe(false);
+    });
+
+    it('non-host settings update is forbidden', () => {
+        const created = store.create({ name: 'Room', hostSessionId: 'alice' });
+        if (!created.ok) throw new Error('create failed');
+        store.join(created.room.id, 'bob');
+        const r = store.updateSettings(created.room.id, 'bob', { maxPlayers: 4 });
+        expect(r.ok).toBe(false);
+        if (r.ok === false) expect(r.code).toBe('forbidden');
+    });
+
+    it('rejects invalid settings values with reasons', () => {
+        const created = store.create({ name: 'Room', hostSessionId: 'alice' });
+        if (!created.ok) throw new Error('create failed');
+        const id = created.room.id;
+        for (const patch of [
+            { raceDurationMs: 5_000 },           // < 10 s floor
+            { raceDurationMs: 999_999_999 },     // > 10 min
+            { carPolicy: 'sometimes' },          // not any|fixed:<car>
+            { carPolicy: 'fixed:' },             // empty car
+            { maxPlayers: 1 },                   // < 2
+            { maxPlayers: 40 },                  // > 16
+            { name: '' },                        // empty
+            { name: 'x'.repeat(61) },            // > 60
+        ] as any[]) {
+            const r = store.updateSettings(id, 'alice', patch);
+            expect(r.ok).toBe(false);
+            if (r.ok === false) {
+                expect(r.code).toBe('invalid-input');
+                expect(r.reason.length).toBeGreaterThan(0);
+            }
+        }
+    });
+
+    it('join respects settings.maxPlayers', () => {
+        const created = store.create({ name: 'Duo', hostSessionId: 'alice' });
+        if (!created.ok) throw new Error('create failed');
+        store.updateSettings(created.room.id, 'alice', { maxPlayers: 2 });
+        expect(store.join(created.room.id, 'bob').ok).toBe(true);
+        const r = store.join(created.room.id, 'cara');
+        expect(r.ok).toBe(false);
+        if (r.ok === false) expect(r.code).toBe('capacity');
+    });
+
+    it('lowering maxPlayers below the current count kicks nobody but blocks joins', () => {
+        const created = store.create({ name: 'Trio', hostSessionId: 'alice' });
+        if (!created.ok) throw new Error('create failed');
+        store.join(created.room.id, 'bob');
+        store.join(created.room.id, 'cara');
+        const r = store.updateSettings(created.room.id, 'alice', { maxPlayers: 2 });
+        expect(r.ok).toBe(true);
+        expect(store.get(created.room.id)!.participants.size).toBe(3);
+        expect(store.join(created.room.id, 'dave').ok).toBe(false);
     });
 
     it('join/leave/setTrack on unknown room return not-found', () => {

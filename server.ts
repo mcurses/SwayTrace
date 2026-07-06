@@ -648,6 +648,28 @@ app.post('/rooms/:id/leave', (req: any, res: any) => {
     res.json({ ok: true, deleted: result.deleted });
 });
 
+// E54.1 — host-only room settings. Every present field validated by
+// the store; first violation rejects with a UI-surfaceable reason.
+app.post('/rooms/:id/settings', (req: any, res: any) => {
+    const body = req.body ?? {};
+    const result = roomStore.updateSettings(req.params.id, body.sessionId, {
+        name: body.name,
+        isPublic: body.isPublic,
+        raceDurationMs: body.raceDurationMs,
+        carPolicy: body.carPolicy,
+        maxPlayers: body.maxPlayers,
+    });
+    if (result.ok !== true) {
+        const status = result.code === 'not-found' ? 404
+            : result.code === 'forbidden' ? 403 : 400;
+        return res.status(status).json({ error: result.code, reason: result.reason });
+    }
+    pushRoomEvent(result.room, 'settings-changed', {
+        summary: roomStore.toSummary(result.room),
+    });
+    res.json({ ok: true });
+});
+
 // --- Races (E53) ---
 // Host-only start/abort; state flows to members as race-event pushes.
 
@@ -663,8 +685,11 @@ app.post('/rooms/:id/race/start', (req: any, res: any) => {
     if (existingPhase !== 'lobby') {
         return res.status(409).json({ error: 'race-active', reason: `race already ${existingPhase}` });
     }
-    // Duration: host-provided now, room-settings field in E54.
-    machine = new RaceMachine({ durationMs: Number(body.durationMs) || undefined });
+    // E54.1 — the room's settings drive the duration; an explicit
+    // body.durationMs (probes, quick races) overrides.
+    machine = new RaceMachine({
+        durationMs: Number(body.durationMs) || room.settings.raceDurationMs,
+    });
     raceMachineByRoomId.set(req.params.id, machine);
     const participants = Array.from(room.participants).map((sid: string) => ({
         id: sid,

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Popover, Button, Stack, Group, Text, TextInput, Badge, Loader, Divider, ScrollArea } from '@mantine/core';
+import { Popover, Button, Stack, Group, Text, TextInput, Badge, Loader, Divider, ScrollArea, Select, Checkbox, Collapse } from '@mantine/core';
 import { RoomController } from '../../net/RoomController';
 import { RoomSummary, SessionClient } from '../../net/SessionClient';
 import { isTouchDevice } from '../../runtime/MobileEnv';
@@ -22,9 +22,11 @@ interface Props {
     publishCurrentTrackIfLocal?: () => Promise<string>;
     /** E53.4 — race phase updates drive the Start-race affordance. */
     events?: GameEventBus | null;
+    /** E54.1 — car list for the fixed-car policy dropdown. */
+    carTypes?: string[];
 }
 
-export default function SessionPanel({ controller, client, visible = true, currentTrackName, publishCurrentTrackIfLocal, events }: Props) {
+export default function SessionPanel({ controller, client, visible = true, currentTrackName, publishCurrentTrackIfLocal, events, carTypes = [] }: Props) {
     const [room, setRoom] = useState<RoomSummary | null>(controller?.room ?? null);
     const [opened, setOpened] = useState(false);
     const [rooms, setRooms] = useState<RoomSummary[]>([]);
@@ -46,6 +48,18 @@ export default function SessionPanel({ controller, client, visible = true, curre
     useEffect(() => {
         if (!room) setRacePhase('lobby');
     }, [room]);
+
+    // E54.1 — host settings editor state.
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [settingsError, setSettingsError] = useState<string | null>(null);
+
+    async function patchSettings(patch: Parameters<NonNullable<typeof client>['updateRoomSettings']>[1]) {
+        if (!client || !room) return;
+        setSettingsError(null);
+        const r = await client.updateRoomSettings(room.id, patch);
+        if (r.ok === false) setSettingsError(r.reason);
+        else setRoom(controller?.room ?? room); // push updates land via applyPushedEvent
+    }
 
     // Re-render when the controller fires onUpdated. We poll the
     // controller's snapshot getter (cheap; just a property read) to
@@ -179,6 +193,62 @@ export default function SessionPanel({ controller, client, visible = true, curre
                     <Text size="xs" c="dimmed">
                         Host: {room.hostName || 'anon'} · {room.participantCount} players · id {room.id}
                     </Text>
+                    {/* E54.1 — host-only room settings (duration, players, car policy, visibility). */}
+                    {controller?.isHost && (
+                        <>
+                            <Button
+                                data-testid="room-settings-toggle"
+                                size={sz}
+                                variant="default"
+                                onClick={() => setSettingsOpen((o) => !o)}
+                            >
+                                Room settings {settingsOpen ? '▴' : '▾'}
+                            </Button>
+                            <Collapse in={settingsOpen}>
+                                <Stack gap={6} data-testid="room-settings">
+                                    {settingsError && (
+                                        <Text size="xs" c="red" data-testid="settings-error">{settingsError}</Text>
+                                    )}
+                                    <Select
+                                        label="Race duration"
+                                        size={sz}
+                                        data={[
+                                            { value: '60000', label: '1 minute' },
+                                            { value: '120000', label: '2 minutes' },
+                                            { value: '180000', label: '3 minutes' },
+                                            { value: '300000', label: '5 minutes' },
+                                            { value: '600000', label: '10 minutes' },
+                                        ]}
+                                        value={String(room.settings?.raceDurationMs ?? 180000)}
+                                        onChange={(v) => { if (v) void patchSettings({ raceDurationMs: Number(v) }); }}
+                                    />
+                                    <Select
+                                        label="Max players"
+                                        size={sz}
+                                        data={['2', '4', '6', '8', '12', '16']}
+                                        value={String(room.settings?.maxPlayers ?? 8)}
+                                        onChange={(v) => { if (v) void patchSettings({ maxPlayers: Number(v) }); }}
+                                    />
+                                    <Select
+                                        label="Car policy"
+                                        size={sz}
+                                        data={[
+                                            { value: 'any', label: 'Any car' },
+                                            ...carTypes.map((c) => ({ value: `fixed:${c}`, label: `Everyone drives ${c}` })),
+                                        ]}
+                                        value={room.settings?.carPolicy ?? 'any'}
+                                        onChange={(v) => { if (v) void patchSettings({ carPolicy: v }); }}
+                                    />
+                                    <Checkbox
+                                        label="Listed publicly"
+                                        size={sz}
+                                        checked={room.isPublic !== false}
+                                        onChange={(e) => void patchSettings({ isPublic: e.currentTarget.checked })}
+                                    />
+                                </Stack>
+                            </Collapse>
+                        </>
+                    )}
                     {/* E53.4 — race controls. Host starts; everyone else waits. */}
                     {controller?.isHost ? (
                         <Button

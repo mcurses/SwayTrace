@@ -85,6 +85,13 @@ export interface RoomSummary {
     currentTrackId: string;
     participantCount: number;
     createdAt: number;
+    // E54.1 — host-editable settings + listing visibility.
+    isPublic?: boolean;
+    settings?: {
+        raceDurationMs: number;
+        carPolicy: string;
+        maxPlayers: number;
+    };
 }
 
 export class SessionClient {
@@ -253,6 +260,30 @@ export class SessionClient {
         } catch (err) {
             console.warn('[SessionClient] setRoomTrack failed', err);
             return null;
+        }
+    }
+
+    // --- E54.1 — room settings ---
+
+    async updateRoomSettings(roomId: string, patch: {
+        name?: string; isPublic?: boolean; raceDurationMs?: number;
+        carPolicy?: string; maxPlayers?: number;
+    }): Promise<{ ok: true } | { ok: false; reason: string }> {
+        try {
+            const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/settings`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ sessionId: this.sessionId, ...patch }),
+            });
+            if (!res.ok) {
+                let reason = `HTTP ${res.status}`;
+                try { reason = ((await res.json()) as any).reason ?? reason; } catch { /* keep status */ }
+                return { ok: false, reason };
+            }
+            return { ok: true };
+        } catch (err) {
+            console.warn('[SessionClient] updateRoomSettings failed', err);
+            return { ok: false, reason: 'network error' };
         }
     }
 
