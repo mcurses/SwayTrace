@@ -242,21 +242,31 @@ export class RoomStore {
     }
 
     /**
-     * Returns `{ok: true, deleted}` where `deleted` is true if the room
-     * vanished as a result (host left).
+     * E54.4 — leaving. `deleted` is true only when the LAST member
+     * left. A departing host hands the room to the longest-present
+     * remaining member (JS Sets iterate in insertion order, so the
+     * first non-host entry IS the earliest joiner — deterministic, and
+     * the order survives persistence since it's stored as an array).
+     * A playtest room no longer dies because the host's phone locked.
      */
-    leave(roomId: string, sessionId: string): { ok: true; deleted: boolean } | RoomError {
+    leave(roomId: string, sessionId: string): { ok: true; deleted: boolean; newHostSessionId?: string } | RoomError {
         const room = this.rooms.get(roomId);
         if (!room) return { ok: false, code: 'not-found', reason: 'room not found' };
-        // If the host leaves, the room is destroyed regardless of who
-        // else is in it (joiners poll and revert to temp on their next
-        // tick).
-        if (room.hostSessionId === sessionId) {
+        room.participants.delete(sessionId);
+
+        if (room.participants.size === 0) {
             this.rooms.delete(roomId);
             this.unpersist(roomId);
             return { ok: true, deleted: true };
         }
-        room.participants.delete(sessionId);
+
+        if (room.hostSessionId === sessionId) {
+            const nextHost = room.participants.values().next().value as string;
+            room.hostSessionId = nextHost;
+            this.persist(room);
+            return { ok: true, deleted: false, newHostSessionId: nextHost };
+        }
+
         this.persist(room);
         return { ok: true, deleted: false };
     }

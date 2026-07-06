@@ -87,10 +87,47 @@ describe('RoomStore', () => {
         expect(store.get(created.room.id)?.participants.has('bob')).toBe(false);
     });
 
-    it('host leaving destroys the room', () => {
+    // E54.4 — host migration replaces "host leave destroys the room".
+
+    it('host leaving with members present migrates to the longest-present member', () => {
         const created = store.create({ name: 'Room', hostSessionId: 'alice' });
         if (!created.ok) throw new Error('create failed');
         store.join(created.room.id, 'bob');
+        store.join(created.room.id, 'cara');
+        const r = store.leave(created.room.id, 'alice');
+        expect(r.ok).toBe(true);
+        if (r.ok === true) {
+            expect(r.deleted).toBe(false);
+            expect(r.newHostSessionId).toBe('bob'); // first joiner = longest present
+        }
+        const room = store.get(created.room.id)!;
+        expect(room.hostSessionId).toBe('bob');
+        expect(room.participants.has('alice')).toBe(false);
+    });
+
+    it('the new host has full host powers (setTrack)', () => {
+        const created = store.create({ name: 'Room', hostSessionId: 'alice' });
+        if (!created.ok) throw new Error('create failed');
+        store.join(created.room.id, 'bob');
+        store.leave(created.room.id, 'alice');
+        expect(store.setTrack(created.room.id, 'bob', 't9').ok).toBe(true);
+        expect(store.setTrack(created.room.id, 'alice', 'tX').ok).toBe(false);
+    });
+
+    it('the last member leaving destroys the room', () => {
+        const created = store.create({ name: 'Room', hostSessionId: 'alice' });
+        if (!created.ok) throw new Error('create failed');
+        store.join(created.room.id, 'bob');
+        store.leave(created.room.id, 'alice'); // migrate to bob
+        const r = store.leave(created.room.id, 'bob');
+        expect(r.ok).toBe(true);
+        if (r.ok === true) expect(r.deleted).toBe(true);
+        expect(store.get(created.room.id)).toBeNull();
+    });
+
+    it('a solo host leaving destroys the room', () => {
+        const created = store.create({ name: 'Room', hostSessionId: 'alice' });
+        if (!created.ok) throw new Error('create failed');
         const r = store.leave(created.room.id, 'alice');
         expect(r.ok).toBe(true);
         if (r.ok === true) expect(r.deleted).toBe(true);

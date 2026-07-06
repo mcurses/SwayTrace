@@ -80,6 +80,15 @@ export class RoomController {
     async join(roomId: string): Promise<{ ok: true } | null> {
         if (this.inflight) return (await this.inflight) as { ok: true } | null;
         const promise = (async () => {
+            // E54.4 — leave the current room first: switching rooms used
+            // to leave a zombie membership behind server-side, which the
+            // migration logic could then promote to host.
+            const prev = this.currentRoom?.id;
+            if (prev && prev !== roomId) {
+                await this.client.leaveRoom(prev);
+                this.currentRoom = null;
+                this.isHostFlag = false;
+            }
             const result = await this.client.joinRoom(roomId);
             if (!result) return null;
             this.isHostFlag = false;
@@ -129,6 +138,9 @@ export class RoomController {
         if (!evt.room) return;
         const prevTrackId = this.currentRoom.currentTrackId;
         this.currentRoom = evt.room;
+        // E54.4 — host migration: every pushed summary re-derives the
+        // host flag, so a promoted member gains host affordances live.
+        this.isHostFlag = evt.room.hostSessionId === this.localSessionId;
         this.events.onUpdated?.(evt.room);
         if (evt.room.currentTrackId
             && evt.room.currentTrackId !== prevTrackId

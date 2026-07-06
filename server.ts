@@ -689,6 +689,15 @@ app.post('/rooms/:id/leave', (req: any, res: any) => {
             });
             // E53.2 — leavers keep their result, greyed.
             raceMachineByRoomId.get(req.params.id)?.removeParticipant(body.sessionId);
+            // E54.4 — host migration: everyone learns the new host (the
+            // fresh summary flips isHost on the promoted client). A
+            // running race is untouched — the machine is server-side.
+            if (result.newHostSessionId) {
+                pushRoomEvent(preRoom, 'host-changed', {
+                    memberName: sessionStore.getNameForSession(result.newHostSessionId) || 'player',
+                    summary: roomStore.toSummary(preRoom),
+                });
+            }
         }
     }
     res.json({ ok: true, deleted: result.deleted });

@@ -237,9 +237,15 @@ describe('E31 rooms REST', () => {
         const after = await (await fetch(`${BASE}/rooms/${roomId}`)).json() as any;
         expect(after.currentTrackId).toBe('t_new');
 
-        // Host leaves → room destroyed.
+        // E54.4 — host leaves with a member present → migration, not death.
         const leaveRes = await fetch(`${BASE}/rooms/${roomId}/leave`, json({ sessionId: host }));
         expect(leaveRes.status).toBe(200);
+        const migrated = await (await fetch(`${BASE}/rooms/${roomId}`)).json() as any;
+        expect(migrated.hostSessionId).toBe(joiner);
+        expect(migrated.participantCount).toBe(1);
+
+        // Last member leaves → room destroyed.
+        await fetch(`${BASE}/rooms/${roomId}/leave`, json({ sessionId: joiner }));
         const gone = await fetch(`${BASE}/rooms/${roomId}`);
         expect(gone.status).toBe(404);
     });

@@ -1,5 +1,5 @@
 {
-  "at": "2026-07-06T22:09:58.363Z",
+  "at": "2026-07-06T22:36:52.880Z",
   "raceMs": 12000,
   "asserts": [
     {
@@ -7,8 +7,8 @@
       "pass": true,
       "detail": {
         "started": true,
-        "cdAMs": 56,
-        "cdBMs": 56
+        "cdAMs": 4,
+        "cdBMs": 55
       }
     },
     {
@@ -33,12 +33,12 @@
       "pass": true,
       "detail": {
         "resultsA": [
-          "cyaxp8zoyr77j5zd:29500",
-          "bbnyib5nikhd6d96:31000"
+          "85xzxjvjdbneutze:29500",
+          "72dpe0n2d1s160wt:31000"
         ],
         "resultsB": [
-          "cyaxp8zoyr77j5zd:29500",
-          "bbnyib5nikhd6d96:31000"
+          "85xzxjvjdbneutze:29500",
+          "72dpe0n2d1s160wt:31000"
         ],
         "overlayA": true
       }

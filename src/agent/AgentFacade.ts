@@ -868,6 +868,11 @@ export class AgentFacade {
         return !!this.game['roomController']?.isHost;
     }
 
+    /** E54.3 — the current room summary (null in temp sessions). */
+    getRoomSummary(): import('../net/SessionClient').RoomSummary | null {
+        return this.game['roomController']?.room ?? null;
+    }
+
     async hostRoom(name: string): Promise<string> {
         const rc = this.game['roomController'];
         if (!rc) return '';

@@ -92,4 +92,20 @@ describe('RoomController.applyPushedEvent (E52.3)', () => {
         expect(rc.room?.participantCount).toBe(3);
         expect(events.onUpdated).toHaveBeenCalled();
     });
+
+    it('host-changed promotes the local member to host (E54.4)', async () => {
+        const rc = await joinedController();
+        expect(rc.isHost).toBe(false);
+        rc.applyPushedEvent({
+            kind: 'room-event', type: 'host-changed', roomId: 'r1', memberName: 'me',
+            room: summary({ hostSessionId: 'me-1' }),
+        });
+        expect(rc.isHost).toBe(true);
+        // …and a later summary naming someone else demotes again.
+        rc.applyPushedEvent({
+            kind: 'room-event', type: 'member-joined', roomId: 'r1',
+            room: summary({ hostSessionId: 'other-9' }),
+        });
+        expect(rc.isHost).toBe(false);
+    });
 });

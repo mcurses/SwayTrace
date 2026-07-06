@@ -1,0 +1,56 @@
+{
+  "at": "2026-07-06T22:35:42.630Z",
+  "asserts": [
+    {
+      "id": "U1-settings-pushed",
+      "pass": true,
+      "detail": {
+        "settingsPushMs": 5,
+        "joinerSeesSettings": true
+      }
+    },
+    {
+      "id": "U2-join-by-link",
+      "pass": true,
+      "detail": {
+        "roomId": "art1xq7zg55d",
+        "cInRoom": true
+      }
+    },
+    {
+      "id": "U3-browser-row-detail",
+      "pass": true,
+      "detail": {
+        "listRow": {
+          "id": "art1xq7zg55d",
+          "name": "Probe36 UX",
+          "hostSessionId": "6766bar5hs3gmy5f",
+          "hostName": "",
+          "currentTrackId": "custom_rampeval",
+          "participantCount": 3,
+          "createdAt": 1783377341892,
+          "isPublic": true,
+          "settings": {
+            "raceDurationMs": 60000,
+            "carPolicy": "any",
+            "maxPlayers": 4
+          },
+          "trackName": "custom_rampeval",
+          "raceStatus": {
+            "phase": "lobby",
+            "msRemaining": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "U4-migration-race-start",
+      "pass": true,
+      "detail": {
+        "bPromoted": true,
+        "bStarted": true,
+        "cSeesCountdown": true
+      }
+    }
+  ]
+}

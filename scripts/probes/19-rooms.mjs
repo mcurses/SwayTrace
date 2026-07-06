@@ -10,8 +10,9 @@
  *        other as remotes
  *   T3 — page 1 (host) setTrack to a different fixture; page 2's
  *        controller polls within 5 s and follows
- *   T4 — page 1 leaves (host); page 2 polls, sees 404 → reverts to
- *        its own temp session (currentRoomId === sessionId)
+ *   T4 — page 1 leaves (host); E54.4: page 2 is PROMOTED to host of
+ *        the same room (migration replaced the old destroy-on-host-
+ *        leave; the room dies only when the last member leaves)
  */
 
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -115,12 +116,15 @@ export async function run({ page, outDir, browser }) {
     const p2Track = await page2.evaluate(() => window.__SWAYTRACE_AGENT__.getCurrentTrackId());
     const t3Pass = p2Track === TRACK_B;
 
-    // T4 — P1 leaves (host) → room destroyed → P2 reverts to temp
+    // T4 — P1 leaves (host) → E54.4 host migration: P2 stays in the
+    // room and becomes its host (pushed, so well under the old 5 s poll).
     await page.evaluate(async () => { await window.__SWAYTRACE_AGENT__.leaveRoom(); });
-    await new Promise((r) => setTimeout(r, 5500));
+    await new Promise((r) => setTimeout(r, 1500));
     const p2RoomId = await page2.evaluate(() => window.__SWAYTRACE_AGENT__.getCurrentRoomId());
-    const p2SessionId = await page2.evaluate(() => window.__SWAYTRACE_AGENT__.getSessionId());
-    const t4Pass = p2RoomId === p2SessionId;
+    const p2IsHost = await page2.evaluate(() => window.__SWAYTRACE_AGENT__.isRoomHost());
+    const t4Pass = p2RoomId === roomId && p2IsHost === true;
+    // Cleanup: last member leaves → room dies.
+    await page2.evaluate(async () => { await window.__SWAYTRACE_AGENT__.leaveRoom(); });
 
     await page.screenshot({ path: path.join(subdir, 'p1.png') });
     await page2.screenshot({ path: path.join(subdir, 'p2.png') });
@@ -129,7 +133,7 @@ export async function run({ page, outDir, browser }) {
         { id: 'T1-temp-isolated',       pass: t1Pass, detail: { tempP1: tempP1.length, tempP2: tempP2.length } },
         { id: 'T2-join-shares-vision',  pass: t2Pass, detail: { roomId, joined, seenByP1: seenByP1.length, seenByP2: seenByP2.length } },
         { id: 'T3-host-setTrack-follows', pass: t3Pass, detail: { p2Track, expected: TRACK_B } },
-        { id: 'T4-host-leaves-revert',  pass: t4Pass, detail: { p2RoomId, p2SessionId } },
+        { id: 'T4-host-leaves-migrates', pass: t4Pass, detail: { p2RoomId, expectedRoom: roomId, p2IsHost } },
     ];
 
     await writeFile(path.join(subdir, 'checklist.json'), JSON.stringify(asserts, null, 2));
