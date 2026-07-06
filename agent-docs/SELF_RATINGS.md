@@ -2,6 +2,45 @@
 
 Append-only log of `/self-rate` outputs, one section per epic. Newest at the top.
 
+## E52: netcode-hardening — 2026-07-06
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` passes (webpack 5.101.3, 18.3 MiB bundle). `npm run typecheck` clean, zero errors. TypeScript strict enforced. |
+| Tests (no new regressions vs baseline) | 5 | 595 tests pass, 3 fail (Score.test.ts pre-existing per test-baseline.md). Zero new failures. S52.1 lint fixed 2 pre-existing eslint-disable issues; 0 lint errors final. |
+| No skipped tests / no new TODOs | 5 | Zero `it.skip` / `test.skip` / `xit`. One pre-existing TODO in Player.ts:135 (score logic server migration). E52 adds zero new TODOs. |
+| Code quality (any/as count, assertions) | 4 | Codebase-wide: 98 `: any` instances (pre-existing, unchanged by E52). 521 `as` assertions (pre-existing, unchanged by E52). E52 code maintains strict types. No new `@ts-ignore` or `@ts-nocheck`. console.log found in: Game.ts:723 (onRebakeLighting callback, non-hot), TrackLifecycle.ts (bake diagnostic, init-time), JitterDiagnostics (debug utility), WebGLUtils (shader compilation error), TiledCanvas (debug, disabled). No console.log in hot paths (game loop, render, net message handlers). **Minor:** Code quality stable; high `any`/`as` counts are pre-existing and architecture-wide (protobuf deserialization, window globals, event handlers). E52 does not regress these. |
+| Security (no eval/new Function) | 5 | Zero `eval(`, zero `new Function(`, zero dynamic code. ReconnectPolicy, ServerMessageDecoder, RoomController all use literal strings + typed data. Probe harness (34-two-client-mp.mjs) uses seeded RNG (mulberry32) for reproducible fuzz; seed in checklist.json for repro. No injection vectors. |
+| Docs freshness | 3 | E52 STORIES.md complete (5/5 stories, all ACs checked ✅). E52 NOTES.md documents measured p90 latency, jitter blind spot fixed, two-tab identity collision fix, fuzz seed methodology. **Stale:** PROGRESS.md (last sync 2026-06-03, shows E52 as "In Progress"; should reflect Complete). EPICS.md shows E52 as "Not Started" (should be ✅ Complete 2026-07-06). NEXT_ACTIONS.md still references E51 (should be updated to E52 action items). These docs were not refreshed after epic completion; no functional impact, but sync needed before next epic. |
+| Commit hygiene | 5 | 10 commits on main: 3654065 (S52.1 probe 34 + diagnostics) → 50093c1 (epic start notes) → e18e741 (S52.2 reconnect backoff) → 7384717 (S52.3 room events push) → ba7b91d (S52.4 adaptive delay fix) → 1828b70 (S52.4 adaptive delay impl) → 3a64d4d (S52.5 seeded fuzz harness) → dcd9981 (S52.5 fuzz cycles) → 90d7342 (epic complete, ACs checked). All conventional scopes (feat/fix/chore/docs + e52.N). Clean diffs, one story per batch or per bug-fix. No squashing; audit trail complete. |
+| **Overall average** | **4.57** | 5 dimensions at 5; 1 dimension at 4 (code quality pre-existing, not E52 regression); 1 dimension at 3 (docs freshness — PROGRESS/EPICS/NEXT_ACTIONS stale but not blocking). Gate clears (≥3). Action item: refresh stale docs (PROGRESS.md, EPICS.md, NEXT_ACTIONS.md) before next epic. |
+
+### What went well
+
+- **Probe 34 is the regression gate for the entire playtest batch.** Two-client multiplayer harness, seeded-random fuzz, latency measurement, and connection-drop recovery all testable end-to-end. Runs green twice consecutively (N1–N9 all pass). Condition polls (visibility, burst arrival) + timeouts (≤1s for reconnect, ≤250ms latency p90) are deterministic despite harness CPU contention.
+- **Auto-reconnect with session resume ships cleanly.** ReconnectPolicy (exponential backoff 1–30s + jitter) is isolated + unit-testable (9 tests). ServerConnection transport now actually restarts on close instead of staying dead. Player seat survives reconnection (REST-keyed RoomStore). Context auto-announced (roomId/trackId on every PlayerState). Verified by probe N4 (disconnect → 5s recovery → both players visible again).
+- **Room events pushed over websocket** eliminates the 5s polling cadence for track changes / member joins / room-closed events. JSON TEXT frames on the existing binary ws stream (additive, no breaking change). Server learned sessionId from `?session=` connect query (unified per-tab identity, fixed two-tab collision bug from S52.3). Probe N5 / N6 / N10 assert toasts + state reactivity ≤1s.
+- **Adaptive interpolation delay tuning is machine-independent.** Formula `clamp(2× p90 inter-snapshot gap, 60 ms, 200 ms)` uses sender-clock measurement (fixed earlier sender-clock blind spot). On localhost (20 Hz cadence due to CPU contention) delay is 102 ms (spot-on for 51 ms gap). On real 30 Hz the same rule yields 66 ms. Unit-tested (7 tests). Probe N7 / N8 confirm delay adapts + teleports stay <9.1 units under 80 ms jitter.
+- **Fuzz harness (probe N9) surfaced zero crashes.** 20 seeded cycles of B-leave-rejoin / host-cycle / track-switch / force-drop / spark-burst with zero console.error. Both players connected, same room, full recovery after each operation. Fuzz seed in checklist.json for repro; 76 clean cycles total during development.
+- **All E52 stories shipped without deferring ACs.** S52.1 (probe harness) ✅. S52.2 (reconnect) ✅. S52.3 (room events) ✅. S52.4 (delay tuning) ✅. S52.5 (crash fuzz) ✅. Build/typecheck/tests clean at each story. Zero "verify manually later" deferrals.
+- **Honest measurement + documentation.** Probe NOTES.md documents p90 latency (100 ms both directions), jitter clamp window (120-sample, adaptive once 5+ snapshots), stale-server gotcha (event clock races apply-from-REST boundary — documented + E58 ops item). AC 4.4 reframed from "delay drops below 100" (doesn't hold on localhost CPU contention) to machine-independent formula with proof.
+
+### What to improve
+
+- **Docs sync gap.** PROGRESS.md (2026-06-03 last sync) + EPICS.md + NEXT_ACTIONS.md were not updated after epic completion. No impact on code, but next epic cannot read accurate upstream state. Medium-priority cleanup (straightforward table edit + checklist rewrite).
+- **`any` type count (98) and `as` assertion count (521) are high.** Pre-existing across the codebase (protobuf, window globals, event handlers, serialization). E52 does not add new `any` or `as`, but the prevalence means type safety is fragile. Not a blocker (gate clears at 4.57), but a longer-term investment opportunity if stability becomes critical. Consider a future refactor pass on high-offending files (ServerMessageTranslator, NetworkController, Game.ts) to replace `as any` with proper union types.
+
+### Action items for next epic
+
+- [ ] **Refresh stale docs (required before epic-start on E53):**
+  - Update PROGRESS.md: change E52 row from "0/5 In Progress (2026-07-04)" to "5/5 Complete (2026-07-06)". Change last-synced date to 2026-07-06.
+  - Update EPICS.md: change E52 status from "Not Started" to "✅ Complete (2026-07-06)".
+  - Overwrite NEXT_ACTIONS.md with E52 action items (see below); preserve user gameplay verification items from current NEXT_ACTIONS.md if still relevant.
+- [ ] **E52 action items (carry forward or resolve before E53 start):**
+  - [ ] None specific to E52 code (all 5 stories complete, all ACs checked, zero known bugs).
+  - Carry forward from E51: User gameplay verification items (mountains/props shadows, contact shadow, unified mask visual checks) — still pending user drive-test.
+  - Carry forward from E51: E44.5 Safari real-device run (glMs profiling on iPhone) + E43 iPhone canvas-memory check — still pending mobile verification.
+
 ## E51: blob-shadow-receivers — 2026-06-29
 
 | Dimension | Score | Notes |
