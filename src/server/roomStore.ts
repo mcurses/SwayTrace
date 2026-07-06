@@ -1,15 +1,14 @@
 /**
- * E31.1 — in-memory multiplayer room registry.
+ * E31.1 — multiplayer room registry.
  *
- * Rooms are ephemeral (lost on server restart, by design — nobody wants
- * "join Alice's lobby from yesterday"). Each room has a single host
- * sessionId; if the host leaves, the room is destroyed and the joiners'
- * `RoomController` reverts them to their own temp session on the next
- * GET /rooms/:id poll.
+ * E54.2 — rooms survive server restarts when a RoomPersistenceAdapter
+ * is attached (sqlite in production; deploys/pm2 reloads no longer
+ * erase every lobby). Members re-attach through the E52.2 reconnect
+ * path. Each room has a single host sessionId.
  *
  * Caps (mirroring P090's defensive style):
  *   - name ≤ 60 chars
- *   - per-room participants ≤ 16
+ *   - per-room participants ≤ 16 (settings.maxPlayers within that)
  *   - total live rooms ≤ 50
  */
 
@@ -92,6 +91,16 @@ function newRoomId(): string {
         + Math.random().toString(36).slice(2, 8);
 }
 
+/**
+ * E54.2 — optional persistence hooks. The sqlite implementation lives
+ * in roomPersistence.ts; the store stays testable in-memory without it.
+ */
+export interface RoomPersistenceAdapter {
+    save(room: RoomState): void;
+    remove(id: string): void;
+    loadAll(): RoomState[];
+}
+
 export class RoomStore {
     private rooms = new Map<string, RoomState>();
 
@@ -100,7 +109,26 @@ export class RoomStore {
      * implementation that reads from `SessionStore.getNameForSession` at
      * server wire-up time.
      */
-    constructor(private lookupHostName: (sessionId: string) => string) {}
+    constructor(
+        private lookupHostName: (sessionId: string) => string,
+        private persistence?: RoomPersistenceAdapter,
+    ) {
+        if (persistence) {
+            for (const room of persistence.loadAll()) {
+                // Defensive defaults for rows written before a field existed.
+                room.settings = { ...DEFAULT_ROOM_SETTINGS, ...(room.settings ?? {}) };
+                this.rooms.set(room.id, room);
+            }
+        }
+    }
+
+    private persist(room: RoomState): void {
+        this.persistence?.save(room);
+    }
+
+    private unpersist(id: string): void {
+        this.persistence?.remove(id);
+    }
 
     create(input: RoomCreateInput): { ok: true; room: RoomState } | RoomError {
         if (typeof input.name !== 'string' || input.name.length === 0 || input.name.length > ROOM_LIMITS.nameMax) {
@@ -124,6 +152,7 @@ export class RoomStore {
             settings: { ...DEFAULT_ROOM_SETTINGS },
         };
         this.rooms.set(id, room);
+        this.persist(room);
         return { ok: true, room };
     }
 
@@ -171,6 +200,7 @@ export class RoomStore {
         if (patch.raceDurationMs !== undefined) room.settings.raceDurationMs = patch.raceDurationMs;
         if (patch.carPolicy !== undefined) room.settings.carPolicy = patch.carPolicy;
         if (patch.maxPlayers !== undefined) room.settings.maxPlayers = patch.maxPlayers;
+        this.persist(room);
         return { ok: true, room };
     }
 
@@ -204,6 +234,7 @@ export class RoomStore {
             return { ok: false, code: 'capacity', reason: `room full (${cap})` };
         }
         room.participants.add(sessionId);
+        this.persist(room);
         return { ok: true, room };
     }
 
@@ -219,9 +250,11 @@ export class RoomStore {
         // tick).
         if (room.hostSessionId === sessionId) {
             this.rooms.delete(roomId);
+            this.unpersist(roomId);
             return { ok: true, deleted: true };
         }
         room.participants.delete(sessionId);
+        this.persist(room);
         return { ok: true, deleted: false };
     }
 
@@ -235,6 +268,7 @@ export class RoomStore {
             return { ok: false, code: 'invalid-input', reason: 'trackId required (1..80 chars)' };
         }
         room.currentTrackId = trackId;
+        this.persist(room);
         return { ok: true, room };
     }
 

@@ -9,6 +9,7 @@ const path = require('path');
 const { performance: perfHooks } = require('perf_hooks');
 import { SessionStore } from './src/server/sessionStore';
 import { RoomStore } from './src/server/roomStore';
+import { RoomPersistence } from './src/server/roomPersistence';
 import { RaceMachine } from './src/server/raceMachine';
 
 const app = express();
@@ -476,7 +477,12 @@ fs.mkdirSync(SWAYTRACE_DATA_DIR, { recursive: true });
 const sessionStore = new SessionStore(path.join(SWAYTRACE_DATA_DIR, 'sessions.db'));
 // E31.1 — multiplayer room registry. Lazy host-name lookup via the
 // sessions table so leaderboards / room lists show display names.
-const roomStore = new RoomStore((sid) => sessionStore.getNameForSession(sid));
+// E54.2 — sqlite-backed: rooms survive restarts; members re-attach via
+// the E52.2 reconnect path.
+const roomStore = new RoomStore(
+    (sid) => sessionStore.getNameForSession(sid),
+    new RoomPersistence(path.join(SWAYTRACE_DATA_DIR, 'rooms.db')),
+);
 
 app.get('/session/:id', (req: any, res: any) => {
     const id = req.params.id;
