@@ -135,7 +135,14 @@ export async function run({ page, outDir, browser }) {
         const withLaps = s.standings.filter((e) => e.bestLapMs !== null);
         return withLaps.length >= 2 ? true : null;
     }, 4000);
-    const r3Pass = !!standingsHaveBoth;
+    // E55.3 — lap entries carry the car they were driven with.
+    const standingsCarTypes = await page.evaluate(() => {
+        const s = window.__SWAYTRACE_AGENT__.getRaceState().snapshot;
+        return s ? s.standings.filter((e) => e.bestLapMs !== null).map((e) => e.carType) : [];
+    });
+    const r3Pass = !!standingsHaveBoth
+        && standingsCarTypes.length >= 2
+        && standingsCarTypes.every((c) => typeof c === 'string' && c.length > 0);
 
     await page.screenshot({ path: path.join(subdir, 'racing-hostview.png') });
 

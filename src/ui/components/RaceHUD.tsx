@@ -35,10 +35,12 @@ function fmtLap(ms: number | null): string {
     return m > 0 ? `${m}:${s.padStart(6, '0')}` : `${s}s`;
 }
 
-export default function RaceHUD({ events, getRaceView, localPlayerId }: {
+export default function RaceHUD({ events, getRaceView, localPlayerId, lockedCar = null }: {
     events: GameEventBus | undefined;
     getRaceView: (() => RaceView) | undefined;
     localPlayerId: string;
+    /** E55.3 — fixed-car rooms: show the car once in the header, keep rows clean. */
+    lockedCar?: string | null;
 }) {
     const [snapshot, setSnapshot] = useState<RaceSnapshot | null>(null);
     const [view, setView] = useState<RaceView | null>(null);
@@ -120,7 +122,9 @@ export default function RaceHUD({ events, getRaceView, localPlayerId }: {
                         font: '12px monospace', color: '#eee', minWidth: 190,
                     }}
                 >
-                    <div style={{ opacity: 0.7, marginBottom: 4 }}>RACE — best lap</div>
+                    <div style={{ opacity: 0.7, marginBottom: 4 }}>
+                        RACE — best lap{lockedCar ? ` · ${lockedCar}` : ''}
+                    </div>
                     {snapshot.standings.map((s, i) => (
                         <div
                             key={s.playerId}
@@ -130,7 +134,12 @@ export default function RaceHUD({ events, getRaceView, localPlayerId }: {
                                 color: s.playerId === localPlayerId ? '#ffd966' : undefined,
                             }}
                         >
-                            <span>{i + 1}. {s.playerName || 'player'}</span>
+                            <span>
+                                {i + 1}. {s.playerName || 'player'}
+                                {!lockedCar && s.carType && (
+                                    <span style={{ opacity: 0.55 }}> · {s.carType}</span>
+                                )}
+                            </span>
                             <span>{fmtLap(s.bestLapMs)}</span>
                         </div>
                     ))}
@@ -151,7 +160,7 @@ export default function RaceHUD({ events, getRaceView, localPlayerId }: {
                     }}
                 >
                     <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 10, textAlign: 'center' }}>
-                        RESULTS
+                        RESULTS{lockedCar ? ` — ${lockedCar}` : ''}
                     </div>
                     {snapshot.standings.length === 0 && (
                         <div style={{ opacity: 0.7, textAlign: 'center' }}>no laps driven</div>
@@ -167,7 +176,12 @@ export default function RaceHUD({ events, getRaceView, localPlayerId }: {
                                 borderTop: i === 0 ? undefined : '1px solid rgba(255,255,255,0.08)',
                             }}
                         >
-                            <span>{i + 1}. {s.playerName || 'player'}{s.left ? ' (left)' : ''}</span>
+                            <span>
+                                {i + 1}. {s.playerName || 'player'}{s.left ? ' (left)' : ''}
+                                {!lockedCar && s.carType && (
+                                    <span style={{ opacity: 0.55 }}> · {s.carType}</span>
+                                )}
+                            </span>
                             <span>{s.lapCount} lap{s.lapCount === 1 ? '' : 's'}</span>
                             <span>{fmtLap(s.bestLapMs)}</span>
                         </div>

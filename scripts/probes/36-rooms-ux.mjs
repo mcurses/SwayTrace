@@ -8,6 +8,9 @@
  *   U3 — browse list rows carry players/max, trackName, raceStatus
  *   U4 — host migration: host leaves mid-lobby → longest-present member
  *        is promoted (pushed) and can START a race (full host powers)
+ *   U5 — car policy (E55.1): host sets fixed:<car> → the joiner's local
+ *        car switches ≤ 1.5 s and the select locks; back to 'any' →
+ *        the joiner's own pick is restored
  */
 
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -106,6 +109,24 @@ export async function run({ page, outDir, browser }) {
         && typeof listRow.trackName === 'string' && listRow.trackName.length > 0
         && !!listRow.raceStatus && listRow.raceStatus.phase === 'lobby';
 
+    // ---- U5 (E55.1): fixed-car policy switches the joiner's car ----
+    const bCarBefore = await pageB.evaluate(() =>
+        window.__SWAYTRACE_AGENT__.getLocalCarType());
+    await pageB.evaluate(() => window.__SWAYTRACE_AGENT__.game.setCarType('default'));
+    await page.evaluate(async (id) => {
+        const g = window.__SWAYTRACE_AGENT__.game;
+        await g.sessionClient.updateRoomSettings(id, { carPolicy: 'fixed:hoonivan' });
+    }, roomId);
+    const bSwitched = await pollPage(pageB, () =>
+        (window.__SWAYTRACE_AGENT__.getLocalCarType() === 'hoonivan' ? true : null), 1500, undefined, 50);
+    await page.evaluate(async (id) => {
+        const g = window.__SWAYTRACE_AGENT__.game;
+        await g.sessionClient.updateRoomSettings(id, { carPolicy: 'any' });
+    }, roomId);
+    const bRestored = await pollPage(pageB, () =>
+        (window.__SWAYTRACE_AGENT__.getLocalCarType() === 'default' ? true : null), 1500, undefined, 50);
+    const u5Pass = !!bSwitched && !!bRestored;
+
     // ---- U4: host migration → promoted member can start a race ----
     await page.evaluate(async () => { await window.__SWAYTRACE_AGENT__.leaveRoom(); });
     // B joined before C → longest-present → new host (pushed).
@@ -128,6 +149,7 @@ export async function run({ page, outDir, browser }) {
         { id: 'U2-join-by-link', pass: u2Pass, detail: { roomId, cInRoom: !!cInRoom } },
         { id: 'U3-browser-row-detail', pass: u3Pass, detail: { listRow } },
         { id: 'U4-migration-race-start', pass: u4Pass, detail: { bPromoted: !!bPromoted, bStarted, cSeesCountdown: !!cSeesCountdown } },
+        { id: 'U5-car-policy-lock-restore', pass: u5Pass, detail: { bCarBefore, bSwitched: !!bSwitched, bRestored: !!bRestored } },
     ];
 
     await writeFile(path.join(subdir, 'checklist.json'), JSON.stringify({

@@ -50,6 +50,7 @@ export default function AppUI(props: AppUIProps) {
       events={props.events as any}
       getRaceView={(props as any).getRaceView}
       localPlayerId={(props as any).localPlayerId ?? ''}
+      lockedCar={lockedCar}
     />
   );
 
