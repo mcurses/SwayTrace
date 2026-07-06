@@ -1,11 +1,11 @@
 {
-  "at": "2026-07-06T21:33:05.278Z",
+  "at": "2026-07-06T21:34:35.592Z",
   "results": [
     {
       "name": "34-two-client-mp",
       "pass": true,
-      "message": "9/9 assertions passed (p90 delay A=108ms B=200ms)",
-      "durationMs": 14143
+      "message": "9/9 assertions passed (p90 delay A=106ms B=180ms)",
+      "durationMs": 19431
     }
   ]
 }

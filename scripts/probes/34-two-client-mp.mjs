@@ -203,7 +203,7 @@ export async function run({ page, outDir, browser }) {
     // ---- N9 (E52.5): randomized lifecycle fuzz ----
     // Seeded PRNG so a failure is reproducible from the checklist.
     const FUZZ_SEED = Number(process.env.FUZZ_SEED) || (Date.now() % 100000);
-    const FUZZ_CYCLES = 12;
+    const FUZZ_CYCLES = 20;
     let prngState = FUZZ_SEED >>> 0;
     const rand = () => {
         // mulberry32
