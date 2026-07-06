@@ -31,48 +31,61 @@ server restart, and a host leaving is handled gracefully.
 ### S54.1 — Room settings model + host-only PATCH
 
 **ACs:**
-- [ ] Room record gains `settings`: `name` (≤ 32 chars, sanitized), `isPublic` (exists),
-  `raceDurationMs` (60 s–10 min, default 3 min), `carPolicy` (`any` | `fixed:<carType>`,
-  default `any`), `maxPlayers` (2–16, default 8). Server validates every field; invalid PATCH
-  → 400 with a reason string the UI can surface.
-- [ ] Only the host can PATCH settings (session-id check, same rule as setTrack); changes
-  broadcast over the E52.3 push channel; joiners see the change ≤ 1 s.
-- [ ] `maxPlayers` enforced on join (room-full error surfaced inline in SessionPanel, form
-  stays open — the P115 lesson).
-- [ ] Unit tests for validation + authorization; probe 19 extended for settings PATCH.
+- [x] `settings`: `raceDurationMs` (10 s–10 min — floor matches the E53 machine clamp, not the
+  scaffolded 60 s; default 3 min), `carPolicy` (`any` | `fixed:<carType>`, default `any`),
+  `maxPlayers` (2–16, default 8); plus `name` (≤ 60 to match create(), not the scaffolded 32)
+  and `isPublic` editable through the same patch. Per-field validation, first violation →
+  400 + reason. Race start uses the room's duration.
+- [x] Host-only (403 otherwise); changes push 'settings-changed' over the E52.3 channel —
+  probe 36 U1 measures 5–7 ms to the joiner.
+- [x] `maxPlayers` enforced on join (503 room-full; SessionPanel join-error stays inline with
+  the form open — the P115 pattern, unchanged); lowering below the current count kicks
+  nobody, blocks new joins.
+- [x] 7 store tests + E54.1 api.test block; settings coverage moved to the NEW probe 36
+  instead of extending 19 (19 keeps its original lifecycle scope).
 
 ### S54.2 — Rooms persist across server restart
 
 **ACs:**
-- [ ] Rooms (+ settings, host sessionId, current track) persist to sqlite via a store layer
-  compatible with `sessionStore.ts` patterns; on boot the server restores non-expired rooms.
-- [ ] Empty rooms expire: TTL (e.g. 30 min with zero members) pruned on a sweep; members
-  re-attach on reconnect (E52.2 grace window) so a restart mid-race degrades to "everyone
-  reconnects into the room, race aborted to lobby" — not "room gone".
-- [ ] Restart drill in the probe: restart the throwaway server process; both clients reconnect;
-  room + settings intact.
-- [ ] Unit tests for the persistence round-trip and TTL sweep.
+- [x] `RoomPersistence` (better-sqlite3, rooms.db beside sessions.db): JSON blob per room
+  incl. settings/host/track/participants; RoomStore takes an optional adapter, restores on
+  boot with defensive defaults, persists every mutation; in-memory fallback for tests.
+- [x] Members re-attach via E52.2 reconnect (membership is REST-keyed and now persisted); a
+  mid-race restart degrades to "everyone reconnects into the room" (race state itself is
+  in-memory → aborts to lobby, acceptable). Empty-room TTL — DEVIATION: dropped entirely;
+  S54.4's last-leaver-deletes rule means an empty room cannot exist, so there is nothing to
+  sweep.
+- [x] Restart drill — DEVIATION from scaffold: lives in `api.restart.test.ts` (spawn server →
+  create/join/configure → SIGTERM → respawn same data dir → room restored) because the
+  probe harness deliberately reuses the shared game server (E52.1 note) and must not kill it.
+- [x] 3 persistence round-trip tests + the real-process drill.
 
 ### S54.3 — Server browser + join-by-link
 
 **ACs:**
-- [ ] Browse tab rows show: room name, players/max, current track name, race status ("lobby" /
-  "racing — 1:42 left" via race machine phase), and a Join button; sorted by player count desc;
-  auto-refresh ≤ 5 s while the tab is open (push or cheap poll).
-- [ ] `?room=<id>` on page load: after the instant-drive spawn, auto-join that room (fetch
-  missing track like a normal join); bad/full/gone room → inline error toast, free drive
-  untouched. "Copy invite link" button in the room view for the host and members.
-- [ ] Room name shown in the top-left session badge instead of the raw id.
-- [ ] Probe: join-by-link asserted (second client lands in the room via URL only).
+- [x] Browse rows: name · host · players/max · track display name (server resolves
+  shared_<id> → bundle.name, cached; local-only ids fall back to the raw id) · race status
+  ("lobby" / "racing — 1:42 left" from the room's machine) · join affordance; fullest rooms
+  first; 5 s auto-refresh while the list is visible.
+- [x] `?room=<id>` auto-join after the instant-drive spawn (mirrors ?track=; missing tracks
+  fetched by the normal join path); failure → toast, free drive untouched; "Copy invite
+  link" for any member.
+- [x] Session badge already showed the room NAME (E31) — verified, no change needed.
+- [x] Probe 36 U2 (third context lands in the room via URL only) + U3 (row detail asserted).
 
 ### S54.4 — Host-leave handling: migration
 
 **ACs:**
-- [ ] When the host's grace window lapses (E52.2) or they explicitly leave: host migrates to
-  the longest-present remaining member (deterministic rule, server-side); room continues; a
-  toast announces the new host; if empty → TTL path.
-- [ ] Mid-race host loss: race continues (machine is server-side, doesn't need the host);
-  new host gets the start-race affordance next lobby.
-- [ ] The old poll-based "revert everyone to temp session on host-left" behavior is removed.
-- [ ] Unit tests for the migration rule; probe drill: kill host client, joiner becomes host
-  and can start a race.
+- [x] Explicit host leave → longest-present member promoted (Set insertion order = earliest
+  joiner; deterministic; order survives persistence); 'host-changed' push announces it (toast
+  via the E52.3 member-notice path); last member leaving deletes the room (replaces the TTL
+  idea — see S54.2). NOTE: ws-drop does NOT trigger migration by design — membership is
+  REST-keyed, so a host on flaky Wi-Fi keeps the room and resumes (E52.2).
+- [x] Mid-race host loss: machine is server-side and room-scoped — race unaffected;
+  RoomController re-derives isHost from EVERY pushed summary, so the promoted member gets
+  the start affordance live (probe 36 U4: promoted member starts a race others see).
+- [x] Old revert-to-temp-on-host-left removed (probe 19 T4 + api lifecycle test updated to
+  assert migration). BONUS fix: RoomController.join leaves the previous room first — zombie
+  memberships could otherwise be promoted to host.
+- [x] 4 new store tests + RoomController promotion/demotion test + probe 36 U4 drill;
+  probes 19/34/35/36 green, jest 633 pass.
