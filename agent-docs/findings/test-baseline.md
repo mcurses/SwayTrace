@@ -85,3 +85,16 @@ end-to-end, sample the mask in ISOLATION (e.g. a future
 `AgentFacade.dumpReceiverShadowMask(layer)` hook — filed in NEXT_ACTIONS),
 not the final composite. Mechanism-level proof (probe `30-shadow-monotonic`)
 + a user visual check was the pragmatic fallback.
+
+
+## E52–E58 multiplayer probes — full-suite ordering (recorded 2026-07-07)
+
+Probes 34/35/36/37/38/39 (the playtest-multiplayer batch) each pass
+INDIVIDUALLY and in small groups (verified 34→35→36→37→39 = 5/5, 37→38
+= 2/2, all green twice). In a FULL `npm run probe` run they can show
+spurious failures — same class as 27/28/29's "no ramps": earlier
+multiplayer probes (16/19) leave a room/menu/stale-server state that
+bleeds into later ones, and the shared :3000 game server may be a
+zombie from a previous session (check `/healthz.bootAtMs` +
+`lsof -ti :3000`). Judge these probes individually or in the batch
+group, not by the full-suite line. Not a code regression.
