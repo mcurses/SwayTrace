@@ -3,19 +3,16 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** 56_accounts-and-upload-moderation — 2026-07-07
+**Source epic:** 57_ui-consolidation — 2026-07-07
 
 ## Agent-executable follow-ups
 
-None — E56 ships complete (4/4 stories, all ACs checked, no known bugs). Awaits user operational setup (Discord app registration).
-
-## User setup (required before deploy)
-
-- [ ] **Create Discord application (~5 min).** Navigate to https://discord.com/developers/applications, click "New Application", name it (e.g., "SwayTrace Playtest"), accept ToS. In OAuth2 section: (1) Copy Client ID. (2) Click "Client Secret" → "Reset" → copy secret. (3) Add redirect URL: `https://cars.puhoy.net/auth/discord/callback`. Set server environment: `DISCORD_CLIENT_ID=<id>`, `DISCORD_CLIENT_SECRET=<secret>`, `SWAYTRACE_AUTH_SECRET=<random 32+ chars>`, `ADMIN_DISCORD_IDS=<your user id>`. Restart server. Buttons appear in AccountSection popover.
+None — E57 ships complete (3/3 stories, all ACs checked, no known bugs). All flows tested via probes; awaits user visual + gameplay feedback round.
 
 ## User gameplay verification (not agent-executable)
 
-- [ ] **E56 accounts & upload moderation (NEW).** Sign in with Discord. Upload a track; confirm it's pending in ?mine=1 and invisible in Browse-server community list. Use /admin page to approve it; track should move to community browser. Upload another, reject with reason at /admin; confirm it disappears from community and reason shows in ?mine. Report the approved track 3 times (from different accounts or same?); confirm it quarantines (approved → pending, sorted top). Ban an author from /admin; confirm future login fails.
+- [ ] **E57 UI review — look at agent-docs/visual-probes/ui-consolidation/*.png and drive the new menu (Esc): is Play/Tracks/Garage/Editor the right split? Any dealbreakers before the playtest post? Note: quick track switching moved from the gear dropdown to menu→Tracks→Load (one step more, one coherent place). Test on both desktop and mobile (hamburger opens the same fullscreen menu). (NEW — most likely to need iteration per epic notes.)**
+- [ ] **E56 accounts & upload moderation.** Sign in with Discord. Upload a track; confirm it's pending in ?mine=1 and invisible in Browse-server community list. Use /admin page to approve it; track should move to community browser. Upload another, reject with reason at /admin; confirm it disappears from community and reason shows in ?mine. Report the approved track 3 times (from different accounts or same?); confirm it quarantines (approved → pending, sorted top). Ban an author from /admin; confirm future login fails.
 - [ ] **E55 car policy.** In a fixed-car room, confirm everyone's car switches when you join (car select locks with tooltip). Leave the room and rejoin a 'any' car room — your previously selected car restores. Check the leaderboard filter dropdown shows only cars that have laps, and filtering by car narrows the rows. Test with a second player in a host-locked room: their car switches on join, yours does too, both locked, select disabled; host relaxes policy to 'any', both cars unlock and restore to each player's choice.
 - [ ] **E54 rooms UX.** Host a room, open settings (duration/players/car policy/visibility), share an invite link (`?room=`), have the host leave and confirm the promoted host can start races. Verify room persists across a server restart (kill + respawn game server while connected), and the rejoining player lands back in the same room.
 - [ ] **E53 race loop feel.** Host a room, start a 3-min race with a friend or second device: countdown feel, GO timing, live standings, results ranking. Confirm card positions stable, "left" status shows cleanly, results appear on time.
