@@ -12,6 +12,7 @@ import { RoomStore } from './src/server/roomStore';
 import { RoomPersistence } from './src/server/roomPersistence';
 import { RaceMachine } from './src/server/raceMachine';
 import { AccountStore } from './src/server/accountStore';
+import { RateLimiter } from './src/server/rateLimiter';
 import {
     AUTH_COOKIE_NAME, buildDiscordAuthUrl, buildGithubAuthUrl, buildState,
     exchangeDiscordCode, exchangeGithubCode, makeToken, parseCookies,
@@ -164,7 +165,53 @@ setInterval(() => {
     }
 }, 250);
 
+// --- E58.2 — casual-abuse hardening ------------------------------------
+// Budgets sit far above legit gameplay (~30 msg/s per client, 1 page +
+// maybe a couple of tabs per IP) so hardening can never touch real play.
+const WS_MAX_FRAME_BYTES = 32 * 1024;      // real PlayerStates are < 2 KB
+// Overridable for load tests (all bots share one IP) and NAT-heavy
+// venues (a LAN party behind one router).
+const WS_CONNECTIONS_PER_IP = Number(process.env.SWAYTRACE_WS_PER_IP) || 8;
+const wsMsgLimiter = new RateLimiter(180, 90);      // per-connection: 90 msg/s sustained, 2 s burst
+const restLimiter = new RateLimiter(300, 5);        // per-IP, unauthenticated GET/POST: 5 req/s sustained
+const roomCreateLimiter = new RateLimiter(10, 10 / 60); // per-IP: 10 rooms/min
+const wsCountByIp = new Map<string, number>();
+let wsConnSeq = 0;
+const hardeningStats = { droppedMsgs: 0, oversizedFrames: 0, rejectedConns: 0, limitedRest: 0 };
+
+function clientIp(req: any): string {
+    // Behind nginx (P093) the client is in X-Forwarded-For.
+    const fwd = req.headers?.['x-forwarded-for'];
+    if (typeof fwd === 'string' && fwd.length > 0) return fwd.split(',')[0].trim();
+    return req.socket?.remoteAddress ?? 'unknown';
+}
+
+/** Express middleware factory: 429 with a reason when over budget. */
+function restRateLimit(limiter: InstanceType<typeof RateLimiter>, label: string) {
+    return (req: any, res: any, next: any) => {
+        if (limiter.allow(`${label}:${clientIp(req)}`, Date.now())) return next();
+        hardeningStats.limitedRest++;
+        res.status(429).json({ error: 'rate-limited', reason: 'too many requests — slow down' });
+    };
+}
+
+// Modest per-IP budgets on the unauthenticated surface. /debug-log and
+// static assets are exempt (P090 already caps debug-log payloads).
+app.use(['/rooms', '/leaderboard', '/session', '/tracks', '/auth'], restRateLimit(restLimiter, 'rest'));
+app.post('/rooms', restRateLimit(roomCreateLimiter, 'mkroom'));
+
 wss.on('connection', (ws, req) => {
+    // E58.2 — per-IP connection cap (1013 = "try again later").
+    const ip = clientIp(req);
+    const ipCount = (wsCountByIp.get(ip) ?? 0) + 1;
+    if (ipCount > WS_CONNECTIONS_PER_IP) {
+        hardeningStats.rejectedConns++;
+        ws.close(1013, 'too many connections from this address');
+        return;
+    }
+    wsCountByIp.set(ip, ipCount);
+    const connKey = `ws${wsConnSeq++}`;
+
     const iv = setInterval(() => { if (ws.readyState === WS.OPEN) ws.ping(); }, 30000);
     seqMap.set(ws, 0);
 
@@ -183,6 +230,9 @@ wss.on('connection', (ws, req) => {
         clearInterval(iv);
         seqMap.delete(ws);
         roomIdByWs.delete(ws);
+        // E58.2 — release the per-IP slot.
+        const n = (wsCountByIp.get(ip) ?? 1) - 1;
+        if (n <= 0) wsCountByIp.delete(ip); else wsCountByIp.set(ip, n);
         // Only unmap if this socket is still the current one for the id
         // (a reconnect may have registered a fresh socket already).
         if (announcedSessionId && wsBySessionId.get(announcedSessionId) === ws) {
@@ -191,6 +241,18 @@ wss.on('connection', (ws, req) => {
     });
 
     ws.on('message', (data) => {
+        // E58.2 — frame-size cap + per-connection message budget. Both
+        // sit far above real gameplay; excess is dropped silently (the
+        // client's next frame supersedes it anyway).
+        const size = typeof data?.byteLength === 'number' ? data.byteLength : (data?.length ?? 0);
+        if (size > WS_MAX_FRAME_BYTES) {
+            hardeningStats.oversizedFrames++;
+            return;
+        }
+        if (!wsMsgLimiter.allow(connKey, Date.now())) {
+            hardeningStats.droppedMsgs++;
+            return;
+        }
         if (!PlayerState) {
             console.error("PlayerState not loaded yet");
             return;
@@ -1206,7 +1268,22 @@ app.get('/world-clock', (_req: any, res: any) => {
     });
 });
 
-app.get('/healthz', (_req: any, res: any) => res.send('ok'));
+// E58.3 — liveness + a quick ops snapshot. `bootAtMs` doubles as the
+// stale-server detector from the E52 debugging gotcha (a probe/human
+// can spot a days-old process at a glance).
+const SERVER_BOOT_MS = Date.now();
+app.get('/healthz', (_req: any, res: any) => {
+    const rooms = roomStore.listPublic();
+    res.json({
+        ok: true,
+        bootAtMs: SERVER_BOOT_MS,
+        uptimeSec: Math.floor((Date.now() - SERVER_BOOT_MS) / 1000),
+        wsConnections: wss.clients.size,
+        publicRooms: rooms.length,
+        playersInRooms: rooms.reduce((acc: number, r: any) => acc + r.participantCount, 0),
+        hardening: hardeningStats,
+    });
+});
 
 // P093 — in production serve the prebuilt static bundle off the same
 // process. nginx upstream can stay a single port; the dev server keeps
