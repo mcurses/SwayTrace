@@ -379,28 +379,83 @@ function trackPath(id: string): string | null {
     return path.join(TRACKS_DIR, `${id}.json`);
 }
 
+// E56.2 — upload quota: 2 NEW tracks per rolling 24 h per account.
+// Re-publishing your own existing track is exempt (iterating on a
+// track shouldn't burn quota) but resets it to pending review.
+const UPLOADS_PER_DAY = 2;
+const UPLOAD_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function readTrackFile(id: string): any | null {
+    const p = trackPath(id);
+    if (!p || !fs.existsSync(p)) return null;
+    try {
+        return JSON.parse(fs.readFileSync(p, 'utf8'));
+    } catch {
+        return null;
+    }
+}
+
 app.post('/tracks', (req: any, res: any) => {
+    // E56.2 — uploads are account-gated (anonymous play is untouched).
+    const account = resolveAccount(req);
+    if (!account) {
+        return res.status(401).json({ error: 'auth-required', reason: 'sign in (Discord/GitHub) to upload tracks' });
+    }
+
     const bundle = req.body;
     const check = validateBundle(bundle);
     if (check.ok !== true) {
         return res.status(400).json({ error: 'invalid track bundle', reason: check.reason });
     }
+    // (Size cap: the P090 global 1 MB json parser rejects larger bodies
+    // with 413 before this handler runs.)
 
-    // E30.1 — optional author attribution. When the publisher's
-    // sessionId matches the SESSION_ID_PATTERN, store it on the bundle
-    // so list/detail responses can surface a "by Alice" badge.
+    // Re-publish of an OWN existing track → update in place.
+    const prevId = typeof bundle.previousSharedId === 'string' ? bundle.previousSharedId : '';
+    let existing: any = null;
+    if (prevId) {
+        existing = readTrackFile(prevId);
+        if (existing && existing.accountId && existing.accountId !== account.id) {
+            return res.status(403).json({ error: 'forbidden', reason: 'that track belongs to another account' });
+        }
+    }
+    const isUpdate = !!(existing && existing.accountId === account.id);
+
+    if (!isUpdate) {
+        const since = Date.now() - UPLOAD_WINDOW_MS;
+        const used = accountStore.countUploadsSince(account.id, since);
+        if (used >= UPLOADS_PER_DAY) {
+            const oldest = accountStore.oldestUploadSince(account.id, since);
+            const retryMs = oldest !== null ? Math.max(0, oldest + UPLOAD_WINDOW_MS - Date.now()) : UPLOAD_WINDOW_MS;
+            const hours = Math.ceil(retryMs / 3_600_000);
+            return res.status(429).json({
+                error: 'rate-limited',
+                reason: `upload limit reached (${UPLOADS_PER_DAY}/day) — try again in ~${hours}h`,
+                retryAfterMs: retryMs,
+            });
+        }
+    }
+
+    // E30.1 — optional author attribution (sessions table join).
     let authorSessionId = '';
     if (typeof bundle.authorSessionId === 'string' && SESSION_ID_PATTERN.test(bundle.authorSessionId)) {
         authorSessionId = bundle.authorSessionId;
     }
 
-    const id = generateTrackId();
+    const id = isUpdate ? prevId : generateTrackId();
     const now = Date.now();
     const stored = {
         ...bundle,
+        previousSharedId: undefined,
         id,
         authorSessionId,
-        createdAt: now,
+        // E56.2/56.3 — ownership + moderation state. Every (re)upload
+        // goes back through review; discovery is gated on 'approved'.
+        accountId: account.id,
+        authorName: account.displayName,
+        status: 'pending',
+        rejectReason: undefined,
+        createdAt: isUpdate ? (existing.createdAt ?? now) : now,
         updatedAt: now,
     };
 
@@ -409,8 +464,9 @@ app.post('/tracks', (req: any, res: any) => {
         return res.status(500).json({ error: 'failed to derive storage path' });
     }
     fs.writeFileSync(dest, JSON.stringify(stored));
+    if (!isUpdate) accountStore.recordUpload(account.id, id, now);
 
-    res.json({ id, url: `/?track=${id}` });
+    res.json({ id, url: `/?track=${id}`, status: 'pending' });
 });
 
 app.get('/tracks/:id', (req: any, res: any) => {
@@ -430,14 +486,22 @@ app.get('/tracks/:id', (req: any, res: any) => {
     }
 });
 
-app.get('/tracks', (_req: any, res: any) => {
+app.get('/tracks', (req: any, res: any) => {
     try {
         const entries = fs.readdirSync(TRACKS_DIR)
             .filter((f: string) => f.endsWith('.json'));
 
+        // E56.3 — visibility: the community list shows APPROVED tracks
+        // only. Tracks with no status predate moderation and are
+        // grandfathered as approved. `?mine=1` (authed) lists the
+        // caller's own tracks in every status, with badges.
+        const mine = req.query?.mine === '1';
+        const account = mine ? resolveAccount(req) : null;
+        if (mine && !account) {
+            return res.status(401).json({ error: 'auth-required', reason: 'sign in to list your tracks' });
+        }
+
         // E30.1 — join author sessionId → name via the sessions table.
-        // Cache lookups inside this request to avoid repeated DB hits
-        // when multiple tracks share a single author.
         const nameCache = new Map<string, string>();
         const lookupName = (sid: string): string => {
             if (!sid) return '';
@@ -451,13 +515,20 @@ app.get('/tracks', (_req: any, res: any) => {
         const items = entries.map((file: string) => {
             try {
                 const parsed = JSON.parse(fs.readFileSync(path.join(TRACKS_DIR, file), 'utf8'));
+                const status = typeof parsed.status === 'string' ? parsed.status : 'approved';
+                if (mine) {
+                    if (parsed.accountId !== account!.id) return null;
+                } else if (status !== 'approved') {
+                    return null;
+                }
                 const authorSessionId = typeof parsed.authorSessionId === 'string' ? parsed.authorSessionId : '';
                 return {
                     id: parsed.id,
                     name: parsed.name,
                     createdAt: parsed.createdAt,
                     authorSessionId,
-                    authorName: lookupName(authorSessionId),
+                    authorName: parsed.authorName || lookupName(authorSessionId),
+                    ...(mine ? { status, rejectReason: parsed.rejectReason } : {}),
                 };
             } catch {
                 return null;
@@ -470,6 +541,162 @@ app.get('/tracks', (_req: any, res: any) => {
         console.error('Failed to list tracks', err);
         res.status(500).json({ error: 'list failed' });
     }
+});
+
+// --- Moderation (E56.3) ---
+// Direct ?track= links to pending tracks still work — moderation gates
+// DISCOVERY (the community list), not private sharing (documented
+// playtest-friendly tradeoff).
+
+function requireAdmin(req: any, res: any): import('./src/server/accountStore').AccountRow | null {
+    const account = resolveAccount(req);
+    if (!account) {
+        res.status(401).json({ error: 'auth-required' });
+        return null;
+    }
+    if (!isAdminAccount(account)) {
+        res.status(403).json({ error: 'forbidden', reason: 'admin only' });
+        return null;
+    }
+    return account;
+}
+
+function setTrackStatus(id: string, status: string, rejectReason?: string): any | null {
+    const track = readTrackFile(id);
+    if (!track) return null;
+    track.status = status;
+    track.rejectReason = rejectReason;
+    track.moderatedAt = Date.now();
+    const dest = trackPath(id);
+    if (!dest) return null;
+    fs.writeFileSync(dest, JSON.stringify(track));
+    return track;
+}
+
+// Any signed-in player can report an approved track; 3 distinct
+// reporters quarantine it back to pending (top of the admin queue).
+const REPORT_QUARANTINE_THRESHOLD = 3;
+
+app.post('/tracks/:id/report', (req: any, res: any) => {
+    const account = resolveAccount(req);
+    if (!account) return res.status(401).json({ error: 'auth-required', reason: 'sign in to report tracks' });
+    const track = readTrackFile(req.params.id);
+    if (!track) return res.status(404).json({ error: 'not found' });
+    if (track.accountId === account.id) {
+        return res.status(400).json({ error: 'invalid', reason: "you can't report your own track" });
+    }
+    const count = accountStore.addReport(req.params.id, account.id, Date.now());
+    const status = typeof track.status === 'string' ? track.status : 'approved';
+    let quarantined = false;
+    if (count >= REPORT_QUARANTINE_THRESHOLD && status === 'approved') {
+        setTrackStatus(req.params.id, 'pending');
+        quarantined = true;
+    }
+    res.json({ ok: true, reports: count, quarantined });
+});
+
+app.get('/admin/tracks', (req: any, res: any) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+        const entries = fs.readdirSync(TRACKS_DIR).filter((f: string) => f.endsWith('.json'));
+        const items = entries.map((file: string) => {
+            try {
+                const parsed = JSON.parse(fs.readFileSync(path.join(TRACKS_DIR, file), 'utf8'));
+                const status = typeof parsed.status === 'string' ? parsed.status : 'approved';
+                return {
+                    id: parsed.id,
+                    name: parsed.name,
+                    status,
+                    rejectReason: parsed.rejectReason,
+                    accountId: parsed.accountId ?? '',
+                    authorName: parsed.authorName ?? '',
+                    createdAt: parsed.createdAt,
+                    updatedAt: parsed.updatedAt,
+                    reports: accountStore.reportCount(parsed.id),
+                    sizeBytes: fs.statSync(path.join(TRACKS_DIR, file)).size,
+                };
+            } catch {
+                return null;
+            }
+        }).filter((x: any) => x !== null);
+        // Pending first (reported ones on top), then rejected, then approved.
+        const rank: Record<string, number> = { pending: 0, rejected: 1, approved: 2 };
+        items.sort((a: any, b: any) =>
+            (rank[a.status] ?? 3) - (rank[b.status] ?? 3)
+            || b.reports - a.reports
+            || (b.updatedAt || 0) - (a.updatedAt || 0));
+        res.json({ tracks: items });
+    } catch (err) {
+        console.error('admin list failed', err);
+        res.status(500).json({ error: 'list failed' });
+    }
+});
+
+app.post('/admin/tracks/:id/approve', (req: any, res: any) => {
+    if (!requireAdmin(req, res)) return;
+    const track = setTrackStatus(req.params.id, 'approved');
+    if (!track) return res.status(404).json({ error: 'not found' });
+    res.json({ ok: true });
+});
+
+app.post('/admin/tracks/:id/reject', (req: any, res: any) => {
+    if (!requireAdmin(req, res)) return;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 200) : '';
+    const track = setTrackStatus(req.params.id, 'rejected', reason || 'rejected by moderator');
+    if (!track) return res.status(404).json({ error: 'not found' });
+    res.json({ ok: true });
+});
+
+app.post('/admin/accounts/:accountId/ban', (req: any, res: any) => {
+    if (!requireAdmin(req, res)) return;
+    const ok = accountStore.ban(req.params.accountId, Date.now());
+    if (!ok) return res.status(404).json({ error: 'not found' });
+    res.json({ ok: true });
+});
+
+// E56.3 — minimal self-contained admin page (no game-bundle coupling).
+// Auth: the login cookie (same-origin) or a bearer token pasted once
+// (kept in sessionStorage).
+app.get('/admin', (_req: any, res: any) => {
+    res.type('html').send(`<!doctype html><meta charset="utf-8"><title>SwayTrace moderation</title>
+<style>
+ body{font:14px monospace;background:#111;color:#ddd;max-width:900px;margin:24px auto;padding:0 12px}
+ table{border-collapse:collapse;width:100%} td,th{border-bottom:1px solid #333;padding:6px;text-align:left}
+ button{font:inherit;margin-right:6px;cursor:pointer} .pending{color:#fd6} .rejected{color:#f66} .approved{color:#6f6}
+</style>
+<h2>SwayTrace moderation queue</h2><div id="status">loading…</div><table id="tbl"></table>
+<script>
+const token = sessionStorage.getItem('admintoken') || '';
+const H = token ? {authorization:'Bearer '+token} : {};
+async function load(){
+  const res = await fetch('/admin/tracks',{headers:H});
+  if(res.status===401||res.status===403){
+    const t = prompt('Admin bearer token (from ?authToken after login):');
+    if(t){sessionStorage.setItem('admintoken',t);location.reload();}
+    document.getElementById('status').textContent='not authorized';return;
+  }
+  const body = await res.json();
+  document.getElementById('status').textContent = body.tracks.length+' tracks';
+  const rows = body.tracks.map(t=>'<tr><td class="'+t.status+'">'+t.status+(t.reports?' ⚑'+t.reports:'')+'</td>'
+    +'<td>'+t.name+'</td><td>'+(t.authorName||'anon')+'</td><td>'+Math.round(t.sizeBytes/1024)+'k</td>'
+    +'<td><a href="/?track='+t.id+'" target="_blank">view</a></td>'
+    +'<td><button onclick="act(\\''+t.id+'\\',\\'approve\\')">approve</button>'
+    +'<button onclick="act(\\''+t.id+'\\',\\'reject\\')">reject</button>'
+    +(t.accountId?'<button onclick="ban(\\''+t.accountId+'\\')">ban author</button>':'')+'</td></tr>');
+  document.getElementById('tbl').innerHTML='<tr><th>status</th><th>name</th><th>author</th><th>size</th><th></th><th></th></tr>'+rows.join('');
+}
+async function act(id,what){
+  const reason = what==='reject' ? (prompt('Reject reason:')||'') : '';
+  await fetch('/admin/tracks/'+id+'/'+what,{method:'POST',headers:{...H,'content-type':'application/json'},body:JSON.stringify({reason})});
+  load();
+}
+async function ban(accountId){
+  if(!confirm('Ban this account? Their logins are blocked.'))return;
+  await fetch('/admin/accounts/'+accountId+'/ban',{method:'POST',headers:H});
+  load();
+}
+load();
+</script>`);
 });
 
 // --- Sessions (E28) ---

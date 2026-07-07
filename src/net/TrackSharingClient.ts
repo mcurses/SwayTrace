@@ -1,5 +1,6 @@
 import { TrackBundle } from "../editor/EditorState";
 import { getSessionId } from "./SessionId";
+import { authHeaders } from "./AuthClient";
 
 /**
  * Client for the server's /tracks REST endpoints (added in E05).
@@ -56,19 +57,29 @@ export async function fetchSharedTrack(serverId: string): Promise<TrackBundle | 
     }
 }
 
-export async function publishSharedTrack(bundle: TrackBundle): Promise<{ id: string; url: string; reason?: string } | null> {
+export async function publishSharedTrack(
+    bundle: TrackBundle,
+    options: { previousSharedId?: string } = {},
+): Promise<{ id: string; url: string; status?: string; reason?: string } | null> {
     try {
         // E30.2 — stamp the publisher's per-tab sessionId so the
         // server can store + surface author attribution.
-        const payload = { ...bundle, authorSessionId: getSessionId() };
+        // E56.2 — uploads are account-gated: attach the bearer token;
+        // previousSharedId marks a re-publish of an own track (exempt
+        // from the daily quota, resets moderation to pending).
+        const payload = {
+            ...bundle,
+            authorSessionId: getSessionId(),
+            previousSharedId: options.previousSharedId,
+        };
         const res = await fetch(`${resolveBaseUrl()}/tracks`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...authHeaders() },
             body: JSON.stringify(payload),
         });
         if (!res.ok) {
-            // Surface the server's reason (P090) so the UI can show a
-            // useful toast instead of a generic failure.
+            // Surface the server's reason (P090/E56) so the UI can show
+            // a useful toast instead of a generic failure.
             try {
                 const body = await res.json() as { reason?: string };
                 return { id: '', url: '', reason: body?.reason ?? `HTTP ${res.status}` };
@@ -91,11 +102,15 @@ export interface SharedTrackListItem {
     authorSessionId?: string;
     /** E30.1 — display name joined from the sessions table at list time. */
     authorName?: string;
+    /** E56.3 — present in `mine` mode only: pending | approved | rejected. */
+    status?: string;
+    rejectReason?: string;
 }
 
-export async function listSharedTracks(): Promise<SharedTrackListItem[]> {
+export async function listSharedTracks(options: { mine?: boolean } = {}): Promise<SharedTrackListItem[]> {
     try {
-        const res = await fetch(`${resolveBaseUrl()}/tracks`);
+        const url = options.mine ? `${resolveBaseUrl()}/tracks?mine=1` : `${resolveBaseUrl()}/tracks`;
+        const res = await fetch(url, options.mine ? { headers: authHeaders() } : undefined);
         if (!res.ok) {
             return [];
         }
@@ -103,5 +118,26 @@ export async function listSharedTracks(): Promise<SharedTrackListItem[]> {
     } catch (err) {
         console.error("Failed to list shared tracks", err);
         return [];
+    }
+}
+
+/** E56.3 — report a community track (signed-in players only). */
+export async function reportSharedTrack(serverId: string): Promise<{ ok: boolean; reason?: string }> {
+    try {
+        const res = await fetch(`${resolveBaseUrl()}/tracks/${encodeURIComponent(serverId)}/report`, {
+            method: 'POST',
+            headers: authHeaders(),
+        });
+        if (!res.ok) {
+            try {
+                const body = await res.json() as { reason?: string };
+                return { ok: false, reason: body?.reason ?? `HTTP ${res.status}` };
+            } catch {
+                return { ok: false, reason: `HTTP ${res.status}` };
+            }
+        }
+        return { ok: true };
+    } catch {
+        return { ok: false, reason: 'network error' };
     }
 }

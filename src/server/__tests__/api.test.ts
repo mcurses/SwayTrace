@@ -38,6 +38,10 @@ beforeAll(async () => {
             PORT: String(PORT),
             SWAYTRACE_DATA_DIR: dataDir,
             NODE_ENV: 'test',
+            // E56 — fake auth provider + a deterministic admin.
+            DEV_FAKE_AUTH: '1',
+            ADMIN_DISCORD_IDS: 'modmax',
+            SWAYTRACE_AUTH_SECRET: 'test-secret',
         },
         stdio: 'pipe',
     });
@@ -66,30 +70,46 @@ function rid(): string {
     return Math.random().toString(36).slice(2, 14).padEnd(12, 'x');
 }
 
+/** E56 — login via the fake provider; returns a bearer-token header set. */
+async function fakeLogin(name: string): Promise<{ token: string; accountId: string; H: Record<string, string> }> {
+    const res = await fetch(`${BASE}/auth/fake?name=${encodeURIComponent(name)}&format=json`);
+    if (!res.ok) throw new Error(`fake login failed: ${res.status}`);
+    const body = await res.json() as any;
+    return { token: body.token, accountId: body.account.id, H: { authorization: `Bearer ${body.token}` } };
+}
+
+const VALID_BUNDLE = () => ({
+    version: 1, name: `Track ${rid()}`, mapSize: { width: 100, height: 100 },
+    centerPath: [], defaultWidth: 5, widthProfile: [], resampleN: 10, derived: {},
+});
+
 // ---- P090 hardening assertions (formerly probe 17-server-hardening) ----
 
 describe('P090 input caps', () => {
     it('rejects oversize bundle.centerPath (>2000) with 400 + reason', async () => {
+        const { H } = await fakeLogin(`cap-${rid()}`); // E56 — uploads are account-gated
         const overCap = {
             version: 1, name: 'over', mapSize: { width: 100, height: 100 },
             centerPath: Array.from({ length: 2001 }, (_, i) => ({ id: `n${i}`, x: i, y: 0 })),
             defaultWidth: 80, widthProfile: [1],
             resampleN: 10, derived: {},
         };
-        const res = await fetch(`${BASE}/tracks`, json(overCap));
+        const res = await fetch(`${BASE}/tracks`, { ...json(overCap), headers: { ...json(overCap).headers, ...H } });
         expect(res.status).toBe(400);
         const body = await res.json() as any;
         expect(typeof body.reason).toBe('string');
         expect(body.reason).toMatch(/centerPath/);
     });
 
-    it('accepts a valid small bundle (200)', async () => {
-        const res = await fetch(`${BASE}/tracks`, json({
+    it('accepts a valid small bundle (200) from a signed-in account', async () => {
+        const { H } = await fakeLogin(`ok-${rid()}`);
+        const payload = json({
             version: 1, name: 'small', mapSize: { width: 100, height: 100 },
             centerPath: [{ id: 'n0', x: 0, y: 0 }, { id: 'n1', x: 10, y: 10 }],
             defaultWidth: 80, widthProfile: [1, 1],
             resampleN: 10, derived: {},
-        }));
+        });
+        const res = await fetch(`${BASE}/tracks`, { ...payload, headers: { ...payload.headers, ...H } });
         expect(res.status).toBe(200);
         const body = await res.json() as any;
         expect(typeof body.id).toBe('string');
@@ -173,17 +193,24 @@ describe('E30 track sharing', () => {
         const author = rid();
         await fetch(`${BASE}/session/${author}`, json({ name: 'TestAlice' }));
         const trackName = `t-${rid()}`;
-        const pubRes = await fetch(`${BASE}/tracks`, json({
+        const uploader = `e30-${rid()}`;
+        const { H } = await fakeLogin(uploader); // E56 — account-gated
+        const payload = json({
             version: 1, name: trackName,
             mapSize: { width: 1000, height: 1000 },
             centerPath: [{ id: 'n0', x: 100, y: 100 }, { id: 'n1', x: 200, y: 200 }],
             defaultWidth: 80, widthProfile: [1, 1],
             resampleN: 30, derived: {},
             authorSessionId: author,
-        }));
+        });
+        const pubRes = await fetch(`${BASE}/tracks`, { ...payload, headers: { ...payload.headers, ...H } });
         expect(pubRes.status).toBe(200);
         const { id } = await pubRes.json() as any;
         expect(typeof id).toBe('string');
+
+        // E56.3 — new uploads are pending; approve so the public list shows it.
+        const { H: adminH } = await fakeLogin('modmax');
+        await fetch(`${BASE}/admin/tracks/${id}/approve`, { method: 'POST', headers: adminH });
 
         const listRes = await fetch(`${BASE}/tracks`);
         const list = await listRes.json() as any[];
@@ -191,7 +218,8 @@ describe('E30 track sharing', () => {
         expect(found).toBeTruthy();
         expect(found.name).toBe(trackName);
         expect(found.authorSessionId).toBe(author);
-        expect(found.authorName).toBe('TestAlice');
+        // E56 — the ACCOUNT display name outranks the session-name join.
+        expect(found.authorName).toBe(uploader);
 
         const detailRes = await fetch(`${BASE}/tracks/${id}`);
         const detail = await detailRes.json() as any;
@@ -300,5 +328,133 @@ describe('E54.1 room settings REST', () => {
 
         await fetch(`${BASE}/rooms/${id}/race/abort`, json({ sessionId: host }));
         await fetch(`${BASE}/rooms/${id}/leave`, json({ sessionId: host }));
+    });
+});
+
+// ---- E56 accounts, upload gate, moderation ----
+
+describe('E56 auth + upload gate + moderation', () => {
+    function authedJson(H: Record<string, string>, body: any) {
+        const base = json(body);
+        return { ...base, headers: { ...base.headers, ...H } };
+    }
+
+    it('fake provider issues a token; /auth/me reflects it; logout endpoint exists', async () => {
+        const { H, accountId } = await fakeLogin(`me-${rid()}`);
+        const me = await (await fetch(`${BASE}/auth/me`, { headers: H })).json() as any;
+        expect(me.account.id).toBe(accountId);
+        expect(me.account.admin).toBe(false);
+        const anon = await (await fetch(`${BASE}/auth/me`)).json() as any;
+        expect(anon.account).toBeNull();
+        expect((await fetch(`${BASE}/auth/logout`, { method: 'POST' })).status).toBe(200);
+    });
+
+    it('admin flag set for the allowlisted provider id', async () => {
+        const { H } = await fakeLogin('modmax');
+        const me = await (await fetch(`${BASE}/auth/me`, { headers: H })).json() as any;
+        expect(me.account.admin).toBe(true);
+    });
+
+    it('anonymous upload is rejected with a surfaceable reason (401)', async () => {
+        const res = await fetch(`${BASE}/tracks`, json(VALID_BUNDLE()));
+        expect(res.status).toBe(401);
+        expect(((await res.json()) as any).reason).toMatch(/sign in/i);
+    });
+
+    it('rate limit: third NEW upload in the window → 429; re-publish of own track exempt', async () => {
+        const { H } = await fakeLogin(`quota-${rid()}`);
+        const first = await fetch(`${BASE}/tracks`, authedJson(H, VALID_BUNDLE()));
+        expect(first.status).toBe(200);
+        const { id: firstId } = await first.json() as any;
+        expect((await fetch(`${BASE}/tracks`, authedJson(H, VALID_BUNDLE()))).status).toBe(200);
+
+        const third = await fetch(`${BASE}/tracks`, authedJson(H, VALID_BUNDLE()));
+        expect(third.status).toBe(429);
+        const body = await third.json() as any;
+        expect(body.reason).toMatch(/limit/i);
+        expect(body.retryAfterMs).toBeGreaterThan(0);
+
+        // Re-publishing the FIRST track (own) is exempt and keeps its id.
+        const repub = await fetch(`${BASE}/tracks`,
+            authedJson(H, { ...VALID_BUNDLE(), previousSharedId: firstId }));
+        expect(repub.status).toBe(200);
+        expect(((await repub.json()) as any).id).toBe(firstId);
+    });
+
+    it("re-publishing someone else's track is forbidden (403)", async () => {
+        const { H: aH } = await fakeLogin(`owner-${rid()}`);
+        const created = await (await fetch(`${BASE}/tracks`, authedJson(aH, VALID_BUNDLE()))).json() as any;
+        const { H: bH } = await fakeLogin(`thief-${rid()}`);
+        const res = await fetch(`${BASE}/tracks`,
+            authedJson(bH, { ...VALID_BUNDLE(), previousSharedId: created.id }));
+        expect(res.status).toBe(403);
+    });
+
+    it('moderation lifecycle: pending → invisible → approve → visible; reject with reason', async () => {
+        const { H } = await fakeLogin(`mod-${rid()}`);
+        const up = await (await fetch(`${BASE}/tracks`, authedJson(H, VALID_BUNDLE()))).json() as any;
+        expect(up.status).toBe('pending');
+
+        // Not in the public list while pending; direct fetch still works.
+        const pubList = await (await fetch(`${BASE}/tracks`)).json() as any[];
+        expect(pubList.some((t) => t.id === up.id)).toBe(false);
+        expect((await fetch(`${BASE}/tracks/${up.id}`)).status).toBe(200);
+
+        // Owner sees it via mine=1 with a status badge.
+        const mine = await (await fetch(`${BASE}/tracks?mine=1`, { headers: H })).json() as any[];
+        expect(mine.find((t) => t.id === up.id)?.status).toBe('pending');
+
+        // Non-admin can't moderate.
+        expect((await fetch(`${BASE}/admin/tracks/${up.id}/approve`, { method: 'POST', headers: H })).status).toBe(403);
+
+        // Admin approves → public.
+        const { H: adminH } = await fakeLogin('modmax');
+        expect((await fetch(`${BASE}/admin/tracks/${up.id}/approve`, { method: 'POST', headers: adminH })).status).toBe(200);
+        const afterApprove = await (await fetch(`${BASE}/tracks`)).json() as any[];
+        expect(afterApprove.some((t) => t.id === up.id)).toBe(true);
+
+        // Reject pulls it back out with a reason the owner can see.
+        await fetch(`${BASE}/admin/tracks/${up.id}/reject`, authedJson(adminH, { reason: 'test reject' }));
+        const afterReject = await (await fetch(`${BASE}/tracks`)).json() as any[];
+        expect(afterReject.some((t) => t.id === up.id)).toBe(false);
+        const mine2 = await (await fetch(`${BASE}/tracks?mine=1`, { headers: H })).json() as any[];
+        const row = mine2.find((t) => t.id === up.id);
+        expect(row?.status).toBe('rejected');
+        expect(row?.rejectReason).toBe('test reject');
+    });
+
+    it('3 distinct reports quarantine an approved track; self/duplicate reports rejected', async () => {
+        const { H } = await fakeLogin(`victim-${rid()}`);
+        const up = await (await fetch(`${BASE}/tracks`, authedJson(H, VALID_BUNDLE()))).json() as any;
+        const { H: adminH } = await fakeLogin('modmax');
+        await fetch(`${BASE}/admin/tracks/${up.id}/approve`, { method: 'POST', headers: adminH });
+
+        // Self-report rejected.
+        expect((await fetch(`${BASE}/tracks/${up.id}/report`, { method: 'POST', headers: H })).status).toBe(400);
+
+        const r1 = await fakeLogin(`rep1-${rid()}`);
+        const r2 = await fakeLogin(`rep2-${rid()}`);
+        const r3 = await fakeLogin(`rep3-${rid()}`);
+        await fetch(`${BASE}/tracks/${up.id}/report`, { method: 'POST', headers: r1.H });
+        // Duplicate from the same reporter doesn't advance the count.
+        const dup = await (await fetch(`${BASE}/tracks/${up.id}/report`, { method: 'POST', headers: r1.H })).json() as any;
+        expect(dup.reports).toBe(1);
+        await fetch(`${BASE}/tracks/${up.id}/report`, { method: 'POST', headers: r2.H });
+        const third = await (await fetch(`${BASE}/tracks/${up.id}/report`, { method: 'POST', headers: r3.H })).json() as any;
+        expect(third.reports).toBe(3);
+        expect(third.quarantined).toBe(true);
+        const pubList = await (await fetch(`${BASE}/tracks`)).json() as any[];
+        expect(pubList.some((t) => t.id === up.id)).toBe(false);
+    });
+
+    it('banned accounts cannot log in again or upload', async () => {
+        const name = `banme-${rid()}`;
+        const { H, accountId } = await fakeLogin(name);
+        const { H: adminH } = await fakeLogin('modmax');
+        expect((await fetch(`${BASE}/admin/accounts/${accountId}/ban`, { method: 'POST', headers: adminH })).status).toBe(200);
+        // Existing token is dead…
+        expect((await fetch(`${BASE}/tracks`, authedJson(H, VALID_BUNDLE()))).status).toBe(401);
+        // …and a fresh login is refused.
+        expect((await fetch(`${BASE}/auth/fake?name=${encodeURIComponent(name)}&format=json`)).status).toBe(403);
     });
 });

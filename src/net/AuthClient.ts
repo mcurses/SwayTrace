@@ -1,0 +1,110 @@
+/**
+ * E56 — client side of the account system. Accounts gate UPLOADS only;
+ * everything else works anonymously.
+ *
+ * Token lifecycle: the OAuth callback redirects back to the app with
+ * `?authToken=<signed>`; we stash it in localStorage and strip the URL.
+ * Requests attach it as `Authorization: Bearer` (works across the dev
+ * :9000 → :3000 origin split; see server authService for the design).
+ */
+
+const TOKEN_KEY = 'swaytrace.authToken';
+
+export interface AccountInfo {
+    id: string;
+    provider: string;
+    displayName: string;
+    avatarUrl: string;
+    admin: boolean;
+}
+
+function resolveBaseUrl(): string {
+    if (typeof location === 'undefined') return 'http://localhost:3000';
+    switch (location.hostname) {
+        case 'localhost':
+        case '127.0.0.1':
+            return 'http://localhost:3000';
+        case 'cars.puhoy.net':
+            return 'https://cars.puhoy.net';
+        default:
+            return `${location.protocol}//${location.host}`;
+    }
+}
+
+export function getAuthToken(): string | null {
+    try {
+        return localStorage.getItem(TOKEN_KEY);
+    } catch {
+        return null;
+    }
+}
+
+export function setAuthToken(token: string | null): void {
+    try {
+        if (token) localStorage.setItem(TOKEN_KEY, token);
+        else localStorage.removeItem(TOKEN_KEY);
+    } catch { /* storage unavailable */ }
+}
+
+export function authHeaders(): Record<string, string> {
+    const token = getAuthToken();
+    return token ? { authorization: `Bearer ${token}` } : {};
+}
+
+/**
+ * Page-load bootstrap: pick up ?authToken / ?authError from the OAuth
+ * redirect, persist the token, and strip the params from the URL.
+ */
+export function bootstrapAuthFromUrl(): { token: string | null; error: string | null } {
+    if (typeof window === 'undefined') return { token: null, error: null };
+    let token: string | null = null;
+    let error: string | null = null;
+    try {
+        const params = new URLSearchParams(window.location.search);
+        token = params.get('authToken');
+        error = params.get('authError');
+        if (token || error) {
+            params.delete('authToken');
+            params.delete('authError');
+            const rest = params.toString();
+            const clean = `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`;
+            window.history.replaceState(null, '', clean);
+        }
+        if (token) setAuthToken(token);
+    } catch { /* ignore malformed URLs */ }
+    return { token, error };
+}
+
+export async function fetchMe(): Promise<AccountInfo | null> {
+    try {
+        const res = await fetch(`${resolveBaseUrl()}/auth/me`, { headers: authHeaders() });
+        if (!res.ok) return null;
+        const body = await res.json() as { account: AccountInfo | null };
+        return body.account;
+    } catch {
+        return null;
+    }
+}
+
+export function loginUrl(provider: string): string {
+    const origin = typeof location !== 'undefined' ? location.origin : '';
+    return `${resolveBaseUrl()}/auth/${provider}?return=${encodeURIComponent(origin)}`;
+}
+
+export async function fetchProviders(): Promise<string[]> {
+    try {
+        const res = await fetch(`${resolveBaseUrl()}/auth/providers`);
+        if (!res.ok) return [];
+        const body = await res.json() as { providers?: string[] };
+        return Array.isArray(body.providers) ? body.providers : [];
+    } catch {
+        return [];
+    }
+}
+
+export async function logout(): Promise<void> {
+    setAuthToken(null);
+    try {
+        await fetch(`${resolveBaseUrl()}/auth/logout`, { method: 'POST' });
+    } catch { /* cookie clear is best-effort */ }
+}
