@@ -11,13 +11,13 @@
     "id": "A2-host-changes-joiner-follows",
     "pass": true,
     "detail": {
-      "p1Track": "shared_jch84vwnff",
-      "p2Track": "shared_jch84vwnff",
+      "p1Track": "custom_rampsteep",
+      "p2Track": "custom_rampsteep",
       "debugTracks": {
-        "p1LocalTrack": "shared_jch84vwnff",
-        "p1OutboundTrack": "shared_jch84vwnff",
-        "p2LocalTrack": "shared_jch84vwnff",
-        "p2OutboundTrack": "shared_jch84vwnff"
+        "p1LocalTrack": "custom_rampsteep",
+        "p1OutboundTrack": "custom_rampsteep",
+        "p2LocalTrack": "custom_rampsteep",
+        "p2OutboundTrack": "custom_rampsteep"
       }
     }
   },
@@ -42,16 +42,18 @@
     "detail": {
       "board": [
         {
-          "sessionId": "af6jaim9lfos8i2z",
+          "sessionId": "2q3989oi2j1iyxja",
           "playerName": "",
           "bestMs": 28000,
-          "updatedAt": 1783375801197
+          "updatedAt": 1783423925637,
+          "carType": "hoonivan"
         },
         {
-          "sessionId": "8wr3yxuxixd3iysd",
+          "sessionId": "0hftt06qebektfjo",
           "playerName": "",
           "bestMs": 32000,
-          "updatedAt": 1783375800256
+          "updatedAt": 1783423925030,
+          "carType": "default"
         }
       ]
     }

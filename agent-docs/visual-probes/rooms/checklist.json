@@ -11,7 +11,7 @@
     "id": "T2-join-shares-vision",
     "pass": true,
     "detail": {
-      "roomId": "mkj09e92shnd",
+      "roomId": "5i36j7dn3rwc",
       "joined": true,
       "seenByP1": 1,
       "seenByP2": 1
@@ -29,8 +29,8 @@
     "id": "T4-host-leaves-migrates",
     "pass": true,
     "detail": {
-      "p2RoomId": "mkj09e92shnd",
-      "expectedRoom": "mkj09e92shnd",
+      "p2RoomId": "5i36j7dn3rwc",
+      "expectedRoom": "5i36j7dn3rwc",
       "p2IsHost": true
     }
   }

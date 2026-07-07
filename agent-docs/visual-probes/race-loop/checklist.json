@@ -1,5 +1,5 @@
 {
-  "at": "2026-07-06T22:52:17.928Z",
+  "at": "2026-07-07T11:44:24.736Z",
   "raceMs": 12000,
   "asserts": [
     {
@@ -7,8 +7,8 @@
       "pass": true,
       "detail": {
         "started": true,
-        "cdAMs": 107,
-        "cdBMs": 108
+        "cdAMs": 56,
+        "cdBMs": 57
       }
     },
     {
@@ -16,7 +16,7 @@
       "pass": true,
       "detail": {
         "frozenDist": 0,
-        "movedDist": 344.169195773339,
+        "movedDist": 344.7179531662955,
         "inputFrozenMid": true,
         "racing": true
       }
@@ -33,12 +33,12 @@
       "pass": true,
       "detail": {
         "resultsA": [
-          "mdoxdynh5cnizwnl:29500",
-          "g35qtzi696ithebd:31000"
+          "7irgespqlx9sfd66:29500",
+          "mdm683o0dgk90irj:31000"
         ],
         "resultsB": [
-          "mdoxdynh5cnizwnl:29500",
-          "g35qtzi696ithebd:31000"
+          "7irgespqlx9sfd66:29500",
+          "mdm683o0dgk90irj:31000"
         ],
         "overlayA": true
       }

@@ -29,6 +29,16 @@ async function pollPage(page, fn, timeoutMs, arg = undefined, intervalMs = 100) 
     return null;
 }
 
+/** JS-dispatch click by testid — robust against the menu's 1s re-render. */
+async function jsClick(page, testid, timeoutMs = 4000) {
+    return pollPage(page, (id) => {
+        const el = document.querySelector(`[data-testid="${id}"]`);
+        if (!el) return null;
+        el.click();
+        return true;
+    }, timeoutMs, testid, 150);
+}
+
 export async function run({ page, outDir, browser }) {
     const subdir = path.join(outDir, 'ui-consolidation');
     await mkdir(subdir, { recursive: true });
@@ -72,26 +82,33 @@ export async function run({ page, outDir, browser }) {
     const m2Pass = !!menuOpened && playTabActive && !!menuClosed;
 
     // ---- M3: sections work ----
-    await page.keyboard.press('Escape');
+    // Open deterministically via the event (Escape can race a mid-close
+    // menu); use JS-dispatch clicks/fills — the menu re-renders on the
+    // 1s room poll + thumbnail loads, so Playwright auto-wait hangs.
+    await page.evaluate(() => window.__SWAYTRACE_AGENT__.game.eventBus.emit('ui:openMenu', { tab: 'play' }));
     await pollPage(page, () => (document.querySelector('[data-testid="main-menu"]') ? true : null), 2000);
 
-    // Play: host a room from inside the menu.
-    await page.fill('[data-testid="main-menu"] input[placeholder="Room name"]', 'Menu Room');
-    await page.click('[data-testid="main-menu"] button:has-text("Host")');
+    // Play: one-click host from inside the menu (name optional now).
+    await jsClick(page, 'host-button');
     const hosted = await pollPage(page, () =>
         (window.__SWAYTRACE_AGENT__.isRoomHost() ? true : null), 4000);
 
     // Tracks: manager content renders.
-    await page.click('[data-testid="menu-tab-tracks"]');
+    await jsClick(page, 'menu-tab-tracks');
     const tracksShown = await pollPage(page, () =>
         (document.querySelector('[data-testid="main-menu"] input[placeholder="Search tracks..."]') ? true : null), 4000);
     await page.screenshot({ path: path.join(subdir, 'menu-tracks.png') });
 
     // Garage: car cards + rename.
-    await page.click('[data-testid="menu-tab-garage"]');
+    await jsClick(page, 'menu-tab-garage');
     const garageShown = await pollPage(page, () =>
         (document.querySelectorAll('[data-testid^="car-card-"]').length >= 2 ? true : null), 4000);
-    await page.fill('[data-testid="garage-section"] input[maxlength="8"]', 'MenuName');
+    await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="garage-section"] input[maxlength="8"]');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(el, 'MenuName');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     const renamed = await pollPage(page, () => {
         const lp = window.__SWAYTRACE_AGENT__.game.playerManager.getLocalPlayer();
         return lp?.name === 'MenuName' ? true : null;
@@ -116,7 +133,7 @@ export async function run({ page, outDir, browser }) {
     // ---- M5: editor button enters the editor ----
     await page.keyboard.press('Escape');
     await pollPage(page, () => (document.querySelector('[data-testid="main-menu"]') ? true : null), 2000);
-    await page.click('[data-testid="menu-open-editor"]');
+    await jsClick(page, 'menu-open-editor');
     const editorEntered = await pollPage(page, () =>
         (window.__SWAYTRACE_AGENT__.isInBuildMode() ? true : null), 4000);
     // Esc must NOT reopen the menu while in the editor.
