@@ -1,11 +1,11 @@
 {
-  "at": "2026-07-07T11:44:28.712Z",
+  "at": "2026-07-07T11:55:23.226Z",
   "asserts": [
     {
       "id": "A1-token-bootstrap-name-claim",
       "pass": true,
       "detail": {
-        "account": "probe-mrakzzmz",
+        "account": "probe-mraldzou",
         "claimedName": "probe-mr",
         "urlStripped": true
       }
@@ -21,7 +21,7 @@
       "id": "A3-publish-pending-hidden",
       "pass": true,
       "detail": {
-        "publishedId": "shared_abxuus00jy",
+        "publishedId": "shared_z52b6fe1uy",
         "minePending": true,
         "hiddenFromPublic": true
       }
@@ -30,7 +30,7 @@
       "id": "A4-approve-community-visible",
       "pass": true,
       "detail": {
-        "serverId": "abxuus00jy"
+        "serverId": "z52b6fe1uy"
       }
     },
     {
