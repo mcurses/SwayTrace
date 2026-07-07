@@ -743,8 +743,13 @@ async function load(){
   }
   const body = await res.json();
   document.getElementById('status').textContent = body.tracks.length+' tracks';
+  // E58 — escape user-controlled fields (track name, OAuth displayName)
+  // before injecting into innerHTML: a track named
+  // "<img src=x onerror=...>" would otherwise run script in the
+  // moderator's browser (stored XSS on the admin surface).
+  const esc = (s)=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const rows = body.tracks.map(t=>'<tr><td class="'+t.status+'">'+t.status+(t.reports?' ⚑'+t.reports:'')+'</td>'
-    +'<td>'+t.name+'</td><td>'+(t.authorName||'anon')+'</td><td>'+Math.round(t.sizeBytes/1024)+'k</td>'
+    +'<td>'+esc(t.name)+'</td><td>'+esc(t.authorName||'anon')+'</td><td>'+Math.round(t.sizeBytes/1024)+'k</td>'
     +'<td><a href="/?track='+t.id+'" target="_blank">view</a></td>'
     +'<td><button onclick="act(\\''+t.id+'\\',\\'approve\\')">approve</button>'
     +'<button onclick="act(\\''+t.id+'\\',\\'reject\\')">reject</button>'

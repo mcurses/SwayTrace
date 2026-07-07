@@ -447,6 +447,25 @@ describe('E56 auth + upload gate + moderation', () => {
         expect(pubList.some((t) => t.id === up.id)).toBe(false);
     });
 
+    it('admin page HTML-escapes user-controlled fields (stored-XSS guard)', async () => {
+        const { H } = await fakeLogin(`xss-${rid()}`);
+        const evil = '<img src=x onerror=alert(1)>';
+        const up = await (await fetch(`${BASE}/tracks`, authedJson(H, { ...VALID_BUNDLE(), name: evil }))).json() as any;
+        expect(up.status).toBe('pending');
+        // The /admin page must ship the escaper and call it on the
+        // user-controlled fields (name + OAuth displayName), so no raw
+        // "<img" from data ever reaches innerHTML.
+        const adminHtml = await (await fetch(`${BASE}/admin`)).text();
+        expect(adminHtml).toMatch(/const esc\s*=/);
+        expect(adminHtml).toContain('esc(t.name)');
+        expect(adminHtml).toContain('esc(t.authorName');
+        // The admin JSON still returns the raw name — escaping is the
+        // render layer's job, not the store's.
+        const { H: adminH } = await fakeLogin('modmax');
+        const list = await (await fetch(`${BASE}/admin/tracks`, { headers: adminH })).json() as any;
+        expect(list.tracks.some((t: any) => t.id === up.id && t.name === evil)).toBe(true);
+    });
+
     it('banned accounts cannot log in again or upload', async () => {
         const name = `banme-${rid()}`;
         const { H, accountId } = await fakeLogin(name);
