@@ -11,6 +11,17 @@ module.exports = {
             env: {
                 NODE_ENV: 'production',
                 PORT: 3001,
+                // E56 — OAuth + admin. Fill these on the host (do NOT
+                // commit real secrets); the server warns + falls back to
+                // a per-boot auth secret if SWAYTRACE_AUTH_SECRET is
+                // unset (logins then reset on every restart).
+                // SWAYTRACE_AUTH_SECRET: '<64+ random hex>',
+                // DISCORD_CLIENT_ID: '<from the Discord developer portal>',
+                // DISCORD_CLIENT_SECRET: '<from the Discord developer portal>',
+                // ADMIN_DISCORD_IDS: '<your Discord user id>',
+                // Optional GitHub provider:
+                // GITHUB_CLIENT_ID: '', GITHUB_CLIENT_SECRET: '',
+                // SWAYTRACE_PUBLIC_URL: 'https://cars.puhoy.net',
             },
             // Restart on crash, give it a beat between attempts.
             autorestart: true,
