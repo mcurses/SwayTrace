@@ -1,0 +1,59 @@
+{
+  "at": "2026-07-07T10:50:22.733Z",
+  "asserts": [
+    {
+      "id": "M1-lean-landing",
+      "pass": true,
+      "detail": {
+        "menuOpen": false,
+        "gearGone": true,
+        "oldSessionPopoverGone": true,
+        "roomBadge": true,
+        "canvas": true
+      }
+    },
+    {
+      "id": "M2-esc-toggles",
+      "pass": true,
+      "detail": {
+        "menuOpened": true,
+        "playTabActive": true,
+        "menuClosed": true
+      }
+    },
+    {
+      "id": "M3-sections-work",
+      "pass": true,
+      "detail": {
+        "hosted": true,
+        "tracksShown": true,
+        "garageShown": true,
+        "renamed": true
+      }
+    },
+    {
+      "id": "M4-deep-link-tracks",
+      "pass": true,
+      "detail": {
+        "deepLink": true
+      }
+    },
+    {
+      "id": "M5-editor-button",
+      "pass": true,
+      "detail": {
+        "editorEntered": true,
+        "menuStaysClosedInEditor": true
+      }
+    },
+    {
+      "id": "M6-mobile-hamburger-menu",
+      "pass": true,
+      "detail": {
+        "hamburger": true,
+        "opened": true,
+        "editorHidden": true
+      }
+    }
+  ]
+}

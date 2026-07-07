@@ -1,11 +1,11 @@
 {
-  "at": "2026-07-07T10:33:04.805Z",
+  "at": "2026-07-07T10:47:19.662Z",
   "asserts": [
     {
       "id": "U1-settings-pushed",
       "pass": true,
       "detail": {
-        "settingsPushMs": 10,
+        "settingsPushMs": 4,
         "joinerSeesSettings": true
       }
     },
@@ -13,7 +13,7 @@
       "id": "U2-join-by-link",
       "pass": true,
       "detail": {
-        "roomId": "sh283gnurmli",
+        "roomId": "ieei1xq01d3u",
         "cInRoom": true
       }
     },
@@ -22,13 +22,13 @@
       "pass": true,
       "detail": {
         "listRow": {
-          "id": "sh283gnurmli",
+          "id": "ieei1xq01d3u",
           "name": "Probe36 UX",
-          "hostSessionId": "9nwpfwlxl3vtk9id",
+          "hostSessionId": "cblfj07zewtn1xdm",
           "hostName": "",
           "currentTrackId": "custom_rampeval",
           "participantCount": 3,
-          "createdAt": 1783420384108,
+          "createdAt": 1783421238984,
           "isPublic": true,
           "settings": {
             "raceDurationMs": 60000,

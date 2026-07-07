@@ -7,6 +7,8 @@ import EventBus from "./EventBus";
 
 export interface GameEvents {
   "ui:toggleEditor": void;
+  // E57.1 — open THE menu (optionally at a specific tab).
+  "ui:openMenu": { tab?: string } | void;
   "ui:openTrackManager": { trackId?: string; source?: string } | void;
   "ui:closeTrackManager": void;
   "editor:requestPlay": void;

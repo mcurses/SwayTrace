@@ -1,0 +1,144 @@
+import React, { useEffect, useState } from 'react';
+import { Button, Modal, Tabs } from '@mantine/core';
+import { MountDeps } from './mount';
+import SessionPanel from './components/SessionPanel';
+import LeaderboardPanel from './components/LeaderboardPanel';
+import GarageSection from './components/GarageSection';
+import { TrackManagerContent } from './TrackManagerOverlay';
+import { GameEventBus } from '../runtime/events/GameEvents';
+import { isTouchDevice } from '../runtime/MobileEnv';
+
+/**
+ * E57.1 — THE menu. One overlay with Play / Tracks / Garage sections
+ * and a first-class Editor action, replacing the scattered set (gear
+ * popover, standalone session popover, separate track-manager modal,
+ * bespoke mobile drawer). Never auto-opens: instant drive stays the
+ * landing experience; Esc (outside the editor) or the corner buttons
+ * summon it.
+ */
+
+export type MenuTab = 'play' | 'tracks' | 'garage';
+
+export default function MainMenu(props: MountDeps & { lockedCar: string | null }) {
+    const [opened, setOpened] = useState(false);
+    const [tab, setTab] = useState<MenuTab>('play');
+    const [mode, setMode] = useState<string>('play'); // mirrors mode:changed
+
+    const events = props.events as GameEventBus;
+    const mobile = isTouchDevice();
+
+    useEffect(() => {
+        const offs = [
+            events.on('ui:openMenu' as any, (ev: any) => {
+                setTab((ev?.tab as MenuTab) ?? 'play');
+                setOpened(true);
+            }),
+            // Legacy deep links (editor export, T hotkey) land on Tracks.
+            events.on('ui:openTrackManager', () => {
+                setTab('tracks');
+                setOpened(true);
+            }),
+            events.on('ui:closeTrackManager', () => setOpened(false)),
+            events.on('mode:changed', (ev) => setMode(String(ev.mode ?? 'play'))),
+        ];
+        return () => { offs.forEach((off) => off()); };
+    }, [events]);
+
+    // Esc toggles the menu in play mode only (the editor owns its keys;
+    // typing in inputs is unaffected because Esc doesn't edit text).
+    useEffect(() => {
+        function onKey(e: KeyboardEvent) {
+            if (e.key !== 'Escape') return;
+            if (mode !== 'play') return;
+            setOpened((o) => !o);
+        }
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [mode]);
+
+    const close = () => setOpened(false);
+
+    return (
+        <Modal
+            opened={opened}
+            onClose={close}
+            title="SwayTrace"
+            size="xl"
+            fullScreen={mobile}
+            withCloseButton
+            closeOnEscape={false} // the window listener below owns Esc (both directions)
+            styles={{
+                content: mobile
+                    ? { maxWidth: '100vw', maxHeight: '100vh', height: '100vh', background: 'var(--mantine-color-dark-7)' }
+                    : { maxWidth: '90vw', maxHeight: '85vh', background: 'var(--mantine-color-dark-7)' },
+                body: { padding: 0, overflowY: 'auto', background: 'var(--mantine-color-dark-7)', color: '#fff' },
+                header: { background: 'var(--mantine-color-dark-7)', color: '#fff' },
+                title: { fontWeight: 700 },
+            }}
+        >
+            <div data-testid="main-menu">
+                <Tabs value={tab} onChange={(v) => { if (v) setTab(v as MenuTab); }} keepMounted={false}>
+                    <Tabs.List style={{ padding: '0 1rem' }}>
+                        <Tabs.Tab value="play" data-testid="menu-tab-play">Play</Tabs.Tab>
+                        <Tabs.Tab value="tracks" data-testid="menu-tab-tracks">Tracks</Tabs.Tab>
+                        <Tabs.Tab value="garage" data-testid="menu-tab-garage">Garage</Tabs.Tab>
+                        {!mobile && (
+                            <Button
+                                size="xs"
+                                color="blue"
+                                ml="auto"
+                                my={6}
+                                mr="1rem"
+                                data-testid="menu-open-editor"
+                                onClick={() => { close(); props.actions.toggleEditor(); }}
+                            >
+                                Open editor
+                            </Button>
+                        )}
+                    </Tabs.List>
+
+                    <Tabs.Panel value="play" style={{ padding: '1rem' }}>
+                        <SessionPanel
+                            controller={props.roomController ?? null}
+                            client={props.sessionClient ?? null}
+                            visible
+                            inline
+                            currentTrackName={props.session?.trackName}
+                            publishCurrentTrackIfLocal={props.publishCurrentTrackIfLocal}
+                            events={events}
+                            carTypes={props.carTypes}
+                        />
+                        {mobile && (
+                            <div style={{ marginTop: 12 }}>
+                                <LeaderboardPanel trackName={props.session.trackName} visible />
+                            </div>
+                        )}
+                    </Tabs.Panel>
+
+                    <Tabs.Panel value="tracks">
+                        <TrackManagerContent
+                            currentTrack={props.session.trackName}
+                            actions={{
+                                loadTrack: props.actions.loadTrack,
+                                openEditor: (trackId?: string) => {
+                                    close();
+                                    props.actions.openEditor(trackId);
+                                },
+                            }}
+                            onClose={close}
+                        />
+                    </Tabs.Panel>
+
+                    <Tabs.Panel value="garage" style={{ padding: '1rem' }}>
+                        <GarageSection
+                            session={props.session}
+                            carTypes={props.carTypes}
+                            actions={props.actions}
+                            lockedCar={props.lockedCar}
+                        />
+                    </Tabs.Panel>
+                </Tabs>
+            </div>
+        </Modal>
+    );
+}

@@ -82,13 +82,14 @@ export async function run({ outDir, browser }) {
     const urlStripped = await page.evaluate(() => !window.location.search.includes('authToken'));
     const a1Pass = auth?.displayName === runTag && !!claimedName && urlStripped;
 
-    // ---- A2: account section in the gear popover ----
-    await page.click('[aria-label="Open player settings"]');
+    // ---- A2: account section in the menu's Garage tab (E57) ----
+    await page.keyboard.press('Escape'); // opens MainMenu in play mode
+    await page.click('[data-testid="menu-tab-garage"]');
     const accountShown = await pollPage(page, (want) => {
         const el = document.querySelector('[data-testid="account-name"]');
         return el && el.textContent === want ? true : null;
     }, 3000, runTag);
-    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape'); // close the menu again
     const a2Pass = !!accountShown;
 
     // ---- A3: real publish path → pending, hidden from community ----

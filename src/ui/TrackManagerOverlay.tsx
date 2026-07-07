@@ -1,6 +1,5 @@
 import React, {useState, useEffect, useMemo, forwardRef} from 'react';
 import {
-    Modal,
     TextInput,
     Select,
     Button,
@@ -43,8 +42,9 @@ import {getTrackThumb, clearThumbnailCache} from './trackThumbnails';
 import {EDITOR_TO_WORLD_SCALE} from '../config/Scale';
 import {isTouchDevice} from '../runtime/MobileEnv';
 
+// E57.2 — the Modal shell is gone: MainMenu hosts this content in its
+// Tracks tab (mounted only while visible, so no isOpen gating).
 interface TrackManagerProps {
-    isOpen: boolean;
     onClose: () => void;
     currentTrack: string;
     actions: {
@@ -85,7 +85,7 @@ function setCustomTrackOrder(order: string[]): void {
 }
 
 
-export default function TrackManagerOverlay({isOpen, onClose, currentTrack, actions}: TrackManagerProps) {
+export function TrackManagerContent({onClose, currentTrack, actions}: TrackManagerProps) {
     const [tracks, setTracks] = useState<TrackRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
@@ -104,12 +104,10 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
     const [activeTab, setActiveTab] = useState<string>('local');
 
 
-    // Load tracks data
+    // Load tracks data on mount (the menu mounts this tab lazily).
     useEffect(() => {
-        if (!isOpen) return;
-
         loadTracks();
-    }, [isOpen]);
+    }, []);
 
     // Generate thumbnails
     useEffect(() => {
@@ -573,20 +571,6 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
     }
 
 
-    // Keyboard handling
-    useEffect(() => {
-        function handleKeyDown(e: KeyboardEvent) {
-            if (!isOpen) return;
-
-            if (e.key === 'Escape') {
-                onClose();
-            }
-        }
-
-        document.addEventListener('keydown', handleKeyDown);
-        return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [isOpen, onClose]);
-
     const canLoad = selectedRecords.length === 1;
     const canRename = selectedRecords.length === 1 && selectedRecords[0].type === 'custom';
     const canDelete = selectedRecords.some(t => t.type === 'custom');
@@ -596,29 +580,7 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
     const canShare = selectedRecords.length === 1 && selectedRecords[0].type === 'custom';
 
     return (
-        <Modal
-            opened={isOpen}
-            onClose={onClose}
-            title="Track Manager"
-            size="xl"
-            fullScreen={isTouchDevice()}
-            styles={{
-                // P114 — `fullScreen` only takes effect if we don't also
-                // pin maxWidth/maxHeight. On desktop keep the 90vw/90vh
-                // box; on mobile let it fill the viewport (and let the
-                // body scroll internally, not the modal). Force a dark
-                // surface explicitly because Mantine 8 Modal sometimes
-                // renders the body in light tones even when the global
-                // color scheme is dark.
-                content: isTouchDevice()
-                    ? {maxWidth: '100vw', maxHeight: '100vh', height: '100vh', background: 'var(--mantine-color-dark-7)'}
-                    : {maxWidth: '90vw', maxHeight: '90vh', background: 'var(--mantine-color-dark-7)'},
-                body: {padding: 0, overflowY: 'auto', background: 'var(--mantine-color-dark-7)', color: '#fff'},
-                header: {padding: '1rem', background: 'var(--mantine-color-dark-7)', color: '#fff'},
-                title: {color: '#fff', fontWeight: 600},
-                close: {color: '#fff'},
-            }}
-        >
+        <>
             <Tabs value={activeTab} onChange={(v) => {
                 if (!v) return;
                 setActiveTab(v);
@@ -935,6 +897,6 @@ export default function TrackManagerOverlay({isOpen, onClose, currentTrack, acti
                     {notification.message}
                 </Notification>
             )}
-        </Modal>
+        </>
     );
 }

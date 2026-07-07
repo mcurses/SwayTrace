@@ -1,0 +1,63 @@
+import React, { useEffect, useState } from 'react';
+import { ActionIcon, Badge, Button, Group, Text } from '@mantine/core';
+import { IconMenu2 } from '@tabler/icons-react';
+import { RoomController } from '../../net/RoomController';
+import type { RoomSummary } from '../../net/SessionClient';
+import { GameEventBus } from '../../runtime/events/GameEvents';
+import { isTouchDevice } from '../../runtime/MobileEnv';
+
+/**
+ * E57.1 — the always-on corner affordance: session status + the way
+ * into the menu. Replaces the old standalone SessionPanel popover and
+ * the mobile hamburger drawer toggle.
+ */
+export default function RoomBadge({ controller, events }: {
+    controller: RoomController | null;
+    events: GameEventBus | undefined;
+}) {
+    const [room, setRoom] = useState<RoomSummary | null>(controller?.room ?? null);
+    const mobile = isTouchDevice();
+
+    useEffect(() => {
+        if (!controller) return;
+        const iv = window.setInterval(() => setRoom(controller.room), 1000);
+        return () => window.clearInterval(iv);
+    }, [controller]);
+
+    const open = (tab: string) => events?.emit('ui:openMenu' as any, { tab } as any);
+
+    const label = room ? room.name : 'free drive';
+    const detail = room
+        ? `${room.participantCount}/${room.settings?.maxPlayers ?? '–'} players`
+        : 'press Esc for menu';
+
+    if (mobile) {
+        return (
+            <ActionIcon
+                variant="default"
+                size="xl"
+                aria-label="Open menu"
+                data-testid="menu-button"
+                onClick={() => open('play')}
+                style={{ pointerEvents: 'auto' }}
+            >
+                <IconMenu2 size={22} />
+            </ActionIcon>
+        );
+    }
+
+    return (
+        <Button
+            variant="default"
+            size="xs"
+            data-testid="room-badge"
+            onClick={() => open('play')}
+            style={{ pointerEvents: 'auto' }}
+        >
+            <Group gap={6}>
+                <Badge size="xs" color={room ? 'green' : 'gray'}>{label}</Badge>
+                <Text size="xs" c="dimmed">{detail}</Text>
+            </Group>
+        </Button>
+    );
+}

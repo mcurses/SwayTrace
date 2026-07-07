@@ -24,9 +24,11 @@ interface Props {
     events?: GameEventBus | null;
     /** E54.1 — car list for the fixed-car policy dropdown. */
     carTypes?: string[];
+    /** E57.1 — render the body inline (no popover) — MainMenu Play tab. */
+    inline?: boolean;
 }
 
-export default function SessionPanel({ controller, client, visible = true, currentTrackName, publishCurrentTrackIfLocal, events, carTypes = [] }: Props) {
+export default function SessionPanel({ controller, client, visible = true, currentTrackName, publishCurrentTrackIfLocal, events, carTypes = [], inline = false }: Props) {
     const [room, setRoom] = useState<RoomSummary | null>(controller?.room ?? null);
     const [opened, setOpened] = useState(false);
     const [rooms, setRooms] = useState<RoomSummary[]>([]);
@@ -167,6 +169,8 @@ export default function SessionPanel({ controller, client, visible = true, curre
     // overflowed both above and below the 390 px viewport so the host
     // form and room list were literally unreachable.
     const mobile = isTouchDevice();
+    // E57.1 — MainMenu embeds the body inline on desktop too.
+    const inlineMode = mobile || inline;
     const sz = mobile ? 'md' : 'xs';
     const scrollH = mobile ? 200 : 160;
 
@@ -180,18 +184,18 @@ export default function SessionPanel({ controller, client, visible = true, curre
     // Auto-fetch the public-room list on first mount when inlined so
     // the user sees rooms without an extra Refresh tap.
     useEffect(() => {
-        if (mobile && !room) void refreshRooms();
-    }, [mobile]);
+        if (inlineMode && !room) void refreshRooms();
+    }, [inlineMode]);
 
     // E54.3 — auto-refresh the browse list every 5 s while it's visible
     // (popover open on desktop, always inline on mobile) and we're not
     // in a room.
     useEffect(() => {
-        const browsing = !room && (opened || mobile);
+        const browsing = !room && (opened || inlineMode);
         if (!browsing) return;
         const iv = window.setInterval(() => { void refreshRooms(); }, 5000);
         return () => window.clearInterval(iv);
-    }, [room, opened, mobile]);
+    }, [room, opened, inlineMode]);
 
     function raceStatusLabel(r: RoomSummary): string {
         const st = r.raceStatus;
@@ -380,9 +384,8 @@ export default function SessionPanel({ controller, client, visible = true, curre
         </Stack>
     );
 
-    // Mobile: inline body inside the drawer. Header shows the current
-    // session badge so the user can confirm at a glance.
-    if (mobile) {
+    // Inline (MainMenu tab / mobile): body without the popover chrome.
+    if (inlineMode) {
         return (
             <div data-testid="session-panel" style={{ width: '100%' }}>
                 <Group gap={6} mb="xs">

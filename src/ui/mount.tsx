@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
 import AppUI from './AppUI';
-import TrackManagerOverlay from './TrackManagerOverlay';
+import MainMenu from './MainMenu';
 import TouchControls from './components/TouchControls';
 import PortraitHint from './components/PortraitHint';
 import Session from '../components/Session/Session';
@@ -52,17 +52,12 @@ function UIRoot(props: MountDeps & {
   currentScores: Array<{ name: string; best: number; current: number; multiplier: number }>;
   currentHUD: { boost: { charge: number; max: number; active: boolean }; lap: { best: number | null; last: number | null; current: number | null; ghostDelta?: number | null } };
 }) {
-  const [isTrackMgrOpen, setTrackMgrOpen] = useState(false);
-
-  useEffect(() => {
-    const offOpen = props.events.on('ui:openTrackManager', () => setTrackMgrOpen(true));
-    const offClose = props.events.on('ui:closeTrackManager', () => setTrackMgrOpen(false));
-
-    return () => {
-      offOpen();
-      offClose();
-    };
-  }, [props.events]);
+  // E57 — MainMenu owns its own open/tab state (driven by ui:openMenu /
+  // ui:openTrackManager events), replacing the old isTrackMgrOpen here.
+  const carPolicy = (props as any).roomController?.room?.settings?.carPolicy ?? 'any';
+  const lockedCar = typeof carPolicy === 'string' && carPolicy.startsWith('fixed:')
+    ? carPolicy.slice('fixed:'.length)
+    : null;
 
   return (
     // P071 — defaultColorScheme="dark" so Mantine's body-background CSS
@@ -79,18 +74,7 @@ function UIRoot(props: MountDeps & {
       </div>
 
       <div style={{ pointerEvents: 'auto' }}>
-        <TrackManagerOverlay
-          isOpen={isTrackMgrOpen}
-          onClose={() => setTrackMgrOpen(false)}
-          currentTrack={props.session.trackName}
-          actions={{
-            loadTrack: props.actions.loadTrack,
-            openEditor: (trackId?: string) => {
-              props.actions.openEditor(trackId);
-              setTrackMgrOpen(false);
-            }
-          }}
-        />
+        <MainMenu {...props} lockedCar={lockedCar} />
       </div>
       {/* E42.3 — touch overlay above everything else, transparent
           where there's no widget so it doesn't block menu taps.

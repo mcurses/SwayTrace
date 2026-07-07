@@ -6,16 +6,14 @@ import MultiplayerToasts from './components/MultiplayerToasts';
 import ConnectionStatus from './components/ConnectionStatus';
 import RaceHUD from './components/RaceHUD';
 import LeaderboardPanel from './components/LeaderboardPanel';
-import SessionPanel from './components/SessionPanel';
-import PlayerControlsButton from './components/PlayerControlsButton';
-import MobileMenu from './components/MobileMenu';
+import RoomBadge from './components/RoomBadge';
 import { PanelSlot } from './PanelSlot';
 import { isTouchDevice } from '../runtime/MobileEnv';
-// P072 — BoostBar removed from the UI (component file kept in case it
-// comes back). LapHUD merged into HighscorePanel.
-// P076 — BestLapDisplay added as a large always-on best-time readout
-// at the bottom centre; HighscorePanel still carries Best/Last/Current
-// in the corner table.
+// E57 — the scattered chrome (standalone SessionPanel popover, gear
+// PlayerControlsButton, bespoke MobileMenu drawer, separate track-
+// manager modal) is consolidated into MainMenu (mounted in mount.tsx).
+// AppUI keeps only the in-game HUD + the corner affordance into the
+// menu (RoomBadge / hamburger).
 
 interface AppUIProps extends MountDeps {
   visible?: boolean;
@@ -24,8 +22,8 @@ interface AppUIProps extends MountDeps {
 }
 
 export default function AppUI(props: AppUIProps) {
-  // E33.4 — each panel has its own visibility flag now:
-  //   visible (H key)         → SessionPanel + player-controls icon
+  // E33.4 — per-panel visibility flags:
+  //   visible (H key)         → corner chrome (RoomBadge)
   //   highscoreOpen (U key)   → HighscorePanel
   //   leaderboardOpen (L key) → LeaderboardPanel
   // BestLapDisplay + MultiplayerToasts remain always-on.
@@ -33,12 +31,7 @@ export default function AppUI(props: AppUIProps) {
   const highscoreOpen = props.highscoreOpen === true;
   const leaderboardOpen = props.leaderboardOpen === true;
 
-  // E42.4 — on touch devices the SessionPanel + Leaderboard +
-  // PlayerControlsButton + (when open) HighscorePanel move into the
-  // bottom drawer behind a hamburger toggle, freeing the top-left
-  // / top-right corners. BestLapDisplay + MultiplayerToasts stay
-  // always-on at top-center. MiniMap is re-anchored in Game.ts.
-  // E55.1 — the room's fixed-car policy locks the car select.
+  // E55.1 — the room's fixed-car policy (shown by RaceHUD headers).
   const carPolicy = (props as any).roomController?.room?.settings?.carPolicy ?? 'any';
   const lockedCar = typeof carPolicy === 'string' && carPolicy.startsWith('fixed:')
     ? carPolicy.slice('fixed:'.length)
@@ -58,6 +51,14 @@ export default function AppUI(props: AppUIProps) {
     return (
       <>
         {raceHud}
+        <PanelSlot anchor="TL">
+          {chromeVisible && (
+            <RoomBadge
+              controller={(props as any).roomController ?? null}
+              events={props.events as any}
+            />
+          )}
+        </PanelSlot>
         <PanelSlot anchor="TC">
           <BestLapDisplay
             bestLapMs={props.hud.lap?.best ?? null}
@@ -66,26 +67,6 @@ export default function AppUI(props: AppUIProps) {
           <MultiplayerToasts events={props.events as any} />
           <ConnectionStatus events={props.events as any} />
         </PanelSlot>
-        <MobileMenu>
-          <SessionPanel
-            controller={(props as any).roomController ?? null}
-            client={(props as any).sessionClient ?? null}
-            visible={true}
-            currentTrackName={props.session?.trackName}
-            publishCurrentTrackIfLocal={(props as any).publishCurrentTrackIfLocal}
-          carTypes={props.carTypes}
-          events={props.events as any}
-          />
-          <LeaderboardPanel trackName={props.session.trackName} visible={true} />
-          {highscoreOpen && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}
-          <PlayerControlsButton
-            session={props.session}
-            carTypes={props.carTypes}
-            tracks={props.tracks}
-            actions={props.actions}
-            lockedCar={lockedCar}
-          />
-        </MobileMenu>
       </>
     );
   }
@@ -94,15 +75,12 @@ export default function AppUI(props: AppUIProps) {
     <>
       {raceHud}
       <PanelSlot anchor="TL">
-        <SessionPanel
-          controller={(props as any).roomController ?? null}
-          client={(props as any).sessionClient ?? null}
-          visible={chromeVisible}
-          currentTrackName={props.session?.trackName}
-          publishCurrentTrackIfLocal={(props as any).publishCurrentTrackIfLocal}
-          carTypes={props.carTypes}
-          events={props.events as any}
-        />
+        {chromeVisible && (
+          <RoomBadge
+            controller={(props as any).roomController ?? null}
+            events={props.events as any}
+          />
+        )}
       </PanelSlot>
       <PanelSlot anchor="TC">
         <MultiplayerToasts events={props.events as any} />
@@ -120,18 +98,8 @@ export default function AppUI(props: AppUIProps) {
       </PanelSlot>
       <PanelSlot anchor="BR">
         {/* E32.6 — host for the imperative DayCycleHUD (mounted by
-            mountDayCycleHUDIfDebug when ?debug=1). Sits ABOVE the
-            player controls icon via flex-column order. */}
+            mountDayCycleHUDIfDebug when ?debug=1). */}
         <div id="debug-hud-host" />
-        {chromeVisible && (
-          <PlayerControlsButton
-            session={props.session}
-            carTypes={props.carTypes}
-            tracks={props.tracks}
-            actions={props.actions}
-            lockedCar={lockedCar}
-          />
-        )}
       </PanelSlot>
     </>
   );
