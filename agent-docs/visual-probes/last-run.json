@@ -1,11 +1,11 @@
 {
-  "at": "2026-07-07T10:50:22.734Z",
+  "at": "2026-07-07T11:27:38.691Z",
   "results": [
     {
-      "name": "38-main-menu",
+      "name": "39-playtest-journey",
       "pass": true,
-      "message": "6/6 assertions passed",
-      "durationMs": 2682
+      "message": "6/6 assertions passed (drive-ready in 848ms)",
+      "durationMs": 18303
     }
   ]
 }

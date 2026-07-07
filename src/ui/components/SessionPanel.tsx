@@ -88,7 +88,9 @@ export default function SessionPanel({ controller, client, visible = true, curre
         // P115 — double-tap guard. The original code only relied on
         // Mantine's `loading={busy}` button-disabled state, but on
         // touch the tap can register before the React re-render lands.
-        if (!controller || !hostName.trim() || busy) return;
+        if (!controller || busy) return;
+        // E58.1 — hosting must be one click: empty name gets a default.
+        const roomName = hostName.trim() || 'Race room';
         setBusy(true);
         setJoinError(null);
         try {
@@ -100,7 +102,7 @@ export default function SessionPanel({ controller, client, visible = true, curre
             if (publishCurrentTrackIfLocal) {
                 try { trackToUse = await publishCurrentTrackIfLocal(); } catch { /* fall back to currentTrackName */ }
             }
-            const result = await controller.host(hostName.trim(), trackToUse || undefined);
+            const result = await controller.host(roomName, trackToUse || undefined);
             // P115 — only close the form if the server actually
             // confirmed the room creation. Previously a null result
             // closed the popover silently and the user ended up back
@@ -323,13 +325,13 @@ export default function SessionPanel({ controller, client, visible = true, curre
                     <Text size="sm" fw={500}>Host new room</Text>
                     <Group gap={6} wrap="nowrap">
                         <TextInput
-                            placeholder="Room name"
+                            placeholder="Room name (optional)"
                             value={hostName}
                             onChange={(e) => setHostName(e.currentTarget.value)}
                             size={sz}
                             style={{ flex: 1 }}
                         />
-                        <Button size={sz} onClick={handleHost} disabled={!hostName.trim() || busy} loading={busy}>
+                        <Button size={sz} onClick={handleHost} disabled={busy} loading={busy} data-testid="host-button">
                             Host
                         </Button>
                     </Group>

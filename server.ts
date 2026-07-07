@@ -336,6 +336,10 @@ wss.on('connection', (ws, req) => {
                     const raceRoom = roomStore.get(senderRoomId);
                     if (machine && raceRoom
                         && String(lf.trackId ?? '') === raceRoom.currentTrackId) {
+                        // E58.1 — tick first: the 250 ms tick interval
+                        // must not reject a lap that lands right at a
+                        // phase boundary (countdown→racing, racing→results).
+                        machine.tick(Math.floor(perfHooks.now()));
                         const accepted = machine.recordLapFinish({
                             playerId: String(lf.playerId ?? ''),
                             playerName: String(lf.playerName ?? ''),

@@ -1,0 +1,53 @@
+{
+  "at": "2026-07-07T11:27:38.669Z",
+  "asserts": [
+    {
+      "id": "J1-land-and-drive",
+      "pass": true,
+      "detail": {
+        "readyMs": 848,
+        "moved": true
+      }
+    },
+    {
+      "id": "J2-garage-pick-car",
+      "pass": true,
+      "detail": {
+        "carPicked": true
+      }
+    },
+    {
+      "id": "J3-tracks-load",
+      "pass": true,
+      "detail": {
+        "loaded": true
+      }
+    },
+    {
+      "id": "J4-one-click-host",
+      "pass": true,
+      "detail": {
+        "roomId": "b6e94q9vuxuw"
+      }
+    },
+    {
+      "id": "J5-race-ui-flow",
+      "pass": true,
+      "detail": {
+        "countdown": true,
+        "go": true,
+        "inStandings": true,
+        "results": true
+      }
+    },
+    {
+      "id": "J6-invite-join-sees-racer",
+      "pass": true,
+      "detail": {
+        "joinedViaLink": true,
+        "inviteButton": true,
+        "bSeesRacer": true
+      }
+    }
+  ]
+}

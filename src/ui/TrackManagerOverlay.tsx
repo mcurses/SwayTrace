@@ -723,6 +723,8 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                 <SimpleGrid cols={4} spacing="sm" style={{marginBottom: '1rem'}}>
                     {filteredTracks.slice(0, 12).map(track => (
                         <Card key={track.id} padding="xs" withBorder style={{cursor: 'pointer'}}
+                              data-testid={`track-card-${track.id}`}
+                              data-selected={selectedRecords[0]?.id === track.id ? 'true' : 'false'}
                               onClick={() => setSelectedRecords([track])}>
                             <Card.Section>
                                 {thumbnails[track.id] ? (
