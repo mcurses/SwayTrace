@@ -42,33 +42,37 @@ story — this epic is where user feedback is most likely; expect a revision rou
 ### S57.1 — MainMenu shell + Play section
 
 **ACs:**
-- [ ] `MainMenu` overlay: opens via Esc + a persistent button; closes via Esc/outside-click/X;
-  game keeps rendering behind it (paused input only while typing); never auto-opens on load.
-- [ ] Play section = full SessionPanel feature set moved in (host/browse/join/leave/settings/
-  start race); the old standalone popover retires; the top-left badge becomes "open menu →
-  Play". No feature lost (checklist against SessionPanel's current capabilities in NOTES).
-- [ ] Keyboard/hotkeys unaffected while driving (Esc only opens menu when not in editor).
-- [ ] Playwright screenshot probe: menu open/closed both modes; jest at baseline.
+- [x] MainMenu modal: Esc toggles (single Esc owner — Mantine closeOnEscape disabled after
+  probe M2 caught the two-handler close-then-reopen race), outside-click/X close, never
+  auto-opens; game renders behind it.
+- [x] Play tab = SessionPanel inline mode (full feature set: host/browse/join-by-id/leave/
+  settings/start-race — parity checklist ticked in NOTES); standalone popover retired;
+  top-left = RoomBadge (session status → opens menu Play).
+- [x] Esc inert in editor mode (probe M5 asserts); driving hotkeys untouched.
+- [x] Probe 38 (6/6 incl. screenshots landing/menu-play/menu-tracks/menu-garage); jest 660.
 
 ### S57.2 — Tracks + Garage sections
 
 **ACs:**
-- [ ] Tracks section embeds the TrackManager content (built-ins, custom list, community
-  browse, import/export, publish) — the separate modal retires; deep entry points (editor
-  export) land on this section.
-- [ ] Garage section: player name field, car picker with stat hints (speed/grip bars so the
-  2.33× spread is visible), lock state under room car policy (E55), sign-in block (E56).
-- [ ] Gear popover is gone (or reduced to genuinely-settings if any remain); nothing that
-  lived in it is unreachable (checklist in NOTES).
-- [ ] Screenshot probe extended to both sections.
+- [x] TrackManagerContent extracted from the 940-line Modal (mechanical; shell deleted);
+  Tracks tab hosts it; ui:openTrackManager deep links (editor export, T hotkey) land there.
+- [x] Garage: name field, car cards with speed/grip stat bars, car-policy lock state,
+  AccountSection sign-in block.
+- [x] Gear popover deleted; parity checklist in NOTES — one flow intentionally changed:
+  quick track switching is now menu→Tracks→Load (one step more than the old dropdown,
+  but one coherent place; flagged for the user review round).
+- [x] Probe M3 covers Tracks + Garage (incl. rename-through-menu); screenshots saved.
 
 ### S57.3 — Editor promotion + mobile parity
 
 **ACs:**
-- [ ] Editor gets a first-class entry in the menu (desktop); `E` hotkey unchanged; mobile
-  hides it (editor is desktop-only per E42 scope).
-- [ ] MobileMenu drawer renders the same four sections (Editor hidden) instead of its bespoke
-  stack; touch targets ≥ 44 px.
-- [ ] End-state screenshots (desktop play, desktop menu each section, mobile drawer) saved to
-  `agent-docs/visual-probes/ui-consolidation/` for the user review round.
-- [ ] Full suite + jest at baseline.
+- [x] Open-editor button in the menu tab bar (desktop only; E hotkey unchanged); hidden on
+  touch (probe M6 asserts).
+- [x] DEVIATION (better than scaffold): the bespoke MobileMenu drawer is DELETED — the
+  hamburger now opens the same fullscreen MainMenu (Play incl. leaderboard / Tracks /
+  Garage), so mobile and desktop share one implementation. Touch sizes preserved via
+  SessionPanel's device-based sizing. Mobile-only HighscorePanel-in-drawer dropped: it was
+  reachable only via the U key, which touch devices don't have (documented dead feature).
+- [x] Screenshots: landing-desktop, menu-play, menu-tracks, menu-garage, landing-mobile,
+  menu-mobile → agent-docs/visual-probes/ui-consolidation/ for the user review round.
+- [x] Probes 34/36/37/38 green; jest 660 pass + 3 baseline; lint 0 errors.
