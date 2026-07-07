@@ -1,28 +1,28 @@
 {
-  "at": "2026-07-06T22:36:18.418Z",
+  "at": "2026-07-07T10:33:03.409Z",
   "metrics": {
     "perceivedDelayA": {
       "count": 124,
-      "meanMs": 103.5853291173135,
-      "p90Ms": 110,
-      "maxMs": 110
+      "meanMs": 97.91446218182963,
+      "p90Ms": 102,
+      "maxMs": 102
     },
     "perceivedDelayB": {
-      "count": 121,
-      "meanMs": 115.98262566180269,
-      "p90Ms": 181.723388671875,
+      "count": 120,
+      "meanMs": 110.67150065104167,
+      "p90Ms": 182.36083984375,
       "maxMs": 200
     },
-    "visibilityMs": 107
+    "visibilityMs": 103
   },
   "asserts": [
     {
       "id": "N1-mutual-visibility-2s",
       "pass": true,
       "detail": {
-        "roomId": "6qpujs4nc9v9",
+        "roomId": "qlzq47kubeig",
         "joined": true,
-        "visibilityMs": 107
+        "visibilityMs": 103
       }
     },
     {
@@ -41,14 +41,14 @@
         "budgetMs": 250,
         "a": {
           "count": 124,
-          "meanMs": 103.5853291173135,
-          "p90Ms": 110,
-          "maxMs": 110
+          "meanMs": 97.91446218182963,
+          "p90Ms": 102,
+          "maxMs": 102
         },
         "b": {
-          "count": 121,
-          "meanMs": 115.98262566180269,
-          "p90Ms": 181.723388671875,
+          "count": 120,
+          "meanMs": 110.67150065104167,
+          "p90Ms": 182.36083984375,
           "maxMs": 200
         }
       }
@@ -59,8 +59,8 @@
       "detail": {
         "sawDisconnect": true,
         "reconnectMs": 1117,
-        "roomBeforeDrop": "6qpujs4nc9v9",
-        "roomAfterDrop": "6qpujs4nc9v9",
+        "roomBeforeDrop": "qlzq47kubeig",
+        "roomAfterDrop": "qlzq47kubeig",
         "bSeesAAgain": true
       }
     },
@@ -75,7 +75,7 @@
       "id": "N6-track-push-reaction-1s",
       "pass": true,
       "detail": {
-        "reactionMs": 55,
+        "reactionMs": 14,
         "reacted": true,
         "loaded": true
       }
@@ -84,13 +84,13 @@
       "id": "N7-adaptive-delay-tracks-cadence",
       "pass": true,
       "detail": {
-        "interpDelayMs": 106,
+        "interpDelayMs": 100,
         "interpDebug": {
           "gapCount": 41,
-          "p90GapMs": 53,
-          "delayMs": 106
+          "p90GapMs": 50,
+          "delayMs": 100
         },
-        "expectedDelay": 106,
+        "expectedDelay": 100,
         "oldFixedMs": 100
       }
     },
@@ -98,38 +98,38 @@
       "id": "N8-jitter-adapts-no-teleports",
       "pass": true,
       "detail": {
-        "cleanDelayMs": 106,
-        "jitterDelayMs": 168,
-        "maxRemoteJump": 9.325734768444363
+        "cleanDelayMs": 100,
+        "jitterDelayMs": 188,
+        "maxRemoteJump": 9.87341200169908
       }
     },
     {
       "id": "N9-fuzz-no-errors",
       "pass": true,
       "detail": {
-        "seed": 67108,
+        "seed": 72075,
         "cycles": 20,
         "opsLog": [
-          "track-custom_rampsteep",
-          "track-custom_rampeval",
-          "B-leave-rejoin",
           "force-drop",
+          "A-host-cycle",
+          "A-host-cycle",
           "force-drop",
-          "burst",
-          "burst",
-          "A-host-cycle",
-          "burst",
-          "track-custom_rampsteep",
           "B-leave-rejoin",
-          "A-host-cycle",
-          "track-custom_rampsteep",
-          "burst",
           "burst",
           "B-leave-rejoin",
           "burst",
           "A-host-cycle",
+          "burst",
           "track-custom_rampsteep",
-          "force-drop"
+          "force-drop",
+          "B-leave-rejoin",
+          "track-custom_rampsteep",
+          "A-host-cycle",
+          "B-leave-rejoin",
+          "burst",
+          "A-host-cycle",
+          "burst",
+          "burst"
         ],
         "errorsA": [],
         "errorsB": [],

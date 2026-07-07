@@ -1,0 +1,45 @@
+{
+  "at": "2026-07-07T10:32:42.687Z",
+  "asserts": [
+    {
+      "id": "A1-token-bootstrap-name-claim",
+      "pass": true,
+      "detail": {
+        "account": "probe-mraifpmg",
+        "claimedName": "probe-mr",
+        "urlStripped": true
+      }
+    },
+    {
+      "id": "A2-account-section-visible",
+      "pass": true,
+      "detail": {
+        "accountShown": true
+      }
+    },
+    {
+      "id": "A3-publish-pending-hidden",
+      "pass": true,
+      "detail": {
+        "publishedId": "shared_xc3q3ffq8s",
+        "minePending": true,
+        "hiddenFromPublic": true
+      }
+    },
+    {
+      "id": "A4-approve-community-visible",
+      "pass": true,
+      "detail": {
+        "serverId": "xc3q3ffq8s"
+      }
+    },
+    {
+      "id": "A5-anon-publish-refused-toast",
+      "pass": true,
+      "detail": {
+        "anonResult": "custom_rampeval",
+        "anonToast": true
+      }
+    }
+  ]
+}

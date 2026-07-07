@@ -17,6 +17,7 @@ import { GameLoopDriver } from "./runtime/GameLoopDriver";
 import { RoomController } from "./net/RoomController";
 import { RaceController } from "./race/RaceController";
 import { carForPolicy } from "./race/carPolicy";
+import { bootstrapAuthFromUrl, fetchMe } from "./net/AuthClient";
 import type { RoomSummary } from "./net/SessionClient";
 import { VisualEffectsController } from "./render/VisualEffectsController";
 import { PlayerManager } from "./players/PlayerManager";
@@ -347,6 +348,18 @@ class Game {
         // drive spawn. Mirrors the proven `?track=` param. Errors keep
         // free drive untouched and surface as a toast.
         void this.joinRoomFromUrl();
+
+        // E56.4 — pick up the OAuth redirect token (strips the URL) and,
+        // when signed in, claim the leaderboard identity: the account
+        // display name becomes the player name (8-char cap as usual).
+        const authBoot = bootstrapAuthFromUrl();
+        if (authBoot.error) {
+            this.eventBus.emit('mp:roomNotice', { text: `sign-in failed: ${authBoot.error}` });
+        }
+        void fetchMe().then((account) => {
+            if (!account) return;
+            this.setPlayerName(account.displayName.slice(0, 8));
+        });
 
         this.scheduler.add('save', SCHEDULER_INTERVALS.saveSessionMs, () => {
             this.state.persist();

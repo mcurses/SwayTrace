@@ -402,7 +402,15 @@ export class TrackLifecycle {
         try {
             const { publishSharedTrack, localIdForShared } = await import('../net/TrackSharingClient');
             const result = await publishSharedTrack(bundle);
-            if (!result || !result.id) return current;
+            if (!result || !result.id) {
+                // E56.4 — publishing is account-gated now; a host who
+                // isn't signed in should learn WHY joiners won't get
+                // their custom track instead of failing silently.
+                if (result?.reason) {
+                    this.g.eventBus.emit('mp:roomNotice', { text: `track not shared: ${result.reason}` });
+                }
+                return current;
+            }
             const sharedLocalId = localIdForShared(result.id);
             const sharedBundle = { ...bundle, id: sharedLocalId, updatedAt: Date.now() };
             Serializer.saveToLocalStorage(sharedBundle);

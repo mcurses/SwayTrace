@@ -1,11 +1,17 @@
 {
-  "at": "2026-07-06T22:52:17.936Z",
+  "at": "2026-07-07T10:33:04.837Z",
   "results": [
     {
-      "name": "35-race-loop",
+      "name": "34-two-client-mp",
       "pass": true,
-      "message": "5/5 assertions passed",
-      "durationMs": 33137
+      "message": "9/9 assertions passed (p90 delay A=102ms B=182ms)",
+      "durationMs": 19539
+    },
+    {
+      "name": "36-rooms-ux",
+      "pass": true,
+      "message": "5/5 assertions passed (settings push 10ms)",
+      "durationMs": 1421
     }
   ]
 }

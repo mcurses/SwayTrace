@@ -12,6 +12,7 @@ import { ActionIcon, Button, Group, Popover, Select, Stack, TextInput, Tooltip }
 import { IconSettings } from '@tabler/icons-react';
 import Session from '../../components/Session/Session';
 import { isTouchDevice } from '../../runtime/MobileEnv';
+import AccountSection from './AccountSection';
 
 interface Props {
     session: Session;
@@ -98,6 +99,8 @@ export default function PlayerControlsButton({ session, carTypes, tracks, action
                             </Button>
                         </Group>
                     )}
+                    {/* E56.4 — accounts gate uploads; sign-in lives here. */}
+                    <AccountSection />
                 </Stack>
             </Popover.Dropdown>
         </Popover>

@@ -878,6 +878,12 @@ export class AgentFacade {
         return (this.game as any).session?.carType ?? '';
     }
 
+    /** E56.4 — current signed-in account (probe helper). */
+    async getAuthInfo(): Promise<import('../net/AuthClient').AccountInfo | null> {
+        const { fetchMe } = await import('../net/AuthClient');
+        return fetchMe();
+    }
+
     async hostRoom(name: string): Promise<string> {
         const rc = this.game['roomController'];
         if (!rc) return '';

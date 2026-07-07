@@ -64,7 +64,12 @@ function spawnDetached(cmd, args, label) {
     const child = spawn(cmd, args, {
         cwd: REPO_ROOT,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, BROWSER: 'none', NODE_ENV: 'development' },
+        // E56 — fake auth on for probes (dev harness only; the fake
+        // provider is hard-off under NODE_ENV=production regardless).
+        env: {
+            ...process.env, BROWSER: 'none', NODE_ENV: 'development',
+            DEV_FAKE_AUTH: '1', ADMIN_DISCORD_IDS: 'probemod',
+        },
     });
     child.stdout.on('data', (b) => process.stderr.write(`[${label}] ${b}`));
     child.stderr.on('data', (b) => process.stderr.write(`[${label}!] ${b}`));
