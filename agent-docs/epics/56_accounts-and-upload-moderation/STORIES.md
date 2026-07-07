@@ -43,54 +43,64 @@ developer portal is a user task (~5 min); until then everything runs on the fake
 ### S56.1 — OAuth backend + accounts table
 
 **ACs:**
-- [ ] `GET /auth/discord` → redirect to Discord authorize; `GET /auth/discord/callback` →
-  code exchange server-side, upsert `accounts` row (provider, providerUserId, displayName,
-  avatar, createdAt, bannedAt NULL), set signed httpOnly session cookie; `GET /auth/me`;
-  `POST /auth/logout`. GitHub identical shape behind `/auth/github` (config-gated: providers
-  with missing env creds are hidden from `/auth/providers`).
-- [ ] `DEV_FAKE_AUTH=1` enables `/auth/fake?name=X` issuing a real cookie against a fake
-  provider — probes/tests only; hard-disabled when NODE_ENV=production.
-- [ ] No secrets in the client bundle; cookie is httpOnly + SameSite=Lax; state param checked
-  (CSRF).
-- [ ] Unit tests: callback exchange (mocked fetch), cookie sign/verify, banned account
-  rejected at login.
+- [x] /auth/discord(+callback) with server-side code exchange, accounts upsert (unique per
+  provider+providerUserId, profile refresh on login, bans persist), /auth/me, /auth/logout,
+  /auth/github identical shape; /auth/providers hides unconfigured providers.
+  DEVIATION (documented in authService.ts): credential = signed BEARER TOKEN (delivered via
+  the OAuth redirect, localStorage) **plus** the httpOnly SameSite=Lax cookie — cookie-only
+  can't reach the API in dev (:9000 UI vs :3000 API are cross-origin, no dev proxy); bearer
+  is CSRF-immune, the cookie covers same-origin production.
+- [x] `DEV_FAKE_AUTH=1` fake provider (redirect or `format=json`), hard-off in production;
+  the probe harness spawns the dev server with it.
+- [x] No secrets in the bundle (exchange is server-side); signed state carries a CSRF nonce +
+  return origin; HMAC comparisons timing-safe; per-boot secret warns when
+  SWAYTRACE_AUTH_SECRET is unset.
+- [x] 8 authService unit tests (sign/verify/tamper, token, state, cookies, both exchanges
+  with mocked fetch) + 4 AccountStore tests (upsert identity, ban persistence, quota window,
+  distinct reports) + api tests for banned-login rejection.
 
 ### S56.2 — Upload gate: auth + rate limit + size cap + validation
 
 **ACs:**
-- [ ] `POST /api/tracks` requires a valid account cookie → 401 otherwise, with a UI-surfaceable
-  reason; track rows gain `accountId` ownership.
-- [ ] Rate limit: 2 uploads per rolling 24 h per account (updates/re-publish of an EXISTING
-  own track don't count); clear 429 reason with time-until-next.
-- [ ] Size cap: reject bundles > 1.5 MB (413, reason); server-side shape validation of the
-  bundle (required fields, sane mapSize/node counts/decoration counts — bounds documented)
-  → 422 with the first violation named.
-- [ ] TrackManagerOverlay publish flow surfaces all three reasons inline (P090 pattern);
-  logged-out publish shows a "Sign in with Discord" call-to-action.
-- [ ] Unit tests: each gate; probe: fake-auth account uploads, second upload OK, third 429.
+- [x] `POST /tracks` (actual route — the scaffold's /api prefix never existed) requires an
+  account → 401 with a sign-in reason; tracks carry accountId + authorName ownership.
+- [x] 2 NEW uploads per rolling 24 h; 429 with reason + retryAfterMs; re-publish of an own
+  track (previousSharedId) is exempt, keeps the id, resets review to pending; 403 on someone
+  else's id.
+- [x] Size cap — DEVIATION: the P090 global 1 MB json parser already 413s larger bodies
+  (documented in the handler); no second 1.5 MB check. Shape validation = the existing P090
+  validateBundle (400 + first violation named — kept 400 over the scaffolded 422).
+- [x] Publish flows surface every reason (P090 pattern, incl. the new host-path toast);
+  the sign-in CTA lives in the gear popover (probe A5 asserts the logged-out refusal toast).
+- [x] api tests: 401 anon, quota 429 + retryAfterMs, exempt re-publish, 403 theft; probe 37.
 
 ### S56.3 — Moderation queue + admin surface
 
 **ACs:**
-- [ ] Track rows gain `status`: `pending` (default on upload) | `approved` | `rejected`
-  (+ `moderatedAt/By`, `rejectReason`). Community browse lists ONLY `approved`; authors see
-  their own pending/rejected rows with status badges (and can still share direct `?track=`
-  links to pending tracks — documented tradeoff for playtest friction).
-- [ ] Admin allowlist via env (`ADMIN_DISCORD_IDS`); `/admin` page (behind admin account):
-  pending queue with track thumbnail/name/author/size, Approve / Reject-with-reason buttons;
-  ban button on the author (bans block login + hide their tracks).
-- [ ] Report button on community tracks (any logged-in account, 1 report per track per
-  account); ≥ 3 distinct reports auto-quarantine back to `pending` and surface at the top of
-  the admin queue.
-- [ ] Unit tests: status transitions, visibility rules, report threshold; probe: upload →
-  invisible to client B → admin approves (fake admin) → visible to B.
+- [x] status pending|approved|rejected (+ moderatedAt, rejectReason) on the track json;
+  community list = approved only (statusless legacy tracks grandfathered as approved);
+  ?mine=1 shows own rows in every status with badges + reject reasons; direct ?track= links
+  stay open (documented tradeoff).
+- [x] ADMIN_DISCORD_IDS allowlist; self-contained /admin HTML page (name/author/size/status/
+  report count, view link, approve / reject-with-reason / ban author); bans block future
+  logins AND invalidate existing tokens. (No thumbnails — the track json has no image; the
+  'view' link opens the track itself, which is more informative anyway.)
+- [x] POST /tracks/:id/report: signed-in only, no self-reports, distinct per account;
+  3 reports quarantine an approved track to pending, sorted to the top of the queue.
+- [x] api tests: full lifecycle (pending→invisible→approve→visible→reject-with-reason),
+  quarantine, duplicate/self report rejection, non-admin 403, ban; probe 37 A3/A4 cover the
+  browser-side of the same journey.
 
 ### S56.4 — Login UI + status polish
 
 **ACs:**
-- [ ] "Sign in with Discord" (and GitHub if configured) in the menu/gear area; signed-in state
-  shows avatar + name; logout works; anonymous play completely unaffected.
-- [ ] Leaderboard rows for signed-in players use the account displayName (claimed identity);
-  anonymous rows keep the free-text name (documented as spoofable until claimed).
-- [ ] Probe covers the full journey on fake auth: sign in → upload → pending badge → approve →
-  community-visible → report → quarantine. Full suite + jest at baseline.
+- [x] AccountSection in the gear popover: per-provider sign-in buttons (fake hidden), avatar +
+  name + mod badge + sign-out, own uploads w/ status badges; anonymous play untouched (the
+  section hides entirely when no provider is configured).
+- [x] Signed-in players' account displayName claims the player name at boot (8-char cap) →
+  leaderboard rows show it; anonymous names stay free-text (spoofable until claimed —
+  documented).
+- [x] Probe 37 (5/5 twice): token bootstrap + URL strip + name claim, popover account section,
+  real publish path → pending + hidden-from-community + mine-visible, admin approve →
+  community-visible, logged-out publish refused with toast. Report→quarantine is covered at
+  the REST layer in api tests (browser adds nothing there). jest 660 pass + 3 baseline.
