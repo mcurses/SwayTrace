@@ -7,14 +7,19 @@
  * first-class. See authService.ts for the bearer-token + cookie design.
  */
 
-import type { Express, Request, Response } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
+import { readFileSync } from 'node:fs';
 import type { AccountRow, AccountStore } from './accountStore';
 import {
     AUTH_COOKIE_NAME, LOGIN_COOKIE_PREFIX, LOGIN_STATE_MAX_AGE_MS, buildDiscordAuthUrl, buildGithubAuthUrl,
     buildGoogleAuthUrl, checkLoginState, exchangeDiscordCode, exchangeGithubCode, exchangeGoogleCode, issueLoginState, makeToken, parseCookies,
-    verifyToken, type FetchLike, type LoginState, type OAuthIdentity, type OAuthProviderConfig,
+    stringField, verifyToken, type FetchLike, type LoginState, type OAuthIdentity, type OAuthProviderConfig,
 } from './authService';
 import { pickReturnOrigin } from './returnOrigin';
+import {
+    APPLE_AUTHORIZE_URL, APPLE_TOKEN_URL, AppleClientSecret, appleNameFromUserField, checkAppleIdToken, cleanDisplayName,
+    loadAppleConfig, neutralName,
+} from './appleSignIn';
 
 export interface AuthEnv {
     [key: string]: string | undefined;
@@ -62,6 +67,11 @@ function queryString(req: Request, key: string): string {
     return typeof v === 'string' ? v : '';
 }
 
+function bodyString(req: Request, key: string): string {
+    const body: unknown = req.body;
+    return stringField(body, key);
+}
+
 export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRoutes {
     const { accountStore, secret, env } = deps;
     const isProd = env.NODE_ENV === 'production';
@@ -72,6 +82,9 @@ export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRout
     const discord = credsFrom(env, 'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET');
     const github = credsFrom(env, 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET');
     const google = credsFrom(env, 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET');
+    const appleLoad = loadAppleConfig(env, (path) => readFileSync(path, 'utf8'));
+    if (appleLoad.warning) deps.logError('auth-config', appleLoad.warning);
+    const apple = appleLoad.config;
 
     function publicBaseUrl(req: Request): string {
         return env.SWAYTRACE_PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
@@ -145,14 +158,14 @@ export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRout
     }
 
     /** Shared post-login: cookie + redirect back to the app with the bearer token. */
-    function completeLogin(res: Response, returnOrigin: string, account: { id: string; bannedAt: number | null }): void {
+    function completeLogin(res: Response, returnOrigin: string, account: { id: string; bannedAt: number | null }, status = 302): void {
         if (account.bannedAt) {
-            res.redirect(`${returnOrigin}/?authError=banned`);
+            res.redirect(status, `${returnOrigin}/?authError=banned`);
             return;
         }
         const token = makeToken(account.id, secret);
         setAuthCookie(res, token);
-        res.redirect(`${returnOrigin}/?authToken=${encodeURIComponent(token)}`);
+        res.redirect(status, `${returnOrigin}/?authToken=${encodeURIComponent(token)}`);
     }
 
     interface CodeFlowProvider {
@@ -198,6 +211,7 @@ export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRout
         if (discord) providers.push('discord');
         if (github) providers.push('github');
         if (google) providers.push('google');
+        if (apple) providers.push('apple');
         if (fakeAuthEnabled) providers.push('fake');
         res.json({ providers });
     });
@@ -205,6 +219,72 @@ export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRout
     registerCodeFlow({ id: 'discord', creds: discord, authUrl: buildDiscordAuthUrl, exchange: exchangeDiscordCode });
     registerCodeFlow({ id: 'github', creds: github, authUrl: buildGithubAuthUrl, exchange: exchangeGithubCode });
     registerCodeFlow({ id: 'google', creds: google, authUrl: buildGoogleAuthUrl, exchange: exchangeGoogleCode });
+
+    // E65.4 — Sign in with Apple. Asking for the name makes Apple return
+    // with a cross-site form POST (response_mode=form_post); see NOTES.
+    const appleSecret = apple ? new AppleClientSecret(apple, deps.now) : null;
+    const appleForm = express.urlencoded({ extended: false, limit: '16kb' });
+    const appleRedirectUri = (req: Request): string => `${publicBaseUrl(req)}/auth/apple/callback`;
+
+    app.get('/auth/apple', (req: Request, res: Response) => {
+        if (!apple) { res.status(503).json({ error: 'apple auth not configured' }); return; }
+        const nameHint = cleanDisplayName(queryString(req, 'name'));
+        const { state, nonce } = beginLogin(req, res, 'apple', { crossSitePost: true, ...(nameHint ? { nameHint } : {}) });
+        const q = new URLSearchParams({
+            client_id: apple.servicesId,
+            redirect_uri: appleRedirectUri(req),
+            response_type: 'code',
+            response_mode: 'form_post',
+            scope: 'name',
+            state,
+            nonce,
+        });
+        res.redirect(`${APPLE_AUTHORIZE_URL}?${q.toString()}`);
+    });
+
+    app.post('/auth/apple/callback', (req: Request, res: Response, next) => {
+        if (!apple) { res.status(503).json({ error: 'apple auth not configured' }); return; }
+        next();
+    }, appleForm, async (req: Request, res: Response) => {
+        if (!apple || !appleSecret) return;
+        const state = finishLoginState(req, res, 'apple', bodyString(req, 'state'), { crossSitePost: true });
+        if (!state) return;
+        const { returnOrigin } = state;
+        // 303: the browser follows a POST's redirect with a GET.
+        if (bodyString(req, 'error')) { res.redirect(303, `${returnOrigin}/?authError=cancelled`); return; }
+        try {
+            const tokenRes = await deps.fetch(APPLE_TOKEN_URL, {
+                method: 'POST',
+                headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+                body: new URLSearchParams({
+                    client_id: apple.servicesId,
+                    client_secret: appleSecret.get(),
+                    code: bodyString(req, 'code'),
+                    grant_type: 'authorization_code',
+                    redirect_uri: appleRedirectUri(req),
+                }).toString(),
+            });
+            const checked = tokenRes.ok
+                ? checkAppleIdToken(stringField(await tokenRes.json(), 'id_token'), {
+                    clientId: apple.servicesId, nonce: state.nonce, nowSec: Math.floor(deps.now() / 1000),
+                })
+                : null;
+            if (!checked) {
+                deps.logError('auth-callback', 'apple login refused', tokenRes.ok ? 'id_token check failed' : 'token endpoint refused the code');
+                res.redirect(303, `${returnOrigin}/?authError=exchange-failed`);
+                return;
+            }
+            const sentName = appleNameFromUserField(bodyString(req, 'user'));
+            const account = sentName
+                ? accountStore.upsertOAuthAccount('apple', checked.sub, sentName, '', deps.now())
+                : accountStore.upsertOAuthAccount('apple', checked.sub, state.nameHint || neutralName(checked.sub), '', deps.now(),
+                    { keepExistingName: true });
+            completeLogin(res, returnOrigin, account, 303);
+        } catch (err) {
+            deps.logError('auth-callback', 'apple login failed', errorSummary(err));
+            if (!res.headersSent) res.redirect(303, `${returnOrigin}/?authError=exchange-failed`);
+        }
+    });
 
     // Dev/test-only fake provider — exercises the WHOLE pipeline without
     // real OAuth credentials. Hard-off in production.

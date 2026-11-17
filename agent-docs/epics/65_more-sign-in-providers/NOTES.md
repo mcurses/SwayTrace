@@ -76,3 +76,55 @@
   scope, return address and state; a sign-in creates a `google` account; a refused exchange, a userinfo
   reply without `sub` and a throwing call all come back with `authError=exchange-failed`, and the log
   holds none of the secret, the access token, the code or the state.
+
+## S65.4 — Apple sign-in (2026-11-17)
+
+- **Settings.** `APPLE_TEAM_ID`, `APPLE_SERVICES_ID` (the client id), `APPLE_KEY_ID`, and the key as
+  `APPLE_PRIVATE_KEY` (PEM text; `\n` in an env file is turned back into line breaks) or
+  `APPLE_PRIVATE_KEY_PATH` (the `.p8` file). With none of them set Apple is simply off. With some set,
+  or with a key that does not read or is not a P-256 key, Apple stays off and the server logs one line
+  through the limited error logger, naming the missing setting; the line never contains the key. The key
+  lives only in a `KeyObject` inside `src/server/appleSignIn.ts`.
+- **Client secret.** An ES256 JWT (`kid` = key id; `iss` = team id; `aud` = `https://appleid.apple.com`;
+  `sub` = services id), signed with `crypto.sign` in the raw r||s form JWTs use. It lives 30 minutes and
+  is reused until 5 minutes before it runs out (Apple would allow six months; short keeps a leaked one
+  nearly worthless).
+- **The return is a cross-site POST.** Asking for the name makes Apple come back with
+  `response_mode=form_post`: Apple's page posts a form to `/auth/apple/callback`. Browsers do not send a
+  `SameSite=Lax` cookie on a cross-site POST, so for Apple only the login cookie is `SameSite=None;
+  Secure` (still HttpOnly, path `/auth/apple`, 15 minutes). The check itself is the same as for every
+  provider (S65.2): signed state for `apple`, not older than 15 minutes, nonce equal to the cookie.
+  Nothing else changed for the others; their cookie stays Lax. The account cookie also stays Lax. The
+  form body is read by a parser on this one route only, at most 16 kB. The redirect back to the app is
+  a 303 so the browser follows it with a GET.
+- **id_token.** Only the one from Apple's token endpoint is used (the copy in the posted form is
+  ignored). Checked: issuer `https://appleid.apple.com`, audience = services id, not expired, not issued
+  more than a minute in the future, nonce. The nonce sent to Apple is the login nonce. Apple's documented
+  rule is followed: a nonce that is present must match; a missing one is refused when the token says
+  `nonce_supported: true`, and accepted otherwise (Apple reports some Safari sign-ins without one).
+  `sub` is the account id.
+- **Signature not checked (decision).** The id_token comes back in the reply to our own TLS request to
+  Apple's token endpoint, authenticated with our client secret. OpenID Connect Core 1.0 §3.1.3.7 item 6
+  allows exactly this: "If the ID Token is received via direct communication between the Client and the
+  Token Endpoint ..., the TLS server validation MAY be used to validate the issuer in place of checking
+  the token signature." Checking it would mean fetching and caching Apple's public keys (another network
+  dependency and failure mode) for no added protection. If id_tokens ever arrive from the browser, the
+  signature must be checked; the code does not read those.
+- **Name.** Apple sends the name only on the very first sign-in, in a `user` form field. Taken from
+  there (first and last name, cleaned, at most 32 characters). If Apple sends none: a returning
+  account keeps its name (`upsertOAuthAccount(..., { keepExistingName: true })`); a new account takes
+  the player's in-game name if the start link carried `?name=` (kept in the signed state), else
+  "Player " and four hex characters derived from `sub`. No avatar. The email in `user` and in the
+  id_token is never read into the account.
+- **Cancelled sign-in.** Apple posts `error=user_cancelled_authorize` with the state; the state is
+  checked first, then the app gets `authError=cancelled`, and Apple is not called.
+- **What tests cannot show.** That a real Apple services id, key and return address are accepted by
+  Apple; that a real id_token carries `nonce` from the token endpoint (research: likely, about 80 %,
+  forum evidence only; if it is missing with `nonce_supported: true`, sign-in fails with
+  `exchange-failed` and that would be the place to look); and that a real browser sends the
+  `SameSite=None` cookie on Apple's post (the standard behaviour, not something a unit test can show).
+  Apple also does not accept `localhost` return addresses, so it cannot be tried on a dev machine
+  without an HTTPS tunnel (see the guide).
+- Tests: `src/server/__tests__/authApple.test.ts` (key pair made in the test, Apple's token endpoint
+  stubbed): settings and bad keys, the client secret verifies with the public key and is cached, the
+  id_token checks, the name rules, the round trip, cancel, and nothing secret in the log.

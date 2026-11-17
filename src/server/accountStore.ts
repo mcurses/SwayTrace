@@ -56,11 +56,15 @@ export class AccountStore {
     upsertOAuthAccount(
         provider: string, providerUserId: string,
         displayName: string, avatarUrl: string, now: number,
+        opts: { keepExistingName?: boolean } = {},
     ): AccountRow {
         const existing = this.db.prepare(
             'SELECT id FROM accounts WHERE provider = ? AND providerUserId = ?',
         ).get(provider, providerUserId) as { id: string } | undefined;
         if (existing) {
+            // E65.4 — Apple sends the name only on the first sign-in; a later
+            // sign-in without one keeps the account's name.
+            if (opts.keepExistingName) return this.get(existing.id)!;
             this.db.prepare(
                 'UPDATE accounts SET displayName = ?, avatarUrl = ? WHERE id = ?',
             ).run(displayName, avatarUrl, existing.id);

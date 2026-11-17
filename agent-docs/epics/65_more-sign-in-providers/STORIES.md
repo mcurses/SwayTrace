@@ -69,21 +69,21 @@ Pure code move (no behaviour change): the auth routes and helpers leave `server.
 ### S65.4 — Apple sign-in
 
 **ACs:**
-- [ ] Enabled only when `APPLE_TEAM_ID`, `APPLE_SERVICES_ID`, `APPLE_KEY_ID` and a private key
+- [x] Enabled only when `APPLE_TEAM_ID`, `APPLE_SERVICES_ID`, `APPLE_KEY_ID` and a private key
       (`APPLE_PRIVATE_KEY` or `APPLE_PRIVATE_KEY_PATH`) are set and the key is a P-256 key; a bad key
       leaves Apple off with a warning that does not contain the key. Otherwise inert (503, not listed).
-- [ ] The client secret is an ES256 JWT made with Node's `crypto`, short-lived, cached until close to
+- [x] The client secret is an ES256 JWT made with Node's `crypto`, short-lived, cached until close to
       expiry.
-- [ ] The start route asks for scope `name` with `response_mode=form_post` and a nonce; the return is a
+- [x] The start route asks for scope `name` with `response_mode=form_post` and a nonce; the return is a
       `POST /auth/apple/callback` with a small form body; state is checked as in S65.2 (the nonce cookie
       is `SameSite=None; Secure` for Apple only, because a Lax cookie is not sent on Apple's cross-site
       POST).
-- [ ] The `id_token` from Apple's token endpoint is checked for issuer, audience, expiry and nonce;
+- [x] The `id_token` from Apple's token endpoint is checked for issuer, audience, expiry and nonce;
       `sub` is the stable id. Whether the signature is also checked is decided and written in NOTES.
-- [ ] Name: from Apple's `user` field on the first sign-in; else the player's name if the start link
+- [x] Name: from Apple's `user` field on the first sign-in; else the player's name if the start link
       carried it; else "Player <short id>"; a returning account keeps the name it has. Email is never read
       into the account or stored.
-- [ ] Tests with a key pair made in the test and Apple's replies stubbed: the client secret verifies with
+- [x] Tests with a key pair made in the test and Apple's replies stubbed: the client secret verifies with
       the public key; first sign-in with a name; return without a name keeps it; a bad issuer, audience,
       expiry or nonce is refused; a cancelled sign-in returns with an error.
 
