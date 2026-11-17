@@ -8,6 +8,11 @@
  *        it is offline
  *   F3 — the connection drops mid-drive: the car keeps moving, the
  *        offline notice shows, and it clears when the server is back
+ *   F4 — the lap prompt, a lap result and a best lap, desktop and phone
+ *   F5 — multiplayer says what happened: a failed join gives the reason,
+ *        hosting on an unshared track asks first, the invite copy is
+ *        confirmed (or the link is offered), and an unreachable server
+ *        is not shown as an empty list
  *
  * Screenshots land in agent-docs/visual-probes/first-five-minutes/.
  */
@@ -193,6 +198,104 @@ export async function run({ outDir, browser }) {
         const goneAgain = await pollPage(page, () =>
             (document.querySelector('[data-testid="lap-result"]') ? null : true), 6000);
         pass = check(`F4 ${name}: the result leaves on its own`, !!goneAgain) && pass;
+        await ctx.close();
+    }
+
+    // ---- F5: multiplayer says what happened ----
+    const openMenu = async (page) => {
+        await page.click('[data-testid="room-badge"]');
+        await pollPage(page, () => (document.querySelector('[data-testid="main-menu"]') ? true : null), 4000);
+    };
+    const seenControls = async (page) => {
+        await page.evaluate(() => {
+            try { localStorage.setItem('swaytrace.controlsSeen.v1', '1'); } catch { /* ignore */ }
+        });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await ready(page);
+    };
+    {
+        const ctx = await browser.newContext({ viewport, permissions: ['clipboard-read', 'clipboard-write'] });
+        const page = await ctx.newPage();
+        const publishCalls = [];
+        page.on('request', (req) => {
+            if (req.method() === 'POST' && /\/tracks(\?|$)/.test(req.url())) publishCalls.push(req.url());
+        });
+        await page.goto('http://localhost:9000', { waitUntil: 'domcontentloaded' });
+        await ready(page);
+        await seenControls(page);
+        await openMenu(page);
+
+        // A room id nobody has: the reason is said.
+        await page.fill('[data-testid="session-panel"] input[placeholder="Room id"]', 'nosuchroom1');
+        await page.click('[data-testid="session-panel"] button:has-text("Join")');
+        const joinErr = await pollPage(page, () =>
+            document.querySelector('[data-testid="session-error"]')?.textContent ?? null, 5000);
+        pass = check('F5 a failed join says why', !!joinErr && /no longer exists/i.test(joinErr), joinErr ?? 'missing') && pass;
+        await page.screenshot({ path: path.join(subdir, '5-join-failed.png') });
+
+        // Hosting on a track that only exists in this browser, signed out.
+        await page.evaluate(() => {
+            window.__SWAYTRACE_AGENT__.game.trackLifecycle.localTrackToPublish = () => ({ name: 'My Loop' });
+        });
+        await page.click('[data-testid="host-button"]');
+        const question = await pollPage(page, () =>
+            document.querySelector('[data-testid="publish-question"]')?.textContent ?? null, 3000);
+        pass = check('F5 hosting on an unshared track asks first and says sign-in is needed',
+            !!question && /sign in/i.test(question) && question.includes('My Loop'), question ?? 'missing') && pass;
+        const noRoomYet = !(await has(page, 'copy-invite'));
+        pass = check('F5 no room is created before the answer', noRoomYet) && pass;
+        await page.screenshot({ path: path.join(subdir, '5-share-question.png') });
+        await page.click('[data-testid="publish-question-confirm"]');
+        const hosted = await pollPage(page, () =>
+            (document.querySelector('[data-testid="copy-invite"]') ? true : null), 8000);
+        pass = check('F5 "Host without sharing" hosts the room', !!hosted) && pass;
+        pass = check('F5 nothing was published without sign-in', publishCalls.length === 0, `${publishCalls.length} upload calls`) && pass;
+
+        // Invite: confirmed when copied, link shown either way.
+        await page.click('[data-testid="copy-invite"]');
+        const copied = await pollPage(page, () =>
+            document.querySelector('[data-testid="invite-status"]')?.textContent ?? null, 3000);
+        const link = await page.evaluate(() => document.querySelector('[data-testid="invite-link"]')?.value ?? null);
+        pass = check('F5 invite copy is confirmed', !!copied && /copied/i.test(copied), copied ?? 'missing') && pass;
+        pass = check('F5 the invite link is shown', !!link && /\?room=/.test(link), link ?? 'missing') && pass;
+        await page.screenshot({ path: path.join(subdir, '5-invite-copied.png') });
+        await page.evaluate(() => {
+            Object.defineProperty(navigator, 'clipboard', {
+                configurable: true,
+                value: { writeText: () => Promise.reject(new Error('denied')) },
+            });
+        });
+        await page.click('[data-testid="copy-invite"]');
+        const manual = await pollPage(page, () => {
+            const t = document.querySelector('[data-testid="invite-status"]')?.textContent ?? '';
+            return /copy this link/i.test(t) ? t : null;
+        }, 3000);
+        pass = check('F5 without a clipboard the link is offered to copy by hand', !!manual) && pass;
+        await page.screenshot({ path: path.join(subdir, '5-invite-manual.png') });
+        await page.evaluate(async () => { try { await window.__SWAYTRACE_AGENT__.leaveRoom(); } catch { /* ignore */ } });
+        await ctx.close();
+    }
+    {
+        // The track server cannot be reached: the browser says so.
+        const ctx = await browser.newContext({ viewport });
+        await ctx.route(/^https?:\/\/localhost:3000\/(tracks|rooms)(\?|$)/, (route) => route.abort());
+        const page = await ctx.newPage();
+        await page.goto('http://localhost:9000', { waitUntil: 'domcontentloaded' });
+        await ready(page);
+        await seenControls(page);
+        await openMenu(page);
+        const roomsErr = await pollPage(page, () =>
+            document.querySelector('[data-testid="rooms-error"]')?.textContent ?? null, 6000);
+        pass = check('F5 an unreachable server is not "no public rooms"',
+            !!roomsErr && /can't reach the game server/i.test(roomsErr), roomsErr ?? 'missing') && pass;
+        await page.click('[data-testid="menu-tab-tracks"]');
+        await page.click('[data-testid="main-menu"] button:has-text("Browse server")');
+        const trackErr = await pollPage(page, () =>
+            document.querySelector('[data-testid="community-error"]')?.textContent ?? null, 6000);
+        const emptyClaim = await has(page, 'community-empty');
+        pass = check('F5 the track browser says the server is unreachable',
+            !!trackErr && /can't reach the track server/i.test(trackErr) && !emptyClaim, trackErr ?? 'missing') && pass;
+        await page.screenshot({ path: path.join(subdir, '5-track-server-unreachable.png') });
         await ctx.close();
     }
 

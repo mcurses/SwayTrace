@@ -107,18 +107,33 @@ export interface SharedTrackListItem {
     rejectReason?: string;
 }
 
-export async function listSharedTracks(options: { mine?: boolean } = {}): Promise<SharedTrackListItem[]> {
+export type SharedTrackListResult =
+    | { ok: true; items: SharedTrackListItem[] }
+    | { ok: false; message: string };
+
+export const TRACK_SERVER_UNREACHABLE = "Can't reach the track server. Check your connection and press Refresh.";
+
+/**
+ * E61.5 — the list, or why there is none. An unreachable server must not
+ * look like "nobody has shared a track yet".
+ */
+export async function listSharedTracksResult(options: { mine?: boolean } = {}): Promise<SharedTrackListResult> {
     try {
         const url = options.mine ? `${resolveBaseUrl()}/tracks?mine=1` : `${resolveBaseUrl()}/tracks`;
         const res = await fetch(url, options.mine ? { headers: authHeaders() } : undefined);
         if (!res.ok) {
-            return [];
+            return { ok: false, message: `The track server answered with an error (${res.status}). Press Refresh to try again.` };
         }
-        return (await res.json()) as SharedTrackListItem[];
+        return { ok: true, items: (await res.json()) as SharedTrackListItem[] };
     } catch (err) {
         console.error("Failed to list shared tracks", err);
-        return [];
+        return { ok: false, message: TRACK_SERVER_UNREACHABLE };
     }
+}
+
+export async function listSharedTracks(options: { mine?: boolean } = {}): Promise<SharedTrackListItem[]> {
+    const result = await listSharedTracksResult(options);
+    return result.ok ? result.items : [];
 }
 
 /** E56.3 — report a community track (signed-in players only). */

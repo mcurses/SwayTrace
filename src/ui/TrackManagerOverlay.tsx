@@ -37,7 +37,7 @@ import {
 import TrackData from '../components/Playfield/TrackData';
 import {Integrations} from '../editor/Integrations';
 import {Serializer} from '../editor/Serializer';
-import {publishSharedTrack, listSharedTracks, fetchSharedTrack, localIdForShared, SharedTrackListItem} from '../net/TrackSharingClient';
+import {publishSharedTrack, listSharedTracksResult, fetchSharedTrack, localIdForShared, SharedTrackListItem} from '../net/TrackSharingClient';
 import {getTrackThumb, clearThumbnailCache} from './trackThumbnails';
 import {EDITOR_TO_WORLD_SCALE} from '../config/Scale';
 import {isTouchDevice} from '../runtime/MobileEnv';
@@ -106,6 +106,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
     const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
     const [community, setCommunity] = useState<SharedTrackListItem[]>([]);
     const [communityLoading, setCommunityLoading] = useState(false);
+    const [communityError, setCommunityError] = useState<string | null>(null);
     // E30.3 — current tab. 'local' shows the existing local + builtin
     // tracks; 'server' shows the Browse-server panel which auto-fetches
     // on first visit and exposes a Refresh button.
@@ -265,12 +266,14 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
     async function handleBrowseCommunity() {
         setCommunityLoading(true);
         try {
-            const items = await listSharedTracks();
-            setCommunity(items);
-            showNotification('success', `Found ${items.length} community track(s)`);
-        } catch (error) {
-            console.error('Failed to fetch community tracks:', error);
-            showNotification('error', 'Failed to reach community server');
+            // E61.5 — an unreachable server is not "nobody shared a track yet".
+            const result = await listSharedTracksResult();
+            if ('items' in result) {
+                setCommunity(result.items);
+                setCommunityError(null);
+            } else {
+                setCommunityError(result.message);
+            }
         } finally {
             setCommunityLoading(false);
         }
@@ -623,8 +626,13 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                                 Refresh
                             </Button>
                         </Group>
-                        {community.length === 0 && !communityLoading && (
-                            <Text c="dimmed" ta="center" py="xl">
+                        {communityError && !communityLoading && (
+                            <Text c="red" ta="center" py="xl" data-testid="community-error" role="alert">
+                                {communityError}
+                            </Text>
+                        )}
+                        {community.length === 0 && !communityLoading && !communityError && (
+                            <Text c="dimmed" ta="center" py="xl" data-testid="community-empty">
                                 No tracks shared yet. Be the first.
                             </Text>
                         )}

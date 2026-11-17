@@ -67,10 +67,10 @@ sequence, bit for bit. It must be green before and after every story.
 ### S61.5 — Multiplayer says what happened
 
 **ACs:**
-- [ ] Copying an invite confirms it, and shows the link to copy by hand when the clipboard is unavailable.
-- [ ] A failed join and a failed race start show the reason.
-- [ ] The track browser says "server unreachable" when it is, not "no tracks shared yet".
-- [ ] Hosting on a custom track asks before publishing it, and says so when publishing needs sign-in (no silent 401).
+- [x] Copying an invite confirms it, and shows the link to copy by hand when the clipboard is unavailable.
+- [x] A failed join and a failed race start show the reason.
+- [x] The track browser says "server unreachable" when it is, not "no tracks shared yet".
+- [x] Hosting on a custom track asks before publishing it, and says so when publishing needs sign-in (no silent 401).
 
 ### S61.6 — Touch steering is visible before the first touch
 

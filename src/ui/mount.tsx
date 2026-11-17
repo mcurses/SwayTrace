@@ -37,6 +37,8 @@ export type MountDeps = {
   sessionClient?: import('../net/SessionClient').SessionClient | null;
   /** P094 — host flow publishes local-only tracks before createRoom. */
   publishCurrentTrackIfLocal?: () => Promise<string>;
+  /** E61.5 — the current track when it only exists in this browser. */
+  localTrackToPublish?: () => { name: string } | null;
   /** E42.3 — touch joystick / buttons push analog actions into the
       input controller; mount only on coarse-pointer devices. */
   inputController?: InputController | null;

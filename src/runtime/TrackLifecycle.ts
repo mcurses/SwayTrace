@@ -420,7 +420,21 @@ export class TrackLifecycle {
     /**
      * P094 — ensure the current track is fetchable by other players.
      */
-    async publishCurrentTrackIfLocal(): Promise<string> {
+    /**
+     * E61.5 — the current track when it only exists in this browser, so
+     * other players could only load it after it is shared publicly.
+     */
+    localTrackToPublish(): { name: string } | null {
+        const current = this.g.session?.trackName ?? '';
+        if (!current || !Integrations.isCustomTrack(current) || current.startsWith('shared_')) return null;
+        const bundle = Integrations.getCustomTrackBundle(current);
+        return bundle ? { name: bundle.name || current } : null;
+    }
+
+    /** E61.5 — set once the player agreed to share their tracks with a room they host. */
+    private publishConsent = false;
+
+    async publishCurrentTrackIfLocal(opts: { confirmed?: boolean } = {}): Promise<string> {
         const current = this.g.session?.trackName ?? '';
         if (!current) return current;
         if (!Integrations.isCustomTrack(current)) return current;
@@ -428,6 +442,16 @@ export class TrackLifecycle {
 
         const bundle = Integrations.getCustomTrackBundle(current);
         if (!bundle) return current;
+        // E61.5 — sharing is public; it only happens after the player said
+        // yes (the host dialog). A host who switches to an unshared track
+        // mid-room is told why the others cannot load it.
+        if (opts.confirmed) this.publishConsent = true;
+        if (!this.publishConsent) {
+            this.g.eventBus.emit('mp:roomNotice', {
+                text: `"${bundle.name || current}" is not shared, so others in the room cannot load it`,
+            });
+            return current;
+        }
         try {
             const { publishSharedTrack, localIdForShared } = await import('../net/TrackSharingClient');
             const result = await publishSharedTrack(bundle);

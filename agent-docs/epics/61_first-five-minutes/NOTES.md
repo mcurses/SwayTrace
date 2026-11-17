@@ -20,3 +20,23 @@
   already gated one by one. `network:connected` now comes from the socket's own open, so a first connect
   that needs retries clears the notice. Laps driven offline are timed and kept locally, not announced.
 - Browser proof: `scripts/probes/42-first-five-minutes.mjs` (first visit, no server, drop mid-drive).
+
+## S61.4 / S61.5 as built
+
+- **Solo goal (S61.4):** `src/ui/soloGoal.ts` holds the words and formats; `LapGoal.tsx` shows the prompt until
+  a lap time exists and each finished lap for 4 s (gold on a best lap). The loop announces laps as
+  `lap:finished` on the event bus; the existing near-car delta popup is untouched. Hidden during a room race.
+- **Failure reasons (S61.5):** `src/net/failureReason.ts` turns status + server `reason` into a sentence.
+  `SessionClient.lastError` (host / join / start race) and `roomListError` carry it; a success clears it.
+- **Invite:** `copyInvite` in `src/ui/sessionMessages.ts`; the panel always shows the link in a read-only field
+  after the click, with "copied" or "copy this link" above it.
+- **Track browser:** `listSharedTracksResult` tells empty from unreachable; `listSharedTracks` stays as a wrapper.
+  The "Found N community track(s)" toast is gone (the count is already in the tab).
+- **Publishing on host:** nothing is shared without a yes. `TrackLifecycle.localTrackToPublish()` says whether
+  the current track only exists in this browser; `hostPublishQuestion` picks the question. Signed out, the
+  upload call is skipped (no 401) and the host is told friends cannot load the track. The yes is remembered
+  for the page session (`publishConsent`), so a host who later switches to another unshared track still
+  shares it; without a yes the switch posts a room notice instead of publishing.
+- **Not done here:** an inline sign-in button inside the question (the text points to the Garage tab); that
+  belongs with the editor's publish flow in the editor epic.
+- Probe 42 section F5 covers all four in a browser; screenshots `5-*.png`.

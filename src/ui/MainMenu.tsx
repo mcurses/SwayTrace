@@ -8,6 +8,7 @@ import { TrackManagerContent } from './TrackManagerOverlay';
 import { GameEventBus } from '../runtime/events/GameEvents';
 import { isTouchDevice } from '../runtime/MobileEnv';
 import { uiModeOf, UiMode } from './uiMode';
+import { getAuthToken } from '../net/AuthClient';
 
 /**
  * E57.1 — THE menu. One overlay with Play / Tracks / Garage sections
@@ -116,6 +117,8 @@ export default function MainMenu(props: MountDeps & { lockedCar: string | null }
                             inline
                             currentTrackName={props.session?.trackName}
                             publishCurrentTrackIfLocal={props.publishCurrentTrackIfLocal}
+                            localTrackToPublish={props.localTrackToPublish}
+                            isSignedIn={() => getAuthToken() !== null}
                             events={events}
                             carTypes={props.carTypes}
                         />

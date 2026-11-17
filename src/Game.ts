@@ -662,6 +662,7 @@ class Game {
             roomController: this.roomController,
             sessionClient: this.sessionClient,
             publishCurrentTrackIfLocal: () => this.publishCurrentTrackIfLocal(),
+            localTrackToPublish: () => this.trackLifecycle.localTrackToPublish(),
             inputController: this.inputController,
             // E53.3 — clock-derived race view for the RaceHUD.
             getRaceView: () => {
@@ -937,7 +938,8 @@ class Game {
     }
 
     async publishCurrentTrackIfLocal(): Promise<string> {
-        return this.trackLifecycle.publishCurrentTrackIfLocal();
+        // Called from the host flow, after the player answered the share question.
+        return this.trackLifecycle.publishCurrentTrackIfLocal({ confirmed: true });
     }
 
     // E36.2 — bootstrapSharedTrackFromUrl + ensureTrackAvailableLocally

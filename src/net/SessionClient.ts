@@ -13,6 +13,7 @@
 import { getSessionId } from './SessionId';
 import { defaultApiBaseUrl } from './apiBaseUrl';
 import { ensureSessionKey, peekSessionKey } from './SessionKey';
+import { failureFromResponse, SERVER_UNREACHABLE } from './failureReason';
 
 export interface LastPose {
     x: number;
@@ -100,6 +101,10 @@ export class SessionClient {
     private sessionId: string;
 
     private readonly keyProvider: () => Promise<string | null>;
+    /** E61.5 — why the last host / join / start-race call failed, in plain words; null after a success. */
+    lastError: string | null = null;
+    /** E61.5 — why the public room list could not be loaded; null when it loaded (even if empty). */
+    roomListError: string | null = null;
     /** Last key the provider yielded — the unload beacon cannot wait for a promise. */
     private knownKey: string | null = null;
 
@@ -215,10 +220,15 @@ export class SessionClient {
                 headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify({ ...payload, hostSessionId: this.sessionId }),
             });
-            if (!res.ok) return null;
+            if (!res.ok) {
+                this.lastError = await failureFromResponse('host', res);
+                return null;
+            }
+            this.lastError = null;
             return await res.json() as { id: string };
         } catch (err) {
             console.warn('[SessionClient] createRoom failed', err);
+            this.lastError = SERVER_UNREACHABLE;
             return null;
         }
     }
@@ -226,11 +236,16 @@ export class SessionClient {
     async listPublicRooms(): Promise<RoomSummary[]> {
         try {
             const res = await fetch(`${this.baseUrl}/rooms`);
-            if (!res.ok) return [];
+            if (!res.ok) {
+                this.roomListError = await failureFromResponse('rooms', res);
+                return [];
+            }
             const body = await res.json() as { rooms?: RoomSummary[] };
+            this.roomListError = null;
             return Array.isArray(body.rooms) ? body.rooms : [];
         } catch (err) {
             console.warn('[SessionClient] listPublicRooms failed', err);
+            this.roomListError = SERVER_UNREACHABLE;
             return [];
         }
     }
@@ -264,10 +279,15 @@ export class SessionClient {
                 headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify({ sessionId: this.sessionId }),
             });
-            if (!res.ok) return null;
+            if (!res.ok) {
+                this.lastError = await failureFromResponse('join', res);
+                return null;
+            }
+            this.lastError = null;
             return { ok: true };
         } catch (err) {
             console.warn('[SessionClient] joinRoom failed', err);
+            this.lastError = SERVER_UNREACHABLE;
             return null;
         }
     }
@@ -332,10 +352,15 @@ export class SessionClient {
                 headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify({ sessionId: this.sessionId, durationMs }),
             });
-            if (!res.ok) return null;
+            if (!res.ok) {
+                this.lastError = await failureFromResponse('start', res);
+                return null;
+            }
+            this.lastError = null;
             return { ok: true };
         } catch (err) {
             console.warn('[SessionClient] startRace failed', err);
+            this.lastError = SERVER_UNREACHABLE;
             return null;
         }
     }
