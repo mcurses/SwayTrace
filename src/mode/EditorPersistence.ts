@@ -10,12 +10,15 @@ import { Serializer } from '../editor/Serializer';
 import { EditorState, TrackBundle } from '../editor/EditorState';
 import { BoundsGenerator } from '../editor/BoundsGenerator';
 import { Integrations } from '../editor/Integrations';
+import { TrackIssuesCache } from '../editor/trackIssuesGate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type EM = any;
 
 export class EditorPersistence {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private readonly issues = new TrackIssuesCache();
+
     constructor(private em: any) {}
 
     private get s(): EM {
@@ -156,9 +159,20 @@ export class EditorPersistence {
     }
 
 
+    /**
+     * Called after every change the creator commits, a load, undo/redo and
+     * save, never per frame. E63.3 — the track's issues ride along; the
+     * cache only re-checks when updatedAt moved and only tells the chrome
+     * when the list changed.
+     */
     refreshDirtyIndicator(): void {
         if (!this.s.editorUI || !this.s.editorState) return;
         this.s.editorUI.setSaveDirty(this.computeDirty());
+        const issues = this.issues.issuesFor(
+            this.s.editorState.toBundle(),
+            `${this.s.editorState.trackId}:${this.s.editorState.updatedAt}`,
+        );
+        if (this.issues.changed()) this.s.editorUI.setTrackIssues(issues);
     }
 
 }

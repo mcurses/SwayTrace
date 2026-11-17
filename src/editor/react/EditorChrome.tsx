@@ -35,6 +35,7 @@ import { SpritePaletteReact } from './SpritePaletteReact';
 import { TrackSettingsPanel } from './TrackSettingsPanel';
 import { ModelImportModal, ModelImportSeed } from './ModelImportModal';
 import { ExitEditorDialog } from './ExitEditorDialog';
+import { TrackIssuesList } from './TrackIssuesList';
 
 interface EditorChromeProps {
     state: EditorChromeState;
@@ -117,6 +118,7 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
             </PanelSlot>
             <PanelSlot anchor="TC">
                 <ActionBar {...props} />
+                <TrackIssuesList issues={props.state.trackIssues ?? []} />
             </PanelSlot>
             <Sidebar
                 side="right"

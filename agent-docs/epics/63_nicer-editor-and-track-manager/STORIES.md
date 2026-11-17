@@ -65,10 +65,10 @@ change is covered by a test that starts from the old stored shape.
 A centerline always closes itself, so an "open loop" cannot happen (see NOTES).
 
 **ACs:**
-- [ ] Too few points to make a road, a centerline that crosses itself on the same layer, and a
+- [x] Too few points to make a road, a centerline that crosses itself on the same layer, and a
       missing start line are each detected by a tested function and shown as a plain message in
       the editor.
-- [ ] Test and Publish refuse a track with nothing to drive on and say why; a crossing and a
+- [x] Test and Publish refuse a track with nothing to drive on and say why; a crossing and a
       missing start line are shown as hints and do not block; saving stays possible.
 
 ### S63.4 — Each track has its own storage entry

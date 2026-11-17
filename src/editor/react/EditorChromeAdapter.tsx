@@ -25,6 +25,7 @@ import {
 } from '../editorChromeTypes';
 import type { ModelImportSeed } from './ModelImportModal';
 import { BackgroundLayer } from '../EditorState';
+import type { TrackIssue } from '../trackValidation';
 import { EditorChrome } from './EditorChrome';
 import { computeSidebarTabAfterToolChange } from './sidebarTabPolicy';
 
@@ -90,6 +91,8 @@ export interface EditorChromeState {
     previousNonSpriteTab: 'inspector' | 'layers' | 'track';
     // E63.6 — the exit question (save, discard, stay) is open.
     exitPrompt: boolean;
+    // E63.3 — validateTrack's issues for the track in the editor.
+    trackIssues: TrackIssue[];
 }
 
 const INITIAL_STATE: EditorChromeState = {
@@ -119,6 +122,7 @@ const INITIAL_STATE: EditorChromeState = {
     sidebarTabId: 'inspector',
     previousNonSpriteTab: 'inspector',
     exitPrompt: false,
+    trackIssues: [],
 };
 
 export class EditorChromeAdapter implements IEditorChrome {
@@ -261,6 +265,10 @@ export class EditorChromeAdapter implements IEditorChrome {
 
     public setExitPrompt(open: boolean): void {
         this.patch({ exitPrompt: open });
+    }
+
+    public setTrackIssues(issues: TrackIssue[]): void {
+        this.patch({ trackIssues: issues });
     }
 
     public show(): void {

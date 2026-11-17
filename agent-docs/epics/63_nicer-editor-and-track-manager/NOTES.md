@@ -79,3 +79,15 @@
   recorded under the track's id during a test (unchanged; an open choice for the owner).
 - `editor:requestPlay` is now `editor:requestTest`; `handleEditorExport` is gone (the old round-trip
   test with it).
+
+## S63.3, second half — issues shown in the editor (2026-11-17)
+
+- The editor shows `validateTrack`'s messages under the action bar, red for what stops driving, yellow
+  for hints (`src/editor/react/TrackIssuesList.tsx`). They are recomputed in
+  `EditorPersistence.refreshDirtyIndicator`, which runs after a committed change, a load, undo/redo and
+  save, never per frame. `TrackIssuesCache` re-checks only when the track id or `updatedAt` moved and
+  tells the chrome only when the list changed.
+- `drivableRefusal(bundle)` in `src/editor/trackIssuesGate.ts` is the check Test uses: with no road, Test
+  stays in the editor and says "Cannot test yet: ..." in a toast. Publish (S63.9) should call the same
+  function; there is no Publish in the editor yet, so that half of the AC is the exposed check.
+- Hints never block anything, and saving never asks.

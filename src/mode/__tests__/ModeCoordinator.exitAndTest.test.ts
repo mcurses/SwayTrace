@@ -234,4 +234,16 @@ describe('leaving the editor and test driving (E63.6)', () => {
         coordinator.requestExit();
         expect(editor.exitPrompt).toBe(true);
     });
+
+    describe('Test refuses a track with nothing to drive on (E63.3)', () => {
+        it('stays in the editor and says why', () => {
+            coordinator.openEditor();
+            editor.bundle = { ...Serializer.createEmptyBundle(), id: 'custom_e', name: 'E' };
+            coordinator.testDrive();
+            expect(callbacks.onTestDrive).not.toHaveBeenCalled();
+            expect(isBuild()).toBe(true);
+            expect(coordinator.isTestDriving()).toBe(false);
+            expect(editor.messages.join(' ')).toMatch(/no road/i);
+        });
+    });
 });

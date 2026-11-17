@@ -7,6 +7,7 @@ import { TrackBundle } from "../editor/EditorState";
 import { isEmptyTrackBundle } from "../editor/bundleContent";
 import { Serializer } from "../editor/Serializer";
 import { planExit } from "./editorExit";
+import { drivableRefusal } from "../editor/trackIssuesGate";
 
 type Spawn = { x: number; y: number; angle: number };
 
@@ -207,6 +208,12 @@ export class ModeCoordinator {
   /** Test: drive the editor's track as it is, without storing it. */
   testDrive(): void {
     if (!this.editor || !this.modeManager?.isBuildMode() || !this.session) return;
+    const working = this.editor.getWorkingBundle();
+    const refusal = working ? drivableRefusal(working) : "There is no track to test.";
+    if (refusal) {
+      this.editor.showMessage(`Cannot test yet: ${refusal}`);
+      return;
+    }
     let payload: ReturnType<EditorHandle["toTestBundle"]>;
     try {
       payload = this.editor.toTestBundle();

@@ -1,3 +1,4 @@
+import type { TrackIssue } from './trackValidation';
 // E16 — types shared between the legacy imperative EditorUI and the
 // React EditorChromeAdapter. Once the legacy file is gone (S5) these
 // types live here alone.
@@ -105,6 +106,8 @@ export interface IEditorChrome {
     setLayers(layers: number[], bundleId: string): void;
     // E63.6 — open or close the exit question.
     setExitPrompt(open: boolean): void;
+    // E63.3 — what is wrong with the track, shown in plain words.
+    setTrackIssues(issues: TrackIssue[]): void;
     show(): void;
     hide(): void;
     destroy(): void;
