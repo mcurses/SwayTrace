@@ -24,6 +24,9 @@ import Score from '../../components/Score/Score';
 import { HSLColor } from '../../utils/HSLColor';
 import { GameLoopDriver } from '../GameLoopDriver';
 
+/** The fake below implements only what the step reads; this names the cast. */
+type LoopGame = ConstructorParameters<typeof GameLoopDriver>[0];
+
 const STEP_MS = 1000 / 120;
 const GOLDEN = join(__dirname, 'drivingFeel.golden.json');
 
@@ -108,7 +111,7 @@ function fakeGame(carName: string, connected: boolean) {
 
 function drive(carName: string, connected: boolean): { sha256: string; samples: number[][]; steps: number } {
     const { game, player, hold } = fakeGame(carName, connected);
-    const driver = new GameLoopDriver(game as any);
+    const driver = new GameLoopDriver(game as unknown as LoopGame);
     const all: number[] = [];
     const samples: number[][] = [];
     let steps = 0;
@@ -154,7 +157,8 @@ describe('driving feel is pinned (E61.3 guard rail)', () => {
         expect(Math.hypot(last[0] - 1000, last[1] - 1000)).toBeGreaterThan(2000);
     });
 
-    it('a finished lap is announced to the UI with its time and the previous best (E61.4)', () => {
+    it('a finished lap is announced to the UI with its time and the previous best, also with no server connection (E61.4)', () => {
+        // `false` = net.connected is false: laps are announced offline too.
         const { game } = fakeGame('default', false);
         const seen: Array<{ type: string; ev: unknown }> = [];
         const g = game as unknown as Record<string, unknown>;
@@ -166,7 +170,7 @@ describe('driving feel is pinned (E61.3 guard rail)', () => {
             if (laps === 4) return { lapCompleted: true, lastLapMs: 60000, prevBestLapMs: 61234 };
             return { lapCompleted: false, lastLapMs: null, prevBestLapMs: null };
         };
-        const driver = new GameLoopDriver(game as any);
+        const driver = new GameLoopDriver(game as unknown as LoopGame);
         for (let i = 0; i < 5; i++) driver.step(STEP_MS);
         expect(seen.filter((s) => s.type === 'lap:finished').map((s) => s.ev)).toEqual([
             { lapMs: 61234, prevBestMs: null },

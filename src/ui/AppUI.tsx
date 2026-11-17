@@ -33,7 +33,7 @@ export default function AppUI(props: AppUIProps) {
   const leaderboardOpen = props.leaderboardOpen === true;
 
   // E55.1 — the room's fixed-car policy (shown by RaceHUD headers).
-  const carPolicy = (props as any).roomController?.room?.settings?.carPolicy ?? 'any';
+  const carPolicy = props.roomController?.room?.settings?.carPolicy ?? 'any';
   const lockedCar = typeof carPolicy === 'string' && carPolicy.startsWith('fixed:')
     ? carPolicy.slice('fixed:'.length)
     : null;
@@ -41,17 +41,17 @@ export default function AppUI(props: AppUIProps) {
   // E53.3 — self-positioned (fixed) race HUD, shared by both layouts.
   const raceHud = (
     <RaceHUD
-      events={props.events as any}
-      getRaceView={(props as any).getRaceView}
-      localPlayerId={(props as any).localPlayerId ?? ''}
+      events={props.events}
+      getRaceView={props.getRaceView}
+      localPlayerId={props.localPlayerId ?? ''}
       lockedCar={lockedCar}
     />
   );
 
   // E61.4 — solo goal: prompt before the first lap, result after each.
-  const racePhase = (props as any).getRaceView?.()?.effectivePhase ?? 'lobby';
+  const racePhase = props.getRaceView?.()?.effectivePhase ?? 'lobby';
   const lapGoal = (
-    <LapGoal events={props.events as any} lap={props.hud.lap} racing={racePhase !== 'lobby'}
+    <LapGoal events={props.events} lap={props.hud.lap} racing={racePhase !== 'lobby'}
       compact={isTouchDevice()} />
   );
 
@@ -63,8 +63,8 @@ export default function AppUI(props: AppUIProps) {
         <PanelSlot anchor="TL">
           {chromeVisible && (
             <RoomBadge
-              controller={(props as any).roomController ?? null}
-              events={props.events as any}
+              controller={props.roomController ?? null}
+              events={props.events}
             />
           )}
         </PanelSlot>
@@ -73,8 +73,8 @@ export default function AppUI(props: AppUIProps) {
             bestLapMs={props.hud.lap?.best ?? null}
             ghostDeltaMs={props.hud.lap?.ghostDelta ?? null}
           />
-          <MultiplayerToasts events={props.events as any} />
-          <ConnectionStatus events={props.events as any} />
+          <MultiplayerToasts events={props.events} />
+          <ConnectionStatus events={props.events} />
         </PanelSlot>
       </>
     );
@@ -87,14 +87,14 @@ export default function AppUI(props: AppUIProps) {
       <PanelSlot anchor="TL">
         {chromeVisible && (
           <RoomBadge
-            controller={(props as any).roomController ?? null}
-            events={props.events as any}
+            controller={props.roomController ?? null}
+            events={props.events}
           />
         )}
       </PanelSlot>
       <PanelSlot anchor="TC">
-        <MultiplayerToasts events={props.events as any} />
-        <ConnectionStatus events={props.events as any} />
+        <MultiplayerToasts events={props.events} />
+        <ConnectionStatus events={props.events} />
       </PanelSlot>
       <PanelSlot anchor="TR">
         {highscoreOpen && <HighscorePanel scores={props.scores} lap={props.hud.lap} />}

@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
+import type { GameEventBus } from '../../runtime/events/GameEvents';
 import { goalPrompt, lapResult, LapFinished, LapHud, LAP_RESULT_MS } from '../soloGoal';
 
-interface LapGoalEvents {
-    on(type: 'lap:finished', handler: (ev: LapFinished) => void): () => void;
-}
+/** The one thing LapGoal needs from the game's event bus. */
+type LapGoalEvents = Pick<GameEventBus, 'on'>;
 
 interface LapGoalProps {
-    events: LapGoalEvents | { on: (...args: never[]) => () => void };
+    events: LapGoalEvents;
     lap: LapHud | undefined;
     /** A room race is counting down, running or showing results. */
     racing?: boolean;
@@ -29,7 +29,7 @@ export default function LapGoal({ events, lap, racing = false, compact = false, 
 
     useEffect(() => {
         let timer: ReturnType<typeof setTimeout> | null = null;
-        const off = (events as LapGoalEvents).on('lap:finished', (ev) => {
+        const off = events.on('lap:finished', (ev) => {
             setResult(ev);
             if (timer) clearTimeout(timer);
             timer = setTimeout(() => setResult(null), LAP_RESULT_MS);

@@ -191,7 +191,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
 
             // Community tracks that aren't already cached locally
             const communityRows: TrackRow[] = community
-                .filter(item => !TrackData.tracks.some((t: any) => t.name === localIdForShared(item.id)))
+                .filter(item => !TrackData.tracks.some((t) => t.name === localIdForShared(item.id)))
                 .map(item => ({
                     id: `community:${item.id}`,
                     name: `community:${item.id}`,
