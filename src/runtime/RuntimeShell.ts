@@ -3,7 +3,7 @@ import EventBus from "./events/EventBus";
 import { GameEventBus, GameEvents } from "./events/GameEvents";
 import GameState, { GameStateOptions } from "./state/GameState";
 import { DEFAULT_PLAYER_NAME } from "../config/RuntimeConfig";
-import AgentFacade from "../agent/AgentFacade";
+import { installAgent } from "../agent/installAgent";
 
 export interface RuntimeServices {
     eventBus: GameEventBus;
@@ -124,9 +124,7 @@ export class RuntimeShell {
     private handleWindowLoad = () => {
         this.start()
             .then((game) => {
-                if (typeof window !== "undefined") {
-                    (window as any).__SWAYTRACE_AGENT__ = new AgentFacade(game);
-                }
+                return installAgent(game);
             })
             .catch((error) => {
                 console.error("Failed to start game runtime", error);

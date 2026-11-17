@@ -39,3 +39,28 @@
   lengths, their end points). Known limit: moving an interior point of an existing line in place would not be
   noticed. No code does that today (`setBounds` and `setRegions` build new arrays or append).
 - Segments near the car still allocate vectors as before; far from walls nothing is tested.
+
+## S62.3 as built
+
+- `src/agent/installAgent.ts`: the test API is its own chunk (`agent.bundle.js`, 136 KiB unminified in the dev
+  build) fetched only on localhost, with `?agent=1`, or with `localStorage['swaytrace.agent']='1'`. Both start
+  sites call `installAgent(game)`, which builds it once per game.
+- Probes run on localhost, so they need no change; probe 42 passes.
+- For the real-phone run over a LAN address: add `?agent=1`.
+
+## Rendering design (opus design report, 2026-11-17; verified points only are built)
+
+1. Road surfaces: `loadTrack` rebuilds them in `applyExtraRegions` and again in `applyLayerTransitions`
+   (seven `rerenderTrack()` calls), plus one build at boot for the empty placeholder (`Game.ts:534`,
+   full-map size). The second build is a leftover from a ramp carve removed in E40.4. Old canvases are never
+   emptied. Estimated transient on the largest track: about 360 MiB of road canvases against 180 MiB needed.
+2. Lighting bake: runs synchronously at the end of a load; creates a throwaway GL context at half map size
+   first; never releases its context; no check for a lost context. Slicing it over frames is possible but
+   changes what a night frame shows right after a load, so it waits for device numbers.
+3. Context loss: the compositor and the ramp renderer already recover. The compositor gives up GL for the
+   whole session after two losses, which a phone reaches by being locked twice.
+4. Trail fades run every 201 frames, not every frame; uploads are lazy and limited to visible tiles. The
+   steadier cost is a full tile upload per frame while skidding. Measure before changing (S62.7 counts).
+5. Extra: `RampRenderer` creates a new canvas per visible ramp per frame when the lower layer has trails.
+- The canvas-memory helper counts 2D canvases only (no GPU textures, no compositor output) and is a snapshot
+  taken after the load peak has passed.

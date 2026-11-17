@@ -68,14 +68,52 @@ added that drives into walls, made with the old collision code; it must match bi
 ### S62.3 — The test API is not shipped to players
 
 **ACs:**
-- [ ] The test API is constructed once.
-- [ ] It is loaded on demand (local development, or an explicit debug switch) and is not part of
+- [x] The test API is constructed once.
+- [x] It is loaded on demand (local development, or an explicit debug switch) and is not part of
       the bundle a normal player downloads.
-- [ ] The browser probes still find it.
+- [x] The browser probes still find it.
 
-### S62.4+ — Track load, lighting and trails
+### S62.4 — A track load builds the road surfaces once and frees the old ones first
 
-Written after the rendering design is in (see NOTES).
+Design: NOTES, "Rendering design". Today a load builds the big per-layer road canvases twice
+(three times at boot) and leaves the old ones to the garbage collector, so two or three sets
+are alive at the same moment.
+
+**ACs:**
+- [ ] One load creates one canvas per road layer, on built-in and on custom tracks.
+- [ ] The previous track's road canvases are emptied (width 0) and their GPU copies dropped
+      before the new ones are created.
+- [ ] No canvas is built at boot for the empty placeholder track.
+- [ ] The picture after a load is unchanged (parity probe).
+
+### S62.5 — The lighting bake gives its memory back and says how long it took
+
+**ACs:**
+- [ ] The bake's GL context is created once per bake at bake size (no throwaway full-size
+      one) and released when the bake is done.
+- [ ] Old lighting canvases are emptied before being dropped.
+- [ ] A bake on a lost GL context reports failure instead of publishing empty lighting and
+      remembering a bake time.
+- [ ] The time per bake pass is available to the debug stream.
+
+### S62.6 — A phone that loses the graphics context a few times keeps the fast path
+
+**ACs:**
+- [ ] The compositor falls back to Canvas2D for good only after five losses within ten
+      seconds (the rule the ramp renderer already uses), not after two in a whole session.
+- [ ] After a restore the compositor draws through GL again and re-uploads its textures.
+- [ ] Loss and restore are written to the debug stream.
+
+### S62.7 — Ramps stop creating a canvas every frame; texture uploads are counted
+
+**ACs:**
+- [ ] Drawing a ramp over a trail reuses one scratch canvas instead of creating one per
+      ramp per frame; the pixels are the same.
+- [ ] The bytes uploaded to the GPU per frame are counted by kind (trail tile, scratch,
+      road surface, lighting) and visible in the debug breakdown.
+
+Not built here (decided by device numbers, see S62.9): slicing the lighting bake over
+several frames, and partial trail-tile uploads.
 
 ### S62.9 — Numbers and the phone procedure
 

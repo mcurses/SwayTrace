@@ -1,6 +1,6 @@
 import Game from "./Game";
 import RuntimeShell from "./runtime/RuntimeShell";
-import AgentFacade from "./agent/AgentFacade";
+import { installAgent } from "./agent/installAgent";
 
 const runtime = new RuntimeShell({
     createGame: (services) => new Game(services),
@@ -9,9 +9,7 @@ const runtime = new RuntimeShell({
 if (document.readyState === "complete") {
     runtime.start()
         .then((game) => {
-            if (typeof window !== "undefined") {
-                (window as any).__SWAYTRACE_AGENT__ = new AgentFacade(game);
-            }
+            return installAgent(game);
         })
         .catch((error) => {
             console.error("Failed to start game runtime", error);
