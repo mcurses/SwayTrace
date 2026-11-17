@@ -72,13 +72,37 @@ function bodyString(req: Request, key: string): string {
     return stringField(body, key);
 }
 
+const ADMIN_PROVIDERS = new Set(['discord', 'github', 'google', 'apple', 'fake']);
+
+/**
+ * E65.5 — the moderator list. `ADMIN_DISCORD_IDS` and `SWAYTRACE_ADMINS`
+ * are both read, comma-separated. An entry `provider:id` matches only that
+ * provider's account. A bare id keeps its old meaning: a Discord id, or the
+ * dev-only fake provider's name (which is off in production). Before E65 a
+ * bare id matched an account of ANY provider with that id string.
+ */
+export function adminMatcher(env: AuthEnv): (acct: AccountRow) => boolean {
+    const keys = new Set<string>();
+    for (const raw of `${env.ADMIN_DISCORD_IDS ?? ''},${env.SWAYTRACE_ADMINS ?? ''}`.split(',')) {
+        const entry = raw.trim();
+        if (!entry) continue;
+        const colon = entry.indexOf(':');
+        const provider = colon > 0 ? entry.slice(0, colon).trim().toLowerCase() : '';
+        if (provider && ADMIN_PROVIDERS.has(provider)) {
+            const id = entry.slice(colon + 1).trim();
+            if (id) keys.add(`${provider}:${id}`);
+        } else {
+            keys.add(`discord:${entry}`);
+            keys.add(`fake:${entry}`);
+        }
+    }
+    return (acct) => keys.has(`${acct.provider}:${acct.providerUserId}`);
+}
+
 export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRoutes {
     const { accountStore, secret, env } = deps;
     const isProd = env.NODE_ENV === 'production';
     const fakeAuthEnabled = env.DEV_FAKE_AUTH === '1' && !isProd;
-    // Admin allowlist: provider user ids (Discord snowflakes; fake names in dev).
-    const adminProviderIds = (env.ADMIN_DISCORD_IDS || '')
-        .split(',').map((s) => s.trim()).filter(Boolean);
     const discord = credsFrom(env, 'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET');
     const github = credsFrom(env, 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET');
     const google = credsFrom(env, 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET');
@@ -104,9 +128,7 @@ export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRout
         return acct;
     }
 
-    function isAdminAccount(acct: AccountRow): boolean {
-        return adminProviderIds.includes(acct.providerUserId);
-    }
+    const isAdminAccount = adminMatcher(env);
 
     function setAuthCookie(res: Response, token: string): void {
         res.append('Set-Cookie',

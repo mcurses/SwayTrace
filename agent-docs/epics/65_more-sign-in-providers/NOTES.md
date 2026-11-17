@@ -128,3 +128,19 @@
 - Tests: `src/server/__tests__/authApple.test.ts` (key pair made in the test, Apple's token endpoint
   stubbed): settings and bad keys, the client secret verifies with the public key and is cached, the
   id_token checks, the name rules, the round trip, cancel, and nothing secret in the log.
+
+## S65.5 — the moderator list works for any provider (2026-11-17)
+
+- **The hole that was there.** `ADMIN_DISCORD_IDS` was compared with the provider user id of an account
+  of *any* provider. A GitHub, Google or Apple account whose id was the same string as a listed Discord
+  id would have been a moderator. Its real size was small: Discord ids are 17 to 20 digit snowflakes,
+  GitHub ids are shorter numbers (today about 9 digits), Google `sub`s are 21 digits, and Apple `sub`s
+  contain dots, and nobody chooses their own id. So no collision was likely. But the check
+  was wrong by design and would have become a real hole with any provider whose ids people can pick.
+- **Now** (`adminMatcher` in `src/server/authRoutes.ts`): `ADMIN_DISCORD_IDS` and the new
+  `SWAYTRACE_ADMINS` are both read, comma-separated, either may hold either form. `provider:id`
+  (`discord:`, `github:`, `google:`, `apple:`, `fake:`) matches only that provider. A bare id keeps its
+  old meaning for Discord (and for the dev-only fake provider's name, which is off in production, so the
+  existing tests and the browser probe keep their `modmax` / `probemod` moderators). An existing
+  production setting therefore keeps working unchanged.
+- Tests: `src/server/__tests__/authAdmins.test.ts`; the API test's fake moderator still passes.

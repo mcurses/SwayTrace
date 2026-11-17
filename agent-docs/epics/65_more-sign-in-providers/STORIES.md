@@ -90,11 +90,11 @@ Pure code move (no behaviour change): the auth routes and helpers leave `server.
 ### S65.5 — The moderator list works for any provider
 
 **ACs:**
-- [ ] An entry can name its provider (`google:<id>`, `apple:<sub>`, `github:<id>`, `discord:<id>`); a bare
+- [x] An entry can name its provider (`google:<id>`, `apple:<sub>`, `github:<id>`, `discord:<id>`); a bare
       id keeps meaning a Discord id (and the dev-only fake provider's name), so an existing setting works.
-- [ ] A Discord id no longer makes a GitHub, Google or Apple account with the same id string a moderator
+- [x] A Discord id no longer makes a GitHub, Google or Apple account with the same id string a moderator
       (the hole and its size are described in NOTES).
-- [ ] `SWAYTRACE_ADMINS` is read alongside `ADMIN_DISCORD_IDS`; tests cover both.
+- [x] `SWAYTRACE_ADMINS` is read alongside `ADMIN_DISCORD_IDS`; tests cover both.
 
 ### S65.6 — Every sign-in place lists every provider
 
