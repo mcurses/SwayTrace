@@ -64,3 +64,25 @@
 5. Extra: `RampRenderer` creates a new canvas per visible ramp per frame when the lower layer has trails.
 - The canvas-memory helper counts 2D canvases only (no GPU textures, no compositor output) and is a snapshot
   taken after the load peak has passed.
+
+## S62.4 as built
+
+- `TrackLifecycle.loadTrack` calls `rerenderTrack()` once, after the layer transitions are applied; the seven
+  calls inside `applyExtraRegions` / `applyLayerTransitions` and the boot call in `Game.ts` are gone, with the
+  three unused private wrappers in `Game.ts`. If a load throws before that point the surfaces are still built
+  once from the error path, so a failed load never keeps showing the previous road.
+- `releaseLayerSurfaces()` runs first in `rerenderTrack`: renderer told there are none (drops GPU copies), then
+  every old canvas set to 0x0.
+- Probe 43 (`scripts/probes/43-phone-survival.mjs`), same probe on the commit before and on this one:
+
+  | Load | Builds before | Builds now | Old canvases emptied | Road pixels |
+  |---|---|---|---|---|
+  | figure-eight fixture (3 layers, 92.4 MiB of road canvas) | 2 | 1 | no -> yes | same hash per layer |
+  | large user fixture (2 layers, 180.3 MiB) | 2 | 1 | no -> yes | same hash per layer |
+
+  Road canvases reachable during a switch from the first to the second: before 92.4 + 2 x 180.3 = 453 MiB
+  until the collector ran; now 180.3 MiB. Boot: 1 build instead of 3.
+- Jest covers the release order and the error path; the "exactly one build per full load" count lives in the
+  probe, because a full load needs the real game.
+- Order of work: the code was changed before its tests were written (tests added right after and checked by
+  removing the release, which fails them).

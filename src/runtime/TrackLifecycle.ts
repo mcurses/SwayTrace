@@ -132,8 +132,11 @@ export class TrackLifecycle {
         }
     }
 
+    private surfaceBuilds = 0;
+
     loadTrack(name: string, options: { skipStateUpdate?: boolean } = {}): void {
         const generation = ++this.loadGeneration;
+        let surfacesBuilt = false;
         try {
             if (!options.skipStateUpdate) {
                 this.g.state.updateTrack(name);
@@ -183,6 +186,11 @@ export class TrackLifecycle {
                 this.g.collectibleController.setCenterline(this.g.track.getCenterlineForSpawn());
             }
             this.applyLayerTransitions(name);
+            // E62.4 — the one place a load builds the road surfaces. Both
+            // apply steps above used to build them too, so every load made
+            // them twice and kept both sets alive until the collector ran.
+            this.rerenderTrack();
+            surfacesBuilt = true;
             // P117 — repaint minimap AFTER applyLayerTransitions runs so
             // setRampPolygons has populated the ramp list. Pre-fix the
             // minimap painted chunks only and read zero ramp polygons,
@@ -220,6 +228,11 @@ export class TrackLifecycle {
             }
         } catch (error) {
             console.error('Failed to load track:', name, error);
+            // A load that failed half way must not keep showing the previous
+            // track's road: build from whatever geometry was applied.
+            if (!surfacesBuilt) {
+                try { this.rerenderTrack(); } catch (inner) { console.error('Failed to build road surfaces:', inner); }
+            }
         }
     }
 
@@ -227,14 +240,12 @@ export class TrackLifecycle {
         if (!Integrations.isCustomTrack(name)) {
             this.g.layerTransitions.setTransitions([]);
             this.g.track.setRampPolygons([]);
-            this.rerenderTrack();
             return;
         }
         const bundle = Integrations.getCustomTrackBundle(name);
         if (!bundle) {
             this.g.layerTransitions.setTransitions([]);
             this.g.track.setRampPolygons([]);
-            this.rerenderTrack();
             return;
         }
         const s = EDITOR_TO_WORLD_SCALE;
@@ -266,7 +277,6 @@ export class TrackLifecycle {
         if (collected.length === 0) {
             this.g.layerTransitions.setTransitions([]);
             this.g.track.setRampPolygons([]);
-            this.rerenderTrack();
             return;
         }
 
@@ -286,10 +296,32 @@ export class TrackLifecycle {
                     renderExtension: t.renderExtension ?? 0,
                 })),
         );
-        this.rerenderTrack();
+    }
+
+    /** How often the road surfaces were built (diagnostics; one per track load). */
+    getSurfaceBuildCount(): number { return this.surfaceBuilds; }
+
+    /**
+     * E62.4 — give the previous track's road surfaces back before the new
+     * ones are made. Dropping the reference is not enough on a phone: the
+     * pixels stay until the collector runs, and a load would hold two sets.
+     * Emptying a canvas (width 0) frees its backing store at once. Nothing
+     * can draw in between: the caller rebuilds in the same synchronous call.
+     */
+    releaseLayerSurfaces(): void {
+        const old = this.g.trackLayerCanvases;
+        if (!old) return;
+        this.g.worldRenderer?.setLayerCanvases(null); // also drops the GPU copies
+        this.g.trackLayerCanvases = null;
+        for (const surface of old.values()) {
+            surface.canvas.width = 0;
+            surface.canvas.height = 0;
+        }
     }
 
     rerenderTrack(): void {
+        this.releaseLayerSurfaces();
+        this.surfaceBuilds++;
         this.renderLayerCanvases();
         // S43.3 — the merged trackRef copy is retired (trackCanvas is a
         // 1×1 stub; see Game.setup). The per-layer canvases below are
@@ -333,7 +365,6 @@ export class TrackLifecycle {
             this.g.track.setExtraRegions([]);
             this.g.track.setSuppressPrimary(false);
             this.g.track.setCenterlineAnnotations([], []);
-            this.rerenderTrack();
             return;
         }
         const bundle = Integrations.getCustomTrackBundle(name);
@@ -341,7 +372,6 @@ export class TrackLifecycle {
             this.g.track.setExtraRegions([]);
             this.g.track.setSuppressPrimary(false);
             this.g.track.setCenterlineAnnotations([], []);
-            this.rerenderTrack();
             return;
         }
 
@@ -414,7 +444,6 @@ export class TrackLifecycle {
         // P104 — lighting bake moved to loadTrack (post-applyLayerTransitions)
         // so ramp polygons are installed before the rampLitCanvas pass runs.
 
-        this.rerenderTrack();
     }
 
     /**

@@ -80,11 +80,11 @@ Design: NOTES, "Rendering design". Today a load builds the big per-layer road ca
 are alive at the same moment.
 
 **ACs:**
-- [ ] One load creates one canvas per road layer, on built-in and on custom tracks.
-- [ ] The previous track's road canvases are emptied (width 0) and their GPU copies dropped
+- [x] One load creates one canvas per road layer, on built-in and on custom tracks.
+- [x] The previous track's road canvases are emptied (width 0) and their GPU copies dropped
       before the new ones are created.
-- [ ] No canvas is built at boot for the empty placeholder track.
-- [ ] The picture after a load is unchanged (parity probe).
+- [x] No canvas is built at boot for the empty placeholder track.
+- [x] The picture after a load is unchanged (parity probe).
 
 ### S62.5 — The lighting bake gives its memory back and says how long it took
 

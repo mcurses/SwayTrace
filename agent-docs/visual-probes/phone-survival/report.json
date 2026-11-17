@@ -1,0 +1,205 @@
+{
+  "loads": [
+    {
+      "label": "autofig8",
+      "builds": 1,
+      "loadMs": 26,
+      "previousSurfacesEmptied": true,
+      "layers": [
+        {
+          "layer": 0,
+          "w": 6363,
+          "h": 2594,
+          "hash": "810f1814"
+        },
+        {
+          "layer": 1,
+          "w": 1979,
+          "h": 1959,
+          "hash": "6974daa1"
+        },
+        {
+          "layer": 2,
+          "w": 1929,
+          "h": 1986,
+          "hash": "5a139ed6"
+        }
+      ],
+      "memory": {
+        "categories": [
+          {
+            "category": "layerSurface",
+            "count": 3,
+            "bytes": 96853908
+          },
+          {
+            "category": "lighting",
+            "count": 4,
+            "bytes": 38109184
+          },
+          {
+            "category": "glPass",
+            "count": 2,
+            "bytes": 11520000
+          },
+          {
+            "category": "main",
+            "count": 1,
+            "bytes": 5760000
+          },
+          {
+            "category": "scratch",
+            "count": 1,
+            "bytes": 5760000
+          },
+          {
+            "category": "minimap",
+            "count": 1,
+            "bytes": 69504
+          },
+          {
+            "category": "trackRef",
+            "count": 1,
+            "bytes": 4
+          }
+        ],
+        "totalBytes": 158072600,
+        "totalMB": 150.7,
+        "trails": []
+      }
+    },
+    {
+      "label": "user-new-track",
+      "builds": 1,
+      "loadMs": 61,
+      "previousSurfacesEmptied": true,
+      "layers": [
+        {
+          "layer": 0,
+          "w": 7256,
+          "h": 5873,
+          "hash": "5176b53e"
+        },
+        {
+          "layer": 1,
+          "w": 1830,
+          "h": 2546,
+          "hash": "de837e7"
+        }
+      ],
+      "memory": {
+        "categories": [
+          {
+            "category": "layerSurface",
+            "count": 2,
+            "bytes": 189094672
+          },
+          {
+            "category": "lighting",
+            "count": 3,
+            "bytes": 40972752
+          },
+          {
+            "category": "glPass",
+            "count": 2,
+            "bytes": 11520000
+          },
+          {
+            "category": "main",
+            "count": 1,
+            "bytes": 5760000
+          },
+          {
+            "category": "scratch",
+            "count": 1,
+            "bytes": 5760000
+          },
+          {
+            "category": "minimap",
+            "count": 1,
+            "bytes": 126224
+          },
+          {
+            "category": "trackRef",
+            "count": 1,
+            "bytes": 4
+          }
+        ],
+        "totalBytes": 253233652,
+        "totalMB": 241.5,
+        "trails": []
+      }
+    },
+    {
+      "label": "autofig8 again (switch back)",
+      "builds": 1,
+      "loadMs": 16,
+      "previousSurfacesEmptied": true,
+      "layers": [
+        {
+          "layer": 0,
+          "w": 6363,
+          "h": 2594,
+          "hash": "810f1814"
+        },
+        {
+          "layer": 1,
+          "w": 1979,
+          "h": 1959,
+          "hash": "6974daa1"
+        },
+        {
+          "layer": 2,
+          "w": 1929,
+          "h": 1986,
+          "hash": "5a139ed6"
+        }
+      ],
+      "memory": {
+        "categories": [
+          {
+            "category": "layerSurface",
+            "count": 3,
+            "bytes": 96853908
+          },
+          {
+            "category": "lighting",
+            "count": 4,
+            "bytes": 38109184
+          },
+          {
+            "category": "glPass",
+            "count": 2,
+            "bytes": 11520000
+          },
+          {
+            "category": "main",
+            "count": 1,
+            "bytes": 5760000
+          },
+          {
+            "category": "scratch",
+            "count": 1,
+            "bytes": 5760000
+          },
+          {
+            "category": "minimap",
+            "count": 1,
+            "bytes": 69504
+          },
+          {
+            "category": "trackRef",
+            "count": 1,
+            "bytes": 4
+          }
+        ],
+        "totalBytes": 158072600,
+        "totalMB": 150.7,
+        "trails": []
+      }
+    }
+  ],
+  "boot": {
+    "buildsSinceStart": 1
+  }
+}

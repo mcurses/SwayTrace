@@ -531,7 +531,8 @@ class Game {
         this.trackCanvas.height = 1;
         this.trackCtx = this.trackCanvas.getContext('2d');
         this.trackCtx.globalAlpha = 1;
-        this.rerenderTrack();
+        // E62.4 — no road surface is built here: the track is still the empty
+        // placeholder, and a full-map canvas for it cost 76 MiB that no frame showed.
 
         this.effects = new VisualEffectsController();
         this.effects.setParticleSystem(this.particleSystem);
@@ -890,10 +891,6 @@ class Game {
     public getActiveTimeOfDay(): number { return this.dayCycle.getActive(); }
     public isDayCycleAuto(): boolean { return this.dayCycle.isAuto(); }
 
-    private applyLayerTransitions(name: string): void {
-        this.trackLifecycle.applyLayerTransitions(name);
-    }
-
     /**
      * E13.2 — Lazy factory for per-layer trails canvases. Same dims as
      * the original single trails canvas; one TiledCanvas per layer ever
@@ -916,20 +913,6 @@ class Game {
      */
     public getTrailsForLayerOrNull(layer: number): TiledCanvas | null {
         return this.trailsByLayer.get(layer) ?? null;
-    }
-
-    /**
-     * E11.1 — Re-paint the full trackCanvas (used by the trails wash + as
-     * a fallback) AND the per-layer canvases (used by WorldRenderer for
-     * dynamic alpha when the player drives near a higher layer's chunk).
-     * Called on init and after each layered-track switch.
-     */
-    private rerenderTrack(): void {
-        this.trackLifecycle.rerenderTrack();
-    }
-
-    private applyExtraRegions(name: string): void {
-        this.trackLifecycle.applyExtraRegions(name);
     }
 
     private setPlayerName(name: string) {
