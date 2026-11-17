@@ -547,6 +547,9 @@ class Game {
                 this.eventBus.emit('network:snapshot', { id, snapshot, stamps });
             },
             onRemove: (id) => this.playerManager.removePlayer(id),
+            // E61.3 — fired by the socket itself, so a first connect that only
+            // succeeds on a retry is announced too.
+            onConnected: () => this.eventBus.emit('network:connected', { socketId: this.net.socketId }),
             onDisconnect: () => this.eventBus.emit('network:disconnected'),
             onError: (error) => this.eventBus.emit('runtime:error', { message: 'Network error', error }),
             // E52.2 — reconnect lifecycle → event bus → ConnectionStatus UI.
@@ -693,10 +696,10 @@ class Game {
             this.playerManager.setPlayerName(session.playerName);
         });
 
+        // E61.3 — a failed first connect is not fatal: the game runs offline
+        // and the transport keeps retrying (`network:connected` comes from
+        // the socket's own open).
         this.net.start()
-            .then(() => {
-                this.eventBus.emit('network:connected', { socketId: this.net.socketId });
-            })
             .catch((error) => {
                 this.eventBus.emit('runtime:error', { message: 'Failed to connect network', error });
             });

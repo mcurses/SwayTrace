@@ -33,6 +33,8 @@ export interface RemoteMeta {
 export interface NetworkControllerCallbacks {
     onRemoteUpdate: (id: string, snapshot: Snapshot | null, stamps: TrailStamp[], meta?: RemoteMeta) => void;
     onRemove: (id: string) => void;
+    /** E61.3 — the socket is open (first connect, also when it only succeeds after retries). */
+    onConnected?: () => void;
     onDisconnect?: () => void;
     onError?: (error: unknown) => void;
     // E52.2 — reconnect lifecycle (UI indicator + probes).
@@ -118,7 +120,7 @@ export class NetworkController {
         this.callbacks = callbacks;
         this.effects = effects;
         this.transport = new ServerConnection({
-            onOpen: () => { /* handled by start() resolving */ },
+            onOpen: () => this.callbacks.onConnected?.(),
             onClose: () => {
                 this.sequenceGate.reset();
                 this.timeSync.reset();

@@ -75,7 +75,11 @@ export class GameLoopDriver {
             g.ghostController.setTrack(g.session.trackName);
         }
 
-        if (!localPlayer || !g.net.connected) return;
+        // E61.3 — the simulation does not wait for the server: solo driving,
+        // lap timing and the ghost work offline, and a reconnect does not
+        // freeze the car. Everything that talks to the server below is
+        // gated on `g.net.connected` on its own.
+        if (!localPlayer) return;
 
         g.scheduler.tick(stepMs);
 
@@ -272,7 +276,8 @@ export class GameLoopDriver {
 
         const localPlayer = g.playerManager.getLocalPlayer();
         const players = g.playerManager.getPlayers();
-        if (!players || !localPlayer || !g.net.connected || !g.worldRenderer) return;
+        // E61.3 — rendering does not wait for the server either.
+        if (!players || !localPlayer || !g.worldRenderer) return;
 
         // P058 — interpolate the local car between the last two physics
         // ticks so its visible pose stays smooth at vsync rates.

@@ -1,28 +1,37 @@
 import React, { useEffect, useState } from 'react';
 import { GameEventBus } from '../../runtime/events/GameEvents';
+import { nextConnectionState, OfflineState, offlineText } from '../connectionBanner';
 
 /**
- * E52.2 — small always-on indicator while the transport is retrying.
- * Hidden when connected; shows "reconnecting…" (with attempt count
- * past the first try) until `network:reconnected` fires.
+ * E52.2 / E61.3 — always-on indicator while there is no server
+ * connection. Hidden when connected. The game keeps running offline
+ * (solo laps against your ghost), so the text says that instead of
+ * only "reconnecting".
  */
-export default function ConnectionStatus({ events }: { events: GameEventBus | undefined }) {
-    const [attempt, setAttempt] = useState<number | null>(null);
+export default function ConnectionStatus({ events, initial = null }: {
+    events: GameEventBus | undefined;
+    /** Test hook: start in a given state. */
+    initial?: OfflineState | null;
+}) {
+    const [state, setState] = useState<OfflineState | null>(initial);
 
     useEffect(() => {
         if (!events) return;
         const offs = [
-            events.on('network:reconnecting', (ev) => setAttempt(ev.attempt)),
-            events.on('network:reconnected', () => setAttempt(null)),
+            events.on('network:reconnecting', (ev) => setState((s) => nextConnectionState(s, { kind: 'reconnecting', attempt: ev.attempt }))),
+            events.on('network:disconnected', () => setState((s) => nextConnectionState(s, { kind: 'disconnected' }))),
+            events.on('network:reconnected', () => setState((s) => nextConnectionState(s, { kind: 'connected' }))),
+            events.on('network:connected', () => setState((s) => nextConnectionState(s, { kind: 'connected' }))),
         ];
         return () => { offs.forEach((off) => off()); };
     }, [events]);
 
-    if (attempt === null) return null;
+    if (state === null) return null;
 
     return (
         <div
             data-testid="connection-status"
+            role="status"
             style={{
                 background: 'rgba(160, 40, 40, 0.85)',
                 color: '#fff',
@@ -32,7 +41,7 @@ export default function ConnectionStatus({ events }: { events: GameEventBus | un
                 pointerEvents: 'none',
             }}
         >
-            ⟳ reconnecting{attempt > 1 ? ` (try ${attempt})` : '…'}
+            {offlineText(state)}
         </div>
     );
 }

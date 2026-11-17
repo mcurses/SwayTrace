@@ -53,9 +53,9 @@ sequence, bit for bit. It must be green before and after every story.
 ### S61.3 — The game keeps running without a server
 
 **ACs:**
-- [ ] A golden-path test pins the car path for a scripted input sequence (guard rail) and stays green.
-- [ ] With no server reachable, the car can be driven, laps are timed and the ghost works.
-- [ ] Losing the connection mid-drive does not freeze the game; a clear "offline" indicator shows, and goes away when the connection is back.
+- [x] A golden-path test pins the car path for a scripted input sequence (guard rail) and stays green.
+- [x] With no server reachable, the car can be driven, laps are timed and the ghost works.
+- [x] Losing the connection mid-drive does not freeze the game; a clear "offline" indicator shows, and goes away when the connection is back.
 
 ### S61.4 — Solo play has a goal
 
