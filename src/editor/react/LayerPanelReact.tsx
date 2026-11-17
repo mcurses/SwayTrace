@@ -6,6 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { Paper, Stack, Group, Button, ActionIcon, Slider, Tooltip } from '@mantine/core';
 import { layerSwatch } from '../layerPalette';
+import { tokens } from '../../ui/theme';
 
 export interface LayerVisualState {
     visible: boolean;
@@ -106,7 +107,7 @@ export function LayerPanelReact({
             p={8}
             withBorder
             style={{
-                backgroundColor: 'rgba(20, 22, 28, 0.92)',
+                backgroundColor: tokens.panelBg,
                 color: '#e0e0e0',
                 fontSize: '11px',
                 fontFamily: 'monospace',

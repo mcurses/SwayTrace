@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { GameEventBus } from '../../runtime/events/GameEvents';
 import { goalPrompt, lapResult, LapFinished, LapHud, LAP_RESULT_MS } from '../soloGoal';
+import { tokens } from '../theme';
 
 /** The one thing LapGoal needs from the game's event bus. */
 type LapGoalEvents = Pick<GameEventBus, 'on'>;
@@ -56,10 +57,10 @@ export default function LapGoal({ events, lap, racing = false, compact = false, 
 
     if (result) {
         const view = lapResult(result);
-        const accent = view.isBest ? 'rgb(255, 214, 102)' : 'rgb(225, 228, 235)';
+        const accent = view.isBest ? tokens.gold : tokens.text;
         const deltaColor = view.delta === null
             ? accent
-            : view.delta.startsWith('-') ? 'rgb(120, 220, 140)' : 'rgb(235, 130, 130)';
+            : view.delta.startsWith('-') ? tokens.good : tokens.bad;
         return (
             <div
                 data-testid="lap-result"
@@ -68,9 +69,9 @@ export default function LapGoal({ events, lap, racing = false, compact = false, 
                 style={{
                     ...wrap,
                     padding: compact ? '6px 16px' : '10px 22px',
-                    borderRadius: 10,
-                    background: 'rgba(14, 15, 20, 0.82)',
-                    border: `1px solid ${view.isBest ? 'rgba(255, 214, 102, 0.75)' : 'rgba(255, 255, 255, 0.14)'}`,
+                    borderRadius: tokens.radius,
+                    background: tokens.cardBg,
+                    border: view.isBest ? `1px solid ${tokens.gold}` : tokens.border,
                     boxShadow: view.isBest ? '0 0 28px rgba(255, 214, 102, 0.35)' : 'none',
                     animation: view.isBest ? 'lap-best-pop 600ms ease-out' : 'lap-result-in 200ms ease-out',
                 }}
@@ -78,7 +79,7 @@ export default function LapGoal({ events, lap, racing = false, compact = false, 
                 <div style={{ fontSize: 12, letterSpacing: '0.14em', textTransform: 'uppercase', color: accent }}>
                     {view.isBest ? '★ ' : ''}{view.headline}
                 </div>
-                <div style={{ fontSize: compact ? 24 : 34, lineHeight: 1.15, color: 'white', fontVariantNumeric: 'tabular-nums' }}>
+                <div style={{ fontSize: compact ? 24 : 34, lineHeight: 1.15, color: tokens.text, fontVariantNumeric: 'tabular-nums' }}>
                     {view.time}
                 </div>
                 {view.delta !== null && (
@@ -99,10 +100,10 @@ export default function LapGoal({ events, lap, racing = false, compact = false, 
             style={{
                 ...wrap,
                 padding: '8px 16px',
-                borderRadius: 999,
-                background: 'rgba(14, 15, 20, 0.7)',
-                border: '1px solid rgba(255, 255, 255, 0.14)',
-                color: 'rgba(235, 238, 245, 0.92)',
+                borderRadius: tokens.pillRadius,
+                background: tokens.cardBg,
+                border: tokens.border,
+                color: tokens.text,
                 fontSize: 13,
                 letterSpacing: '0.04em',
                 whiteSpace: 'nowrap',

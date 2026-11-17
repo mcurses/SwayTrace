@@ -9,6 +9,7 @@ import {
     shouldShowControlsCard,
 } from '../controlsCard';
 import { uiModeOf } from '../uiMode';
+import { tokens } from '../theme';
 
 /**
  * E61.2 — the first thing a new visitor sees: how to drive, and where
@@ -91,11 +92,11 @@ export default function ControlsCard({ events, device, storage }: ControlsCardPr
                 zIndex: 150, // below Mantine modals (200): the menu opens over the card
                 width: 'min(92vw, 380px)',
                 padding: '16px 18px',
-                borderRadius: 10,
-                background: 'rgba(16, 18, 24, 0.92)',
-                border: '1px solid rgba(255,255,255,0.18)',
-                boxShadow: '0 8px 30px rgba(0,0,0,0.5)',
-                color: '#fff',
+                borderRadius: tokens.radius,
+                background: tokens.cardBg,
+                border: tokens.border,
+                boxShadow: tokens.shadow,
+                color: tokens.text,
                 font: '14px system-ui, sans-serif',
                 pointerEvents: 'auto',
             }}
@@ -128,9 +129,9 @@ export default function ControlsCard({ events, device, storage }: ControlsCardPr
                     marginTop: 12,
                     width: '100%',
                     padding: '8px 12px',
-                    borderRadius: 6,
+                    borderRadius: tokens.radius,
                     border: 'none',
-                    background: '#2f7df6',
+                    background: tokens.accent,
                     color: '#fff',
                     font: '600 14px system-ui, sans-serif',
                     cursor: 'pointer',

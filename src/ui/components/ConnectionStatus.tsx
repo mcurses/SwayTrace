@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { tokens } from '../theme';
 import { GameEventBus } from '../../runtime/events/GameEvents';
 import { nextConnectionState, OfflineState, offlineText } from '../connectionBanner';
 
@@ -33,9 +34,9 @@ export default function ConnectionStatus({ events, initial = null }: {
             data-testid="connection-status"
             role="status"
             style={{
-                background: 'rgba(160, 40, 40, 0.85)',
+                background: tokens.alertBg,
                 color: '#fff',
-                borderRadius: 6,
+                borderRadius: tokens.radius,
                 padding: '4px 10px',
                 font: '12px monospace',
                 pointerEvents: 'none',

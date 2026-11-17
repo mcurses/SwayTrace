@@ -42,6 +42,7 @@ import { PublishDialog } from './PublishDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { BridgeWizardDialog } from './BridgeWizardDialog';
 import { isControlShown } from './advancedSettings';
+import { tokens } from '../../ui/theme';
 
 interface EditorChromeProps {
     state: EditorChromeState;
@@ -180,7 +181,7 @@ function ToolPalette({ state, callbacks }: EditorChromeProps): React.ReactElemen
             p={6}
             withBorder
             style={{
-                backgroundColor: 'rgba(20, 22, 28, 0.92)',
+                backgroundColor: tokens.panelBg,
             }}
         >
             <Stack gap={4}>
@@ -216,7 +217,7 @@ export function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport, onS
             p={8}
             withBorder
             style={{
-                backgroundColor: 'rgba(20, 22, 28, 0.92)',
+                backgroundColor: tokens.panelBg,
             }}
         >
             <Group gap={6}>

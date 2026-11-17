@@ -25,6 +25,7 @@ import { DEFAULT_SLICE_PARAMS, SliceParams, SliceResult } from '../slicer/sliceT
 import type { ModelSlicer } from '../slicer/ModelSlicer';
 import { buildSlicedModelFeature } from '../slicer/featureBuild';
 import { LabeledSlider, SketchColorPicker, toNum } from './inspectorWidgets';
+import { tokens } from '../../ui/theme';
 
 const PARAMS_STORAGE_KEY = 'swaytrace.modelImportParams.v1';
 const SLICE_RESOLUTION = 256;
@@ -221,7 +222,7 @@ export function ModelImportModal({ opened, onClose, onPlace, seed }: ModelImport
             title="Import 3D model"
             size="lg"
             centered
-            styles={{ body: { backgroundColor: '#14161c' }, header: { backgroundColor: '#14161c' } }}
+            styles={{ body: { backgroundColor: tokens.dialogBg }, header: { backgroundColor: tokens.dialogBg } }}
         >
             <Group align="flex-start" gap="md" wrap="nowrap">
                 {/* Left: file + preview */}

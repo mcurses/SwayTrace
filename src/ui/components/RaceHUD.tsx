@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { tokens } from '../theme';
 import { GameEventBus } from '../../runtime/events/GameEvents';
 import type { RaceSnapshot, RacePhase } from '../../server/raceMachine';
 
@@ -118,8 +119,8 @@ export default function RaceHUD({ events, getRaceView, localPlayerId, lockedCar 
                     style={{
                         position: 'fixed', right: 10, top: 110, zIndex: 1100,
                         pointerEvents: 'none',
-                        background: 'rgba(0,0,0,0.6)', borderRadius: 8, padding: '8px 12px',
-                        font: '12px monospace', color: '#eee', minWidth: 190,
+                        background: tokens.cardBg, border: tokens.border, borderRadius: tokens.radius, padding: '8px 12px',
+                        font: '12px monospace', color: tokens.text, minWidth: 190,
                     }}
                 >
                     <div style={{ opacity: 0.7, marginBottom: 4 }}>
@@ -131,7 +132,7 @@ export default function RaceHUD({ events, getRaceView, localPlayerId, lockedCar 
                             style={{
                                 display: 'flex', justifyContent: 'space-between', gap: 10,
                                 opacity: s.left ? 0.45 : 1,
-                                color: s.playerId === localPlayerId ? '#ffd966' : undefined,
+                                color: s.playerId === localPlayerId ? tokens.gold : undefined,
                             }}
                         >
                             <span>
@@ -153,10 +154,10 @@ export default function RaceHUD({ events, getRaceView, localPlayerId, lockedCar 
                     style={{
                         position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
                         zIndex: 1300, pointerEvents: 'auto', cursor: 'pointer',
-                        background: 'rgba(10,10,14,0.92)', borderRadius: 12,
+                        background: tokens.cardBg, border: tokens.border, borderRadius: tokens.radius,
                         padding: '18px 26px', minWidth: 320,
-                        font: '14px monospace', color: '#eee',
-                        boxShadow: '0 8px 40px rgba(0,0,0,0.6)',
+                        font: '14px monospace', color: tokens.text,
+                        boxShadow: tokens.shadow,
                     }}
                 >
                     <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 10, textAlign: 'center' }}>
@@ -172,7 +173,7 @@ export default function RaceHUD({ events, getRaceView, localPlayerId, lockedCar 
                                 display: 'flex', justifyContent: 'space-between', gap: 16,
                                 padding: '3px 0',
                                 opacity: s.left ? 0.45 : 1,
-                                color: s.playerId === localPlayerId ? '#ffd966' : undefined,
+                                color: s.playerId === localPlayerId ? tokens.gold : undefined,
                                 borderTop: i === 0 ? undefined : '1px solid rgba(255,255,255,0.08)',
                             }}
                         >

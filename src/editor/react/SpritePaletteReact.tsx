@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { Paper, Stack, Button, ScrollArea, Tooltip } from '@mantine/core';
+import { tokens } from '../../ui/theme';
 
 export interface SpriteEntry {
     src: string;
@@ -39,7 +40,7 @@ export function SpritePaletteReact({
             p={6}
             withBorder
             style={{
-                backgroundColor: 'rgba(20, 22, 28, 0.92)',
+                backgroundColor: tokens.panelBg,
                 color: '#e0e0e0',
                 fontSize: '10px',
                 fontFamily: 'monospace',

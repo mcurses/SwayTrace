@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { tokens } from '../theme';
 import { GameEventBus } from '../../runtime/events/GameEvents';
 
 interface Toast {
@@ -64,12 +65,13 @@ export default function MultiplayerToasts({ events }: { events: GameEventBus | u
                 <div
                     key={t.id}
                     style={{
-                        background: 'rgba(0, 0, 0, 0.65)',
-                        color: '#e0ffe0',
+                        background: tokens.cardBg,
+                        border: tokens.border,
+                        color: tokens.text,
                         padding: '6px 12px',
-                        borderRadius: 6,
+                        borderRadius: tokens.radius,
                         font: '13px monospace',
-                        boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+                        boxShadow: tokens.shadow,
                         whiteSpace: 'nowrap',
                     }}
                 >

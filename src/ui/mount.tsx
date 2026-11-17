@@ -12,6 +12,7 @@ import type { TrackBundle } from '../editor/EditorState';
 import { isTouchDevice } from '../runtime/MobileEnv';
 import { enterImmersive } from '../runtime/touch/enterImmersive';
 import { InputController } from '../InputController';
+import { appTheme } from './theme';
 import '@mantine/core/styles.css';
 import 'mantine-datatable/styles.css';
 
@@ -73,7 +74,7 @@ function UIRoot(props: MountDeps & {
     // modals also pick up the dark scheme. With just defaultColorScheme
     // the portaled children rendered with a white surface that covered
     // the game whenever a popover opened on mobile.
-    <MantineProvider forceColorScheme="dark">
+    <MantineProvider theme={appTheme} forceColorScheme="dark">
       <div style={{ pointerEvents: 'none' }}>
         <AppUI {...props} scores={props.currentScores} hud={props.currentHUD} />
       </div>

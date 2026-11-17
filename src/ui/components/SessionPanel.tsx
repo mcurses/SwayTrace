@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Popover, Button, Stack, Group, Text, TextInput, Badge, Loader, Divider, ScrollArea, Select, Checkbox, Collapse } from '@mantine/core';
+import { Popover, Button, Stack, Group, Text, TextInput, Loader, Divider, ScrollArea, Select, Checkbox, Collapse } from '@mantine/core';
+import Pill from './Pill';
 import { RoomController } from '../../net/RoomController';
 import { RoomSummary, SessionClient } from '../../net/SessionClient';
 import { isTouchDevice } from '../../runtime/MobileEnv';
@@ -432,7 +433,7 @@ export default function SessionPanel({ controller, client, visible = true, curre
                                         {r.trackName ? ` · ${r.trackName}` : ''} · {raceStatusLabel(r)}
                                     </Text>
                                 </Stack>
-                                <Badge size={sz}>join</Badge>
+                                <Pill size={sz} tone="accent">join</Pill>
                             </Group>
                         ))}
                     </ScrollArea>
@@ -461,7 +462,7 @@ export default function SessionPanel({ controller, client, visible = true, curre
             <div data-testid="session-panel" style={{ width: '100%' }}>
                 <Group gap={6} mb="xs">
                     <Text size="sm" fw={500}>Session:</Text>
-                    <Badge size={sz} color={room ? 'green' : 'gray'}>{label}</Badge>
+                    <Pill size={sz} tone={room ? 'good' : 'neutral'}>{label}</Pill>
                     <Text size="sm" c="dimmed">· {detail}</Text>
                 </Group>
                 {body}
@@ -483,7 +484,7 @@ export default function SessionPanel({ controller, client, visible = true, curre
                     >
                         <Group gap={6}>
                             <Text size={sz} fw={500}>Session:</Text>
-                            <Badge size={sz} color={room ? 'green' : 'gray'}>{label}</Badge>
+                            <Pill size={sz} tone={room ? 'good' : 'neutral'}>{label}</Pill>
                             <Text size={sz} c="dimmed">· {detail}</Text>
                         </Group>
                     </Button>

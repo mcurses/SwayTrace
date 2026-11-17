@@ -1,9 +1,10 @@
 import React from 'react';
-import { ActionIcon, Badge, Card, Group, Image, Menu, Skeleton, Text } from '@mantine/core';
+import { ActionIcon, Card, Group, Image, Menu, Skeleton, Text } from '@mantine/core';
 import {
     IconCopy, IconDots, IconDownload, IconEdit, IconLink, IconPencil, IconPlayerPlay, IconTrash,
 } from '@tabler/icons-react';
 import { TrackActionId, TrackKind, trackMenuActions } from '../trackManagerActions';
+import Pill from './Pill';
 
 const ICONS: Record<TrackActionId, React.ReactNode> = {
     play: <IconPlayerPlay size={14} />,
@@ -64,8 +65,8 @@ export default function TrackCard({ id, displayName, type, isCurrent, thumbnail,
                 </Menu>
             </Group>
             <Group gap={4} mt={4}>
-                <Badge size="xs" color={type === 'custom' ? 'blue' : 'gray'}>{type === 'custom' ? 'yours' : 'built-in'}</Badge>
-                {isCurrent && <Badge size="xs" color="green" variant="light">driving now</Badge>}
+                <Pill tone={type === 'custom' ? 'accent' : 'neutral'}>{type === 'custom' ? 'yours' : 'built-in'}</Pill>
+                {isCurrent && <Pill tone="good">driving now</Pill>}
             </Group>
         </Card>
     );

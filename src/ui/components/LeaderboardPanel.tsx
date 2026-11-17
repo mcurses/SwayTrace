@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { tokens } from '../theme';
 import { SessionClient, LeaderboardEntry } from '../../net/SessionClient';
 import { isTouchDevice } from '../../runtime/MobileEnv';
 
@@ -61,22 +62,23 @@ export default function LeaderboardPanel({ trackName, client, visible = true }: 
         <div
             data-testid="leaderboard-panel"
             style={{
-                background: 'rgba(0,0,0,0.6)',
-                color: '#e0e0e0',
+                background: tokens.cardBg,
+                border: tokens.border,
+                color: tokens.text,
                 padding: mobile ? '12px 16px' : '8px 12px',
-                borderRadius: 6,
+                borderRadius: tokens.radius,
                 font: rowFont,
                 minWidth: mobile ? '100%' : 180,
             }}
         >
-            <div style={{ borderBottom: '1px solid rgba(255,255,255,0.2)', paddingBottom: 6, marginBottom: 8, fontWeight: 600, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ borderBottom: tokens.border, paddingBottom: 6, marginBottom: 8, fontWeight: 600, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                 <span>Leaderboard</span>
                 {carsSeen.length > 0 && (
                     <select
                         data-testid="leaderboard-car-filter"
                         value={carFilter}
                         onChange={(e) => setCarFilter(e.currentTarget.value)}
-                        style={{ background: 'rgba(255,255,255,0.1)', color: '#e0e0e0', border: 'none', borderRadius: 4, font: 'inherit' }}
+                        style={{ background: 'rgba(255,255,255,0.1)', color: tokens.text, border: 'none', borderRadius: 4, font: 'inherit' }}
                     >
                         <option value="">all cars</option>
                         {carsSeen.map((c) => <option key={c} value={c}>{c}</option>)}

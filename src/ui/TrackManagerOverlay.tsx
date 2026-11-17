@@ -8,7 +8,6 @@ import {
     SimpleGrid,
     Card,
     Text,
-    Badge,
     Notification,
     Tabs,
 } from '@mantine/core';
@@ -24,6 +23,7 @@ import {ReportTrackDialog} from './components/ReportTrackDialog';
 import {bundleFromBuiltinTrack} from '../editor/trackTemplates';
 import type {TrackBundle} from '../editor/EditorState';
 import TrackManagerToolbar from './components/TrackManagerToolbar';
+import Pill from './components/Pill';
 import TrackCard from './components/TrackCard';
 import {TrackDialogs, TrackDialogState} from './components/TrackDialogs';
 
@@ -494,7 +494,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                                         </Text>
                                     </Stack>
                                     <Group gap="xs" wrap="nowrap">
-                                        <Badge size="sm" color="grape">community</Badge>
+                                        <Pill tone="community">community</Pill>
                                         <Button
                                             size="compact-xs"
                                             variant="subtle"

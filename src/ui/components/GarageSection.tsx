@@ -1,8 +1,9 @@
 import React from 'react';
-import { Badge, Card, Group, Progress, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { Card, Group, Progress, Stack, Text, TextInput, Tooltip } from '@mantine/core';
 import Session from '../../components/Session/Session';
 import CarData from '../../components/Car/CarData';
 import AccountSection from './AccountSection';
+import Pill from './Pill';
 
 /**
  * E57.2 — Garage tab: player identity + car choice with visible stat
@@ -35,7 +36,7 @@ export default function GarageSection({ session, carTypes, actions, lockedCar }:
                 <Group gap={6} mb={4}>
                     <Text size="sm" fw={500}>Car</Text>
                     {lockedCar && (
-                        <Badge size="xs" color="yellow">room rule: everyone drives {lockedCar}</Badge>
+                        <Pill tone="warn">room rule: everyone drives {lockedCar}</Pill>
                     )}
                 </Group>
                 <Group gap="sm" align="stretch">
@@ -62,7 +63,7 @@ export default function GarageSection({ session, carTypes, actions, lockedCar }:
                                     <Stack gap={4}>
                                         <Group justify="space-between">
                                             <Text size="sm" fw={600}>{name}</Text>
-                                            {selected && <Badge size="xs">driving</Badge>}
+                                            {selected && <Pill tone="good">driving</Pill>}
                                         </Group>
                                         <Text size="xs" c="dimmed">speed</Text>
                                         <Progress value={(force / maxForce) * 100} size="xs" />

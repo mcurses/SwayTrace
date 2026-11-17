@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { tokens } from './theme';
 
 /**
  * E33.2 — docked tabbed sidebar used by the editor for its right-
@@ -102,7 +103,7 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
         width,
         display: 'flex',
         flexDirection: 'column',
-        background: 'rgba(20, 22, 28, 0.94)',
+        background: tokens.panelBg,
         color: '#e0e0e0',
         borderLeft: side === 'right' ? '1px solid rgba(255,255,255,0.08)' : undefined,
         borderRight: side === 'left' ? '1px solid rgba(255,255,255,0.08)' : undefined,

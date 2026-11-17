@@ -18,6 +18,7 @@ import React from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
 import '@mantine/core/styles.css';
+import { appTheme } from '../../ui/theme';
 import {
     EditorTool,
     EditorUICallbacks,
@@ -172,7 +173,7 @@ export class EditorChromeAdapter implements IEditorChrome {
             // colour scheme is one attribute on <html>: a light provider here
             // turned every dialog white, the menu's too, and drew the
             // "Show advanced" label black on the dark action bar.
-            <MantineProvider forceColorScheme="dark">
+            <MantineProvider theme={appTheme} forceColorScheme="dark">
                 <EditorChrome
                     state={this.state}
                     callbacks={this.callbacks}

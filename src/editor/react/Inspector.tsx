@@ -19,6 +19,7 @@ import { EditorUICallbacks } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
 import { isControlShown } from './advancedSettings';
 import { LabeledSlider, SketchColorPicker, toNum } from './inspectorWidgets';
+import { tokens } from '../../ui/theme';
 
 interface InspectorProps {
     state: EditorChromeState;
@@ -54,7 +55,7 @@ export function Inspector({ state, callbacks, onOpenModelImport }: InspectorProp
             p={10}
             withBorder
             style={{
-                backgroundColor: 'rgba(20, 22, 28, 0.92)',
+                backgroundColor: tokens.panelBg,
                 color: '#e0e0e0',
             }}
         >

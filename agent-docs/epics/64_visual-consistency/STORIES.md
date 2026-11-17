@@ -31,11 +31,11 @@ colours, borders, radii, pills and fonts live today is in `NOTES.md`.
 ### S64.1 — One dark theme for cards and pills
 
 **ACs:**
-- [ ] One theme module holds the tokens (surface, border, radius, text, accent, focus ring, pill
+- [x] One theme module holds the tokens (surface, border, radius, text, accent, focus ring, pill
       variants) and the Mantine theme built from them; the menu's and the editor's providers both use it.
-- [ ] Track cards, community cards, car cards, the first-run card, the lap result, the race results and
+- [x] Track cards, community cards, car cards, the first-run card, the lap result, the race results and
       standings, the toasts and the leaderboard take their surface, border and radius from the tokens.
-- [ ] Every pill (yours, built-in, driving now, community, room state, mod) comes from one pill helper,
+- [x] Every pill (yours, built-in, driving now, community, room state, mod) comes from one pill helper,
       so the same kind of pill looks the same in every place.
 
 ### S64.2 — One display font for HUD and results

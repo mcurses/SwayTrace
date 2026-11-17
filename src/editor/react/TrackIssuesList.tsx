@@ -1,6 +1,7 @@
 import React from 'react';
 import { Button, Paper, Stack, Text } from '@mantine/core';
 import type { TrackIssue } from '../trackValidation';
+import { tokens } from '../../ui/theme';
 
 /** E63.3 — what is wrong with the track, in plain words, under the action bar. */
 export function TrackIssuesList(props: { issues: TrackIssue[]; onMakeBridge?: () => void }): React.ReactElement | null {
@@ -13,7 +14,7 @@ export function TrackIssuesList(props: { issues: TrackIssue[]; onMakeBridge?: ()
             mt={6}
             withBorder
             data-testid="track-issues"
-            style={{ backgroundColor: 'rgba(20, 22, 28, 0.92)', maxWidth: 520 }}
+            style={{ backgroundColor: tokens.panelBg, maxWidth: 520 }}
         >
             <Stack gap={4}>
                 {props.issues.map(issue => (

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ActionIcon, Badge, Button, Group, Text } from '@mantine/core';
+import { ActionIcon, Button, Group, Text } from '@mantine/core';
+import Pill from './Pill';
 import { IconMenu2 } from '@tabler/icons-react';
 import { RoomController } from '../../net/RoomController';
 import type { RoomSummary } from '../../net/SessionClient';
@@ -57,7 +58,7 @@ export default function RoomBadge({ controller, events }: {
             <Group gap={6}>
                 <IconMenu2 size={14} />
                 <Text size="xs" fw={600}>Menu</Text>
-                <Badge size="xs" color={room ? 'green' : 'gray'}>{label}</Badge>
+                <Pill tone={room ? 'good' : 'neutral'}>{label}</Pill>
                 <Text size="xs" c="dimmed">{detail}</Text>
             </Group>
         </Button>

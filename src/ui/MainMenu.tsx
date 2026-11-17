@@ -9,6 +9,7 @@ import { GameEventBus } from '../runtime/events/GameEvents';
 import { isTouchDevice } from '../runtime/MobileEnv';
 import { uiModeOf, UiMode } from './uiMode';
 import { getAuthToken } from '../net/AuthClient';
+import { tokens } from './theme';
 
 /**
  * E57.1 — THE menu. One overlay with Play / Tracks / Garage sections
@@ -71,10 +72,10 @@ export default function MainMenu(props: MountDeps & { lockedCar: string | null }
             closeOnEscape={false} // the window listener below owns Esc (both directions)
             styles={{
                 content: mobile
-                    ? { maxWidth: '100vw', maxHeight: '100vh', height: '100vh', background: 'var(--mantine-color-dark-7)' }
-                    : { maxWidth: '90vw', maxHeight: '85vh', background: 'var(--mantine-color-dark-7)' },
-                body: { padding: 0, overflowY: 'auto', background: 'var(--mantine-color-dark-7)', color: '#fff' },
-                header: { background: 'var(--mantine-color-dark-7)', color: '#fff' },
+                    ? { maxWidth: '100vw', maxHeight: '100vh', height: '100vh', background: tokens.dialogBg }
+                    : { maxWidth: '90vw', maxHeight: '85vh', background: tokens.dialogBg },
+                body: { padding: 0, overflowY: 'auto', background: tokens.dialogBg, color: tokens.text },
+                header: { background: tokens.dialogBg, color: tokens.text },
                 title: { fontWeight: 700 },
             }}
         >
