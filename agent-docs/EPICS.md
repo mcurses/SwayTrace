@@ -69,3 +69,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 60 | [server-safe-for-strangers](epics/60_server-safe-for-strangers/STORIES.md) | High | ✅ Complete (2026-11-17) | 52, 54, 56, 58 |
 | 61 | [first-five-minutes](epics/61_first-five-minutes/STORIES.md) | High | ✅ Complete (2026-11-17) | 60 |
 | 62 | [survives-on-a-phone](epics/62_survives-on-a-phone/STORIES.md) | High | ✅ Complete (2026-11-17; real-iPhone run is the owner's step) | 61 |
+| 63 | [nicer-editor-and-track-manager](epics/63_nicer-editor-and-track-manager/STORIES.md) | Medium | ⚪ Not started | 62 |
