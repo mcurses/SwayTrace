@@ -56,17 +56,20 @@ change is covered by a test that starts from the old stored shape.
 ### S63.2 — A new track can start from a simple loop or from a built-in track
 
 **ACs:**
-- [ ] "New track" offers an empty track, a ready-made closed loop with a start line, and a copy
-      of a built-in track; each opens in the editor as an own, unsaved track.
+- [ ] "New track" offers an empty track, a ready-made loop with a start line, and a copy of a
+      built-in track; each opens in the editor and is stored only when the creator saves.
 - [ ] A copy of a built-in track never changes the built-in one.
 
 ### S63.3 — The editor says in plain words what stops a track from being drivable
 
+A centerline always closes itself, so an "open loop" cannot happen (see NOTES).
+
 **ACs:**
-- [ ] An open loop, a centerline that crosses itself on the same layer and a missing start line
-      are each detected by a tested function and shown as a plain message in the editor.
-- [ ] Test and Publish name the problem instead of silently doing nothing or loading a broken
-      track; saving stays possible.
+- [ ] Too few points to make a road, a centerline that crosses itself on the same layer, and a
+      missing start line are each detected by a tested function and shown as a plain message in
+      the editor.
+- [ ] Test and Publish refuse a track with nothing to drive on and say why; a crossing and a
+      missing start line are shown as hints and do not block; saving stays possible.
 
 ### S63.4 — Each track has its own storage entry
 
