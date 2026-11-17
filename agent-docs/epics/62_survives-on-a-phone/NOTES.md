@@ -24,3 +24,18 @@
 - Consequence to know: a single long hitch (over 66 ms) used to be caught up over the next frames by running
   extra steps; now that time is dropped, so the game is briefly slower than real time instead of
   fast-forwarding. Lap times are wall-clock, so a hitch costs lap time either way.
+
+## S62.2 as built
+
+- Guard first (`987730b`): `drivingFeel.walls.golden.json` holds six runs (a box with an island and a curved
+  corridor, three cars, 153 to 615 wall hits each), recorded with the full scan. Unchanged after the switch.
+- `getWallHitFullScan` is the original function, untouched. `getWallHit` now looks only at the 128-unit grid
+  cells under the car and returns the hit with the lowest segment number, which is the one the full scan
+  returns first; one segment is tested by the same expressions as before.
+- `wallGrid.identical.test.ts` compares both on seven real track bundles (every layer) and a legacy ring with
+  islands: about 60,000 spots, distance compared with `Object.is`. Checked that the test fails when the
+  tie-break is wrong (16 failures with "last hit wins").
+- The grid is cached per wall array and rebuilt when the array's fingerprint changes (number of lines, their
+  lengths, their end points). Known limit: moving an interior point of an existing line in place would not be
+  noticed. No code does that today (`setBounds` and `setRegions` build new arrays or append).
+- Segments near the car still allocate vectors as before; far from walls nothing is tested.

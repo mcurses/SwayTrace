@@ -51,19 +51,19 @@ added that drives into walls, made with the old collision code; it must match bi
 ### S62.1 — A slow spell does not leave a backlog
 
 **ACs:**
-- [ ] When a frame hits the step cap, the unspent time beyond one step is dropped, so the next
+- [x] When a frame hits the step cap, the unspent time beyond one step is dropped, so the next
       frame starts fresh instead of running at the cap forever.
-- [ ] At normal frame rates nothing changes: the same steps run and the interpolation fraction
+- [x] At normal frame rates nothing changes: the same steps run and the interpolation fraction
       stays within 0..1.
 
 ### S62.2 — Wall collision looks only at nearby walls
 
 **ACs:**
-- [ ] A recording of a car driving into walls is pinned before the change and matches bit for
+- [x] A recording of a car driving into walls is pinned before the change and matches bit for
       bit after it.
-- [ ] For every tested position on real tracks the new lookup returns exactly the hit the old
+- [x] For every tested position on real tracks the new lookup returns exactly the hit the old
       full scan returned (same wall, same distance, same normal), including "no hit".
-- [ ] A step far from any wall tests no wall segment and allocates no vectors for them.
+- [x] A step far from any wall tests no wall segment and allocates no vectors for them.
 
 ### S62.3 — The test API is not shipped to players
 
