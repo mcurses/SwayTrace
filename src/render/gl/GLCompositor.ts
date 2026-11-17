@@ -22,6 +22,8 @@
  */
 
 import { ScreenRect, screenRectToClipQuad } from './compositorMath';
+import { liveDebug } from '../../debug/LiveDebugStream';
+import { shouldLatchPermanentLoss } from './contextLossPolicy';
 
 export type GLBlendMode = 'source-over' | 'lighter' | 'multiply' | 'screen';
 
@@ -82,11 +84,14 @@ export class GLCompositor {
     private enabled = false;
     private contextLost = false;
     private failedPermanently = false;
-    private lossCount = 0;
+    /** E62.6 — times of recent losses; see contextLossPolicy. */
+    private lossTimestamps: number[] = [];
+    private now: () => number;
     /** S44.4 — per-frame counters for compositeBreakdown. */
     private uploadsThisFrame = 0;
 
-    constructor() {
+    constructor(options: { now?: () => number } = {}) {
+        this.now = options.now ?? (() => Date.now());
         if (typeof document === 'undefined') {
             this.canvas = { width: 0, height: 0 } as HTMLCanvasElement;
             return;
@@ -110,9 +115,19 @@ export class GLCompositor {
         this.canvas.addEventListener('webglcontextlost', (e) => {
             e.preventDefault();
             this.contextLost = true;
-            this.lossCount++;
-            // S44.1 — two losses → permanent fallback to Canvas2D.
-            if (this.lossCount >= 2) this.failedPermanently = true;
+            // E62.6 — a loss now and then is normal on a phone; only a
+            // burst (five within ten seconds) ends the GL path. Was: the
+            // second loss of the whole session.
+            if (shouldLatchPermanentLoss(this.lossTimestamps, this.now())) this.failedPermanently = true;
+            if (liveDebug.enabled()) {
+                liveDebug.emit({
+                    t: typeof performance !== 'undefined' ? performance.now() : 0,
+                    kind: 'glContextLost',
+                    which: 'compositor',
+                    lossesInWindow: this.lossTimestamps.length,
+                    permanent: this.failedPermanently,
+                });
+            }
             this.textures.clear();
             this.overlayFbo = null;
             this.overlayTex = null;
@@ -123,6 +138,14 @@ export class GLCompositor {
             if (this.failedPermanently) return;
             this.contextLost = false;
             this.setupResources();
+            if (liveDebug.enabled()) {
+                liveDebug.emit({
+                    t: typeof performance !== 'undefined' ? performance.now() : 0,
+                    kind: 'glContextRestored',
+                    which: 'compositor',
+                    usable: this.enabled,
+                });
+            }
         });
 
         this.gl = gl;

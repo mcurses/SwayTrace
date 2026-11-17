@@ -15,6 +15,8 @@
  * want to skip the work entirely.
  */
 
+import { shouldLatchPermanentLoss } from './gl/contextLossPolicy';
+
 export interface SrcRect {
     x: number;
     y: number;
@@ -84,10 +86,8 @@ export class RampTrailGL {
     // E22.4 — context-loss bookkeeping. On each `webglcontextlost` we
     // suspend drawing; on `webglcontextrestored` we recompile shaders
     // and re-enable. If we lose context too often (PERMANENT_LOSS_COUNT
-    // events inside PERMANENT_LOSS_WINDOW_MS), we give up permanently
-    // — the game falls back to flat-grey ramps.
-    private readonly PERMANENT_LOSS_COUNT = 5;
-    private readonly PERMANENT_LOSS_WINDOW_MS = 10_000;
+    // events inside PERMANENT_LOSS_WINDOW_MS, see gl/contextLossPolicy),
+    // we give up permanently — the game falls back to flat-grey ramps.
     private lossTimestamps: number[] = [];
     private permanentlyDisabled = false;
     private contextLost = false;
@@ -292,13 +292,7 @@ export class RampTrailGL {
         this.tex = null;
         this.uAlphaLoc = null;
         this.uSrcLoc = null;
-        const now = Date.now();
-        this.lossTimestamps.push(now);
-        const cutoff = now - this.PERMANENT_LOSS_WINDOW_MS;
-        while (this.lossTimestamps.length > 0 && this.lossTimestamps[0] < cutoff) {
-            this.lossTimestamps.shift();
-        }
-        if (this.lossTimestamps.length >= this.PERMANENT_LOSS_COUNT) {
+        if (shouldLatchPermanentLoss(this.lossTimestamps, Date.now())) {
             this.permanentlyDisabled = true;
             this.enabled = false;
         }

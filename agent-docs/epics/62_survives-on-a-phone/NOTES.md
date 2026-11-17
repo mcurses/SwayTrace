@@ -111,3 +111,16 @@
   until a phone number says otherwise.
 - Known limit, not changed: a manual "Rebake lighting" in the editor leaves the GPU copies of the old lighting
   canvases in the compositor's texture cache until the next track load or the cache's 64-entry guard.
+
+## S62.6 as built
+
+- `src/render/gl/contextLossPolicy.ts`: `shouldLatchPermanentLoss(timestamps, now)`, five losses within ten
+  seconds. `GLCompositor` uses it instead of "second loss of the session"; `RampTrailGL` uses the same
+  function instead of its own copy (same numbers, no behaviour change there).
+- `GLCompositor` takes an optional clock (`{ now }`) for tests and writes `glContextLost`
+  (`lossesInWindow`, `permanent`) and `glContextRestored` (`usable`) to the debug stream.
+- Restore path was already there (rebuild program and buffers, empty texture cache so every source uploads
+  again); it is now covered by tests through `src/render/gl/testing/fakeWebGL2.ts`, a recording stand-in
+  for a WebGL2 context and its canvas.
+- Checked by changing the rule back to two losses: 5 tests fail.
+- Not verifiable here: a real loss on a phone. The procedure in S62.9 says how to read the two events.

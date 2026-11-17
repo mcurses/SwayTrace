@@ -99,10 +99,10 @@ are alive at the same moment.
 ### S62.6 — A phone that loses the graphics context a few times keeps the fast path
 
 **ACs:**
-- [ ] The compositor falls back to Canvas2D for good only after five losses within ten
+- [x] The compositor falls back to Canvas2D for good only after five losses within ten
       seconds (the rule the ramp renderer already uses), not after two in a whole session.
-- [ ] After a restore the compositor draws through GL again and re-uploads its textures.
-- [ ] Loss and restore are written to the debug stream.
+- [x] After a restore the compositor draws through GL again and re-uploads its textures.
+- [x] Loss and restore are written to the debug stream.
 
 ### S62.7 — Ramps stop creating a canvas every frame; texture uploads are counted
 
