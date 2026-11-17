@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import TiledCanvas from '../TiledCanvas';
+import { asCanvas, asFake, installFakeDocument } from '../../render/gl/testing/fakeDocument';
 
 interface FakeCanvas { width: number; height: number; sizeSets: number; ctx: Record<string, jest.Mock>; getContext: () => unknown }
 let created: FakeCanvas[] = [];
@@ -24,8 +25,9 @@ function makeFakeCanvas(): FakeCanvas {
     return fake;
 }
 
-beforeAll(() => { (globalThis as Record<string, unknown>).document = { createElement: () => makeFakeCanvas() }; });
-afterAll(() => { delete (globalThis as Record<string, unknown>).document; });
+let removeDocument: () => void = () => undefined;
+beforeAll(() => { removeDocument = installFakeDocument(() => makeFakeCanvas()); });
+afterAll(() => { removeDocument(); });
 beforeEach(() => { created = []; });
 
 function painted(): TiledCanvas {
@@ -37,7 +39,7 @@ function painted(): TiledCanvas {
 describe('TiledCanvas.extractRegionAsCanvas with a canvas to reuse (E62.7)', () => {
     it('draws into the canvas it is given and creates none', () => {
         const tc = painted();
-        const scratch = makeFakeCanvas() as unknown as HTMLCanvasElement;
+        const scratch = asCanvas(makeFakeCanvas());
         const before = created.length;
         const out = tc.extractRegionAsCanvas(100, 50, 300.4, 200.2, scratch);
         expect(out).toBe(scratch);
@@ -48,23 +50,23 @@ describe('TiledCanvas.extractRegionAsCanvas with a canvas to reuse (E62.7)', () 
     it('same size as last time: the canvas is wiped, not reallocated, and gets the same draw calls as a fresh one', () => {
         const tc = painted();
         const scratch = makeFakeCanvas();
-        tc.extractRegionAsCanvas(100, 50, 300, 200, scratch as unknown as HTMLCanvasElement);
+        tc.extractRegionAsCanvas(100, 50, 300, 200, asCanvas(scratch));
         const sizeSets = scratch.sizeSets;
         scratch.ctx.drawImage.mockClear();
-        tc.extractRegionAsCanvas(100, 50, 300, 200, scratch as unknown as HTMLCanvasElement);
+        tc.extractRegionAsCanvas(100, 50, 300, 200, asCanvas(scratch));
         expect(scratch.sizeSets).toBe(sizeSets);
         expect(scratch.ctx.clearRect.mock.calls).toEqual([[0, 0, 300, 200]]);
 
         const fresh = tc.extractRegionAsCanvas(100, 50, 300, 200)!;
-        const freshCtx = (fresh as unknown as FakeCanvas).ctx;
+        const freshCtx = asFake<FakeCanvas>(fresh).ctx;
         expect(scratch.ctx.drawImage.mock.calls).toEqual(freshCtx.drawImage.mock.calls);
     });
 
     it('a different size resizes the canvas (which also wipes it)', () => {
         const tc = painted();
         const scratch = makeFakeCanvas();
-        tc.extractRegionAsCanvas(0, 0, 300, 200, scratch as unknown as HTMLCanvasElement);
-        tc.extractRegionAsCanvas(0, 0, 120, 80, scratch as unknown as HTMLCanvasElement);
+        tc.extractRegionAsCanvas(0, 0, 300, 200, asCanvas(scratch));
+        tc.extractRegionAsCanvas(0, 0, 120, 80, asCanvas(scratch));
         expect([scratch.width, scratch.height]).toEqual([120, 80]);
         expect(scratch.ctx.clearRect.mock.calls.length).toBe(0);
     });

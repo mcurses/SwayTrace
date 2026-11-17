@@ -43,10 +43,8 @@ added that drives into walls, made with the old collision code; it must match bi
 
 ## Stories
 
-### S62.2) a second recording is
-added that drives into walls, made with the old collision code; it must match bit for bit after.
-
-## Stories
+There is no S62.8: the number was held for a fix following from device numbers, and none was
+built before the owner's real-iPhone run (see "Not built here" under S62.7 and S62.9).
 
 ### S62.1 — A slow spell does not leave a backlog
 

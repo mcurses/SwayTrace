@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { PlayerManager } from '../PlayerManager';
 import { Snapshot } from '../../net/SnapshotBuffer';
+import Session from '../../components/Session/Session';
 
 function makeSnapshot(tMs: number, x: number): Snapshot {
     return {
@@ -13,7 +14,9 @@ const meta = (trackId: string) => ({ trackId, carType: '', boosting: false, boos
 
 function managerOnTrack(trackName: string): PlayerManager {
     const pm = new PlayerManager();
-    pm.ensureLocalPlayer({ playerName: 'Me', carType: null } as any, 'me', '', trackName);
+    // Not `new Session()`: its constructor reads the car list, which is empty under jest.
+    const session: Session = Object.assign(Object.create(Session.prototype) as Session, { playerName: 'Me', carType: '' });
+    pm.ensureLocalPlayer(session, 'me', '', trackName);
     return pm;
 }
 

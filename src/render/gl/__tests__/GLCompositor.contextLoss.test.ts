@@ -6,22 +6,23 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { GLCompositor } from '../GLCompositor';
 import { createFakeGLCanvas, type FakeGLCanvas } from '../testing/fakeWebGL2';
+import { installFakeDocument } from '../testing/fakeDocument';
 import { liveDebug, type DebugEvent } from '../../../debug/LiveDebugStream';
 
 let canvas: FakeGLCanvas;
 let clock = 0;
 let events: DebugEvent[] = [];
-const g0 = globalThis as unknown as Record<string, unknown>;
+let removeDocument: () => void = () => undefined;
 
 beforeEach(() => {
     canvas = createFakeGLCanvas();
     clock = 0;
     events = [];
-    g0.document = { createElement: () => canvas };
+    removeDocument = installFakeDocument(() => canvas);
     jest.spyOn(liveDebug, 'enabled').mockReturnValue(true);
     jest.spyOn(liveDebug, 'emit').mockImplementation((ev: DebugEvent) => { events.push(ev); });
 });
-afterEach(() => { delete g0.document; jest.restoreAllMocks(); });
+afterEach(() => { removeDocument(); jest.restoreAllMocks(); });
 
 const source = { width: 64, height: 32 } as HTMLCanvasElement;
 function drawOneFrame(c: GLCompositor): boolean {

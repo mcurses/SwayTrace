@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { TrackLifecycle } from '../TrackLifecycle';
+import { installFakeDocument } from '../../render/gl/testing/fakeDocument';
 
 /**
  * E62.4 — a track load used to build the big per-layer road canvases twice
@@ -10,14 +11,13 @@ interface FakeCanvas { id: number; width: number; height: number; getContext(): 
 
 const log: string[] = [];
 let made: FakeCanvas[] = [];
-const g0 = globalThis as unknown as { document?: unknown };
-const savedDocument = g0.document;
+let createCanvas: () => FakeCanvas = () => { throw new Error('no fake document'); };
+let removeDocument: () => void = () => undefined;
 
 beforeEach(() => {
     log.length = 0;
     made = [];
-    g0.document = {
-        createElement: () => {
+    createCanvas = () => {
             const c: FakeCanvas = {
                 id: made.length, width: 300, height: 150,
                 getContext: () => ({ setTransform() { /* fake */ }, globalAlpha: 1 }),
@@ -25,10 +25,10 @@ beforeEach(() => {
             made.push(c);
             log.push(`create#${c.id}`);
             return c;
-        },
     };
+    removeDocument = installFakeDocument(() => createCanvas());
 });
-afterEach(() => { g0.document = savedDocument; jest.restoreAllMocks(); });
+afterEach(() => { removeDocument(); jest.restoreAllMocks(); });
 
 function fakeGame(layers: number[]) {
     const g = {
@@ -66,8 +66,8 @@ describe('road surfaces are built once and the old ones are released first (E62.
         expect(old.every((c) => c.width > 0)).toBe(true);
         log.length = 0;
         const widthsAtCreate: number[][] = [];
-        const create = (g0.document as { createElement: () => FakeCanvas }).createElement;
-        (g0.document as { createElement: () => FakeCanvas }).createElement = () => { widthsAtCreate.push(old.map((c) => c.width)); return create(); };
+        const create = createCanvas;
+        createCanvas = () => { widthsAtCreate.push(old.map((c) => c.width)); return create(); };
 
         life.rerenderTrack();
 

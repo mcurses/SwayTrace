@@ -6,20 +6,19 @@ import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { GLCompositor } from '../GLCompositor';
 import { GLCompositeChain } from '../GLCompositeChain';
 import { createFakeGLCanvas, type FakeGLCanvas } from '../testing/fakeWebGL2';
+import { installFakeDocument } from '../testing/fakeDocument';
 
 let canvas: FakeGLCanvas;
-const g0 = globalThis as unknown as Record<string, unknown>;
+let removeDocument: () => void = () => undefined;
 beforeEach(() => {
     canvas = createFakeGLCanvas();
     // First canvas asked for is the compositor's GL canvas; later ones are 2D scratch canvases.
     let handedOut = 0;
     const noop = (): void => undefined;
     const ctx2d = { setTransform: noop, clearRect: noop, globalAlpha: 1, globalCompositeOperation: 'source-over' };
-    g0.document = {
-        createElement: () => (handedOut++ === 0 ? canvas : { width: 0, height: 0, getContext: () => ctx2d }),
-    };
+    removeDocument = installFakeDocument(() => (handedOut++ === 0 ? canvas : { width: 0, height: 0, getContext: () => ctx2d }));
 });
-afterEach(() => { delete g0.document; });
+afterEach(() => { removeDocument(); });
 
 const rect = { x: 0, y: 0, w: 10, h: 10 };
 const src = (width: number, height: number) => ({ width, height }) as HTMLCanvasElement;
