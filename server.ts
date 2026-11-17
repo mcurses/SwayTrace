@@ -540,7 +540,7 @@ app.post('/tracks', (req: any, res: any) => {
     // E56.2 — uploads are account-gated (anonymous play is untouched).
     const account = resolveAccount(req);
     if (!account) {
-        return res.status(401).json({ error: 'auth-required', reason: 'sign in (Discord/GitHub) to upload tracks' });
+        return res.status(401).json({ error: 'auth-required', reason: 'sign in to upload tracks' });
     }
 
     const bundle = req.body;

@@ -3,6 +3,7 @@ import type { DraftStorage } from './editorDraft';
 import { drivableRefusal } from './trackIssuesGate';
 import { markPublishAfterSignIn, readPublishedLink, rememberPublishedLink } from './publishedLinks';
 import type { PublishResponse } from '../net/TrackSharingClient';
+import { signInProviders } from '../net/signInProviders';
 
 /**
  * S63.9 — Publish in the editor. One flow for the editor's Publish button
@@ -64,17 +65,6 @@ function serverIdOfLoaded(localId: string): string | undefined {
     if (!localId.startsWith(SHARED_PREFIX)) return undefined;
     const id = localId.slice(SHARED_PREFIX.length);
     return SERVER_ID.test(id) ? id : undefined;
-}
-
-/** Providers a creator can use (the dev-only fake provider needs a name and is left out, as in the account menu). */
-function usableProviders(all: string[]): string[] {
-    return all.filter((p) => p !== 'fake');
-}
-
-export function providerLabel(provider: string): string {
-    if (provider === 'discord') return 'Discord';
-    if (provider === 'github') return 'GitHub';
-    return provider;
 }
 
 export class PublishController {
@@ -194,7 +184,7 @@ export class PublishController {
     }
 
     private async offerSignIn(run: number, trackName: string, note?: string): Promise<void> {
-        const providers = usableProviders(await this.deps.providers());
+        const providers = signInProviders(await this.deps.providers());
         if (run !== this.run) return;
         this.set({ step: 'sign-in', trackName, providers, saveFirst: this.editor.needsSave(), ...(note ? { note } : {}) });
     }

@@ -28,6 +28,11 @@ describe('Report a community track (S63.9)', () => {
         expect(html).toContain('Sign in with Discord');
     });
 
+    it('not signed in: one button per provider the server offers, all four in order (E65.6)', () => {
+        const html = render(<ReportTrackBody trackName="Snakes" step={{ kind: 'answer', outcome: { kind: 'sign-in' } }} providers={['apple', 'google', 'github', 'discord', 'fake']} onReport={noop} onSignIn={noop} onClose={noop} />);
+        expect([...html.matchAll(/Sign in with (\w+)/g)].map((m) => m[1])).toEqual(['Discord', 'GitHub', 'Google', 'Apple']);
+    });
+
     it('says plainly what each answer means', () => {
         expect(reportOutcomeText({ kind: 'reported', alreadyReported: false, quarantined: false })).toMatch(/moderators/);
         expect(reportOutcomeText({ kind: 'reported', alreadyReported: false, quarantined: true })).toMatch(/hidden from the community list/);

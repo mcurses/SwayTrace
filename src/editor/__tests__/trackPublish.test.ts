@@ -84,6 +84,16 @@ describe('publishing from the editor (S63.9)', () => {
             expect(publishDialogText(last()!).join(' ')).toContain('press Publish once more');
         });
 
+        it('not signed in: lists every real provider the server offers in the shared order (E65.6)', async () => {
+            me = { reachable: true, account: null };
+            controller = new PublishController(editor, {
+                whoAmI: async () => me, providers: async () => ['apple', 'fake', 'google', 'discord', 'github'], publish, storage,
+                origin: 'https://game.example', loginUrl: (p) => `https://game.example/auth/${p}?return=x`, navigate, now: () => 1000,
+            }, (s) => states.push(s));
+            await controller.open();
+            expect(last()).toMatchObject({ step: 'sign-in', providers: ['discord', 'github', 'google', 'apple'] });
+        });
+
         it('sign-in saves unsaved changes first, notes the track, and leaves for the provider; nothing is published', async () => {
             me = { reachable: true, account: null };
             editor.dirty = true;

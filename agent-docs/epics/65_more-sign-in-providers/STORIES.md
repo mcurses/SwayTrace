@@ -99,11 +99,11 @@ Pure code move (no behaviour change): the auth routes and helpers leave `server.
 ### S65.6 — Every sign-in place lists every provider
 
 **ACs:**
-- [ ] One helper gives the order (Discord, GitHub, Google, Apple), the labels, and leaves out the
+- [x] One helper gives the order (Discord, GitHub, Google, Apple), the labels, and leaves out the
       dev-only fake provider; the Garage, the publish dialog and the report dialog use it.
-- [ ] No other place in the client spells out provider names; the server's upload refusal no longer
+- [x] No other place in the client spells out provider names; the server's upload refusal no longer
       says "Discord/GitHub".
-- [ ] Render tests show all four buttons in each place.
+- [x] Render tests show all four buttons in each place.
 
 ### S65.7 — No sign-in on this server: say so
 

@@ -40,6 +40,12 @@ describe('Publish in the editor (S63.9)', () => {
         expect(html).toContain('Save and publish');
     });
 
+    it('sign-in: all four providers, in order (E65.6)', () => {
+        const html = body({ step: 'sign-in', trackName: 'Snakes', providers: ['discord', 'github', 'google', 'apple'], saveFirst: false });
+        expect([...html.matchAll(/Sign in with (\w+)/g)].map((m) => m[1])).toEqual(['Discord', 'GitHub', 'Google', 'Apple']);
+        expect(html).toContain('data-testid="publish-signin-apple"');
+    });
+
     it('sign-in: one button per provider', () => {
         const html = body({ step: 'sign-in', trackName: 'Snakes', providers: ['discord', 'github'], saveFirst: false });
         expect(html).toContain('Sign in with Discord');

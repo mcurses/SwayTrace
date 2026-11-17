@@ -60,7 +60,7 @@ export default function GarageSection({ session, carTypes, actions, lockedCar }:
                     })}
                 </Group>
             </div>
-            <AccountSection />
+            <AccountSection playerName={session.playerName} />
         </Stack>
     );
 }

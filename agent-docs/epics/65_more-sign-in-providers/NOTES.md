@@ -144,3 +144,16 @@
   existing tests and the browser probe keep their `modmax` / `probemod` moderators). An existing
   production setting therefore keeps working unchanged.
 - Tests: `src/server/__tests__/authAdmins.test.ts`; the API test's fake moderator still passes.
+
+## S65.6 — every sign-in place lists every provider (2026-11-17)
+
+- `src/net/signInProviders.ts` is the one place that knows provider names: `signInProviders(offered)`
+  keeps what the server lists in the order Discord, GitHub, Google, Apple (an unknown name goes last),
+  drops the dev-only fake provider; `providerLabel` gives "Discord", "GitHub", "Google", "Apple".
+- The Garage block (split into `AccountSectionBody` so it can be render-tested), the publish dialog
+  (through `PublishController` and the dialog body) and the report dialog all use it. The old private
+  `usableProviders` / `providerLabel` in `trackPublish.ts` and the inline Discord/GitHub labels in the
+  Garage are gone; nothing else in the client names a provider.
+- The Garage passes the player's in-game name with a sign-in (`loginUrl(provider, playerName)`), which
+  Apple uses for a new account when it sends no name (S65.4).
+- The server's upload refusal now says "sign in to upload tracks" instead of naming Discord/GitHub.

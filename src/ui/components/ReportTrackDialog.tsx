@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Button, Group, Loader, Modal, Stack, Text } from '@mantine/core';
 import { reportSharedTrack, type ReportOutcome } from '../../net/TrackSharingClient';
 import { fetchProviders, loginUrl } from '../../net/AuthClient';
-import { providerLabel } from '../../editor/trackPublish';
+import { providerLabel, signInProviders } from '../../net/signInProviders';
 
 /**
  * S63.9 — report a community track to the moderators. Asked in a dialog of
@@ -57,15 +57,16 @@ export function ReportTrackBody({ trackName, step, providers, onReport, onSignIn
         return <Group justify="center"><Loader size="sm" /></Group>;
     }
     const signIn = step.outcome.kind === 'sign-in';
+    const offered = signInProviders(providers);
     return (
         <Stack gap="md">
             <Text size="sm" data-testid="report-answer">{reportOutcomeText(step.outcome)}</Text>
-            {signIn && providers.length === 0 && (
+            {signIn && offered.length === 0 && (
                 <Text size="sm" c="dimmed">Sign-in is not set up on this server.</Text>
             )}
             <Group justify="flex-end" gap="sm">
                 <Button variant="default" onClick={onClose}>Close</Button>
-                {signIn && providers.map((p) => (
+                {signIn && offered.map((p) => (
                     <Button key={p} onClick={() => onSignIn(p)}>{`Sign in with ${providerLabel(p)}`}</Button>
                 ))}
             </Group>
@@ -87,7 +88,7 @@ export function ReportTrackDialog(props: { track: { id: string; name: string } |
         setStep({ kind: 'sending' });
         const outcome = await reportSharedTrack(track.id);
         if (outcome.kind === 'sign-in') {
-            setProviders((await fetchProviders()).filter((p) => p !== 'fake'));
+            setProviders(signInProviders(await fetchProviders()));
         }
         setStep({ kind: 'answer', outcome });
     };

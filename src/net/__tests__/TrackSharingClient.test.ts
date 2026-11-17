@@ -36,9 +36,9 @@ describe('TrackSharingClient (S63.9)', () => {
         });
 
         it('keeps the HTTP status of a refusal so a 401 can lead to sign-in', async () => {
-            fetchMock.mockResolvedValueOnce(answer(401, { reason: 'sign in (Discord/GitHub) to upload tracks' }));
+            fetchMock.mockResolvedValueOnce(answer(401, { reason: 'sign in to upload tracks' }));
             const result = await publishSharedTrack({ ...Serializer.createEmptyBundle(), name: 'X' });
-            expect(result).toEqual({ id: '', url: '', reason: 'sign in (Discord/GitHub) to upload tracks', httpStatus: 401 });
+            expect(result).toEqual({ id: '', url: '', reason: 'sign in to upload tracks', httpStatus: 401 });
         });
     });
 

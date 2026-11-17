@@ -3,54 +3,38 @@ import { Avatar, Button, Group, Stack, Text } from '@mantine/core';
 import {
     AccountInfo, fetchMe, fetchProviders, loginUrl, logout,
 } from '../../net/AuthClient';
+import { providerLabel, signInProviders } from '../../net/signInProviders';
 import Pill from './Pill';
 import type { PillTone } from '../theme';
 import { listSharedTracks, SharedTrackListItem } from '../../net/TrackSharingClient';
 
-/**
- * E56.4 — sign-in block for the player-controls popover. Accounts gate
- * UPLOADS only; this stays a small optional corner of the UI. Signed-in
- * authors also see their own uploads with moderation badges here.
- */
-export default function AccountSection() {
-    const [account, setAccount] = useState<AccountInfo | null>(null);
-    const [providers, setProviders] = useState<string[]>([]);
-    const [uploads, setUploads] = useState<SharedTrackListItem[]>([]);
-    const [loaded, setLoaded] = useState(false);
+export interface AccountSectionBodyProps {
+    account: AccountInfo | null;
+    /** What `/auth/providers` lists; ordered and filtered here. */
+    providers: string[];
+    uploads: SharedTrackListItem[];
+    onSignIn: (provider: string) => void;
+    onSignOut: () => void;
+}
 
-    useEffect(() => {
-        let cancelled = false;
-        void (async () => {
-            const [me, provs] = await Promise.all([fetchMe(), fetchProviders()]);
-            if (cancelled) return;
-            setAccount(me);
-            setProviders(provs.filter((p) => p !== 'fake'));
-            setLoaded(true);
-            if (me) {
-                const mine = await listSharedTracks({ mine: true });
-                if (!cancelled) setUploads(mine);
-            }
-        })();
-        return () => { cancelled = true; };
-    }, []);
-
-    if (!loaded) return null;
-
+/** E65.6 — what the sign-in block shows, without the fetching (render-testable). */
+export function AccountSectionBody({ account, providers, uploads, onSignIn, onSignOut }: AccountSectionBodyProps): React.ReactElement | null {
     if (!account) {
-        if (providers.length === 0) return null; // no auth configured — hide entirely
+        const offered = signInProviders(providers);
+        if (offered.length === 0) return null; // no auth configured — hide entirely
         return (
             <Stack gap={4} data-testid="account-section">
                 <Text size="xs" c="dimmed">Sign in to upload tracks:</Text>
                 <Group gap={6}>
-                    {providers.map((p) => (
+                    {offered.map((p) => (
                         <Button
                             key={p}
                             size="xs"
                             variant="default"
                             data-testid={`login-${p}`}
-                            onClick={() => { window.location.assign(loginUrl(p)); }}
+                            onClick={() => onSignIn(p)}
                         >
-                            Sign in with {p === 'discord' ? 'Discord' : p === 'github' ? 'GitHub' : p}
+                            {`Sign in with ${providerLabel(p)}`}
                         </Button>
                     ))}
                 </Group>
@@ -67,11 +51,7 @@ export default function AccountSection() {
                 <Avatar src={account.avatarUrl || undefined} size="sm" radius="xl" />
                 <Text size="sm" fw={500} data-testid="account-name">{account.displayName}</Text>
                 {account.admin && <Pill tone="community">mod</Pill>}
-                <Button
-                    size="xs"
-                    variant="subtle"
-                    onClick={async () => { await logout(); setAccount(null); setUploads([]); }}
-                >
+                <Button size="xs" variant="subtle" onClick={onSignOut}>
                     sign out
                 </Button>
             </Group>
@@ -90,5 +70,46 @@ export default function AccountSection() {
                 </Stack>
             )}
         </Stack>
+    );
+}
+
+/**
+ * E56.4 — sign-in block for the player-controls popover. Accounts gate
+ * UPLOADS only; this stays a small optional corner of the UI. Signed-in
+ * authors also see their own uploads with moderation badges here.
+ * `playerName` goes along with a sign-in so a provider that sends no name
+ * (Apple) can use it for a new account (E65.4).
+ */
+export default function AccountSection({ playerName }: { playerName?: string } = {}) {
+    const [account, setAccount] = useState<AccountInfo | null>(null);
+    const [providers, setProviders] = useState<string[]>([]);
+    const [uploads, setUploads] = useState<SharedTrackListItem[]>([]);
+    const [loaded, setLoaded] = useState(false);
+
+    useEffect(() => {
+        let cancelled = false;
+        void (async () => {
+            const [me, provs] = await Promise.all([fetchMe(), fetchProviders()]);
+            if (cancelled) return;
+            setAccount(me);
+            setProviders(provs);
+            setLoaded(true);
+            if (me) {
+                const mine = await listSharedTracks({ mine: true });
+                if (!cancelled) setUploads(mine);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, []);
+
+    if (!loaded) return null;
+    return (
+        <AccountSectionBody
+            account={account}
+            providers={providers}
+            uploads={uploads}
+            onSignIn={(p) => { window.location.assign(loginUrl(p, playerName)); }}
+            onSignOut={async () => { await logout(); setAccount(null); setUploads([]); }}
+        />
     );
 }

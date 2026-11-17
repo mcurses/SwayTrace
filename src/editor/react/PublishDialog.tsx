@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Anchor, Button, Group, Loader, Modal, Stack, Text, TextInput } from '@mantine/core';
-import { providerLabel, publishConfirmLabel, publishDialogText, type PublishDialogState } from '../trackPublish';
+import { publishConfirmLabel, publishDialogText, type PublishDialogState } from '../trackPublish';
+import { providerLabel, signInProviders } from '../../net/signInProviders';
 
 /**
  * S63.9 — the publish dialog. Its words come from `publishDialogText`; this
@@ -42,7 +43,7 @@ export function PublishDialogBody({ state, onConfirm, onSignIn, onClose }: Publi
                 <Button variant="default" onClick={onClose} data-testid="publish-close">
                     {state.step === 'ready' || state.step === 'sign-in' ? 'Cancel' : 'Close'}
                 </Button>
-                {state.step === 'sign-in' && state.providers.map((p) => (
+                {state.step === 'sign-in' && signInProviders(state.providers).map((p) => (
                     <Button key={p} onClick={() => onSignIn(p)} data-testid={`publish-signin-${p}`}>{`Sign in with ${providerLabel(p)}`}</Button>
                 ))}
                 {state.step === 'ready' && (

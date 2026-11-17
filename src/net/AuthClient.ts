@@ -101,9 +101,14 @@ export async function fetchMeResult(): Promise<{ reachable: boolean; account: Ac
     }
 }
 
-export function loginUrl(provider: string): string {
+/**
+ * The address that starts a sign-in. `playerName` (E65.4) is the in-game
+ * name; a provider that may send no name (Apple) uses it for a new account.
+ */
+export function loginUrl(provider: string, playerName?: string): string {
     const origin = typeof location !== 'undefined' ? location.origin : '';
-    return `${resolveBaseUrl()}/auth/${provider}?return=${encodeURIComponent(origin)}`;
+    const name = playerName?.trim();
+    return `${resolveBaseUrl()}/auth/${provider}?return=${encodeURIComponent(origin)}${name ? `&name=${encodeURIComponent(name)}` : ''}`;
 }
 
 export async function fetchProviders(): Promise<string[]> {
