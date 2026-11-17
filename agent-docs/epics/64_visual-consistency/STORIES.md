@@ -64,7 +64,7 @@ colours, borders, radii, pills and fonts live today is in `NOTES.md`.
 ### S64.5 — The look is checked in the browser
 
 **ACs:**
-- [ ] A browser probe screenshots the first-run card, every menu tab, the track manager, the community
+- [x] A browser probe screenshots the first-run card, every menu tab, the track manager, the community
       list, the garage, the HUD while driving, a lap result and the editor with a dialog open.
-- [ ] It tabs to a track card, finds it focused, presses Enter and sees the track start.
-- [ ] Probes `39-playtest-journey`, `41-editor-keys` and `44-editor-journey` still pass.
+- [x] It tabs to a track card, finds it focused, presses Enter and sees the track start.
+- [x] Probes `39-playtest-journey`, `41-editor-keys` and `44-editor-journey` still pass.

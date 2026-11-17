@@ -1,0 +1,121 @@
+{
+  "at": "2026-11-17T14:07:29.405Z",
+  "asserts": [
+    {
+      "id": "V1 first-visit card is on screen",
+      "pass": true,
+      "detail": {
+        "card": true
+      }
+    },
+    {
+      "id": "V2 Esc opens the menu",
+      "pass": true,
+      "detail": {
+        "menu": true
+      }
+    },
+    {
+      "id": "V2 first-visit card is hidden while the menu is open",
+      "pass": true,
+      "detail": {
+        "cardWhileMenu": false
+      }
+    },
+    {
+      "id": "V2 community list shows",
+      "pass": true,
+      "detail": {
+        "listed": "cards"
+      }
+    },
+    {
+      "id": "V2 community cards are keyboard buttons",
+      "pass": true,
+      "detail": {
+        "role": "button",
+        "tabIndex": 0,
+        "label": "Download and drive RampEval"
+      }
+    },
+    {
+      "id": "V2 first-visit card comes back when the menu closes",
+      "pass": true,
+      "detail": {
+        "cardBack": true
+      }
+    },
+    {
+      "id": "V3 Tab reaches a track card and it is focused",
+      "pass": true,
+      "detail": {
+        "reached": {
+          "id": "track-play-bounds3",
+          "tabs": 4
+        },
+        "focusInfo": {
+          "role": "button",
+          "label": "Play bounds3",
+          "outline": "solid 2px"
+        }
+      }
+    },
+    {
+      "id": "V3 the focused card shows a focus ring",
+      "pass": true,
+      "detail": {
+        "role": "button",
+        "label": "Play bounds3",
+        "outline": "solid 2px"
+      }
+    },
+    {
+      "id": "V3 Enter on the card plays that track",
+      "pass": true,
+      "detail": {
+        "target": "bounds3",
+        "current": "bounds2"
+      }
+    },
+    {
+      "id": "V4 Tab reaches a car card",
+      "pass": true,
+      "detail": {
+        "reached": {
+          "id": "car-card-speedy",
+          "tabs": 2
+        },
+        "before": "default"
+      }
+    },
+    {
+      "id": "V4 Space on a car card picks that car",
+      "pass": true,
+      "detail": {
+        "want": "speedy"
+      }
+    },
+    {
+      "id": "V5 a lap result shows",
+      "pass": true,
+      "detail": {
+        "shown": true
+      }
+    },
+    {
+      "id": "V6 editor opens with a dialog",
+      "pass": true,
+      "detail": {
+        "inEditor": true,
+        "dialog": true
+      }
+    },
+    {
+      "id": "V0 no page errors",
+      "pass": true,
+      "detail": {
+        "pageErrors": []
+      }
+    }
+  ]
+}

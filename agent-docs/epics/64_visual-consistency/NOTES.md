@@ -98,3 +98,23 @@
   "select 2+ points first", and the hotkey help says "needs 2+ points", like "Place at least three points"
   elsewhere in the editor. Probe 44 looks for "select 2+", which still matches.
 - Left as briefed: the editor action bar wrapping at 1600 px and the crossing hint's position.
+
+## S64.5 — the look checked in the browser (2026-11-17)
+
+- New probe `scripts/probes/45-visual-consistency.mjs` (`node scripts/visual-probe.mjs 45-visual-consistency`),
+  14/14 checks pass. Screenshots in `agent-docs/visual-probes/visual-consistency/`: the first-run card (01),
+  the menu's Play, Tracks and Garage tabs (02, 03, 05), the community list (04), a focused track card (06),
+  a focused car card and the picked car (07, 08), the HUD while driving (09), a lap result (10), the editor's
+  new-track dialog, the editor and its publish dialog (11 to 13).
+- It tabs to a track card, checks it is a focused button with a visible ring, presses Enter and sees that
+  track become the one being driven; it does the same with Space on a car card. It also checks the
+  first-run card hides while the menu is open and comes back after.
+- Found in the browser and fixed: the track card clips its edge, so the focus ring on its picture showed
+  only as a thin line at the bottom. The ring is now drawn 3 px inside the picture (`outlineOffset: -3`),
+  covered by the keyboard-cards test.
+- Probes `39-playtest-journey` (6/6), `41-editor-keys` (4/4) and `44-editor-journey` (31/31) still pass;
+  their re-taken screenshots were reverted, not committed.
+- No new unit test for the probe itself; the ring fix has one.
+- Left on purpose: dialog and modal titles ("SwayTrace", "Bridge Wizard", "Publish to the community") stay
+  in the UI font; the bridge wizard's subtitle still says "(3 nodes)" while its toast says points; the
+  editor action bar wrapping at 1600 px and the crossing hint's position are untouched.

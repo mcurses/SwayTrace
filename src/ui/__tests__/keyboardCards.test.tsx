@@ -66,6 +66,7 @@ describe('keyboard-reachable cards (E64.3)', () => {
         expect(play).toContain('tabindex="0"');
         expect(play).toContain('aria-label="Play Oval"');
         expect(play).toContain(tokens.focusClass);
+        expect(play).toContain('outline-offset:-3px'); // inside the card's clipped edge
         expect(tagOf(html, 'track-menu-t1')).toMatch(/^<button/);
     });
 

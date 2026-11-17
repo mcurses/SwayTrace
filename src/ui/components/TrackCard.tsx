@@ -35,7 +35,8 @@ export default function TrackCard({ id, displayName, type, isCurrent, thumbnail,
     return (
         <Card padding="xs" withBorder data-testid={`track-card-${id}`}>
             <Card.Section
-                style={{ cursor: 'pointer' }}
+                // The card clips its edge, so the focus ring is drawn inside the picture.
+                style={{ cursor: 'pointer', outlineOffset: -3 }}
                 data-testid={`track-play-${id}`}
                 onClick={() => onAction('play')}
                 title={`Play ${displayName}`}
