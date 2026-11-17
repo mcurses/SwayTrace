@@ -21,6 +21,8 @@ import {
 import { resolveClientIp } from './src/server/clientIp';
 import { resolveFrameRoom } from './src/server/frameRouting';
 import { PresenceTracker } from './src/server/presence';
+import { LapBounds } from './src/server/lapBounds';
+import { RoomChannels } from './src/server/roomChannels';
 import { parseOriginList, pickReturnOrigin } from './src/server/returnOrigin';
 import { writeFileAtomic } from './src/server/atomicWrite';
 import { LogLimiter } from './src/server/logLimiter';
@@ -79,32 +81,10 @@ const wss = new WS.Server({ server, path: '/ws' });
 let PlayerState = null;
 const seqMap = new Map();
 
-// E21.5 — server-authoritative collectibles. Always MAX_ALIVE entries.
-// Each carries an opaque server-assigned id + a seed clients use to
-// compute world XY locally (server stays stateless w.r.t. track data).
-const COLLECTIBLE_MAX_ALIVE = 2;
-const collectibles: { id: string; seed: number }[] = [];
-function newCollectible(): { id: string; seed: number } {
-    return {
-        id: Math.random().toString(36).slice(2, 10),
-        seed: (Math.random() * 0xffffffff) >>> 0,
-    };
-}
-for (let i = 0; i < COLLECTIBLE_MAX_ALIVE; i++) collectibles.push(newCollectible());
-// Queue of pickup positions to attach to the next broadcast (so all
-// clients render the burst at the same world coord). Reset after each
-// broadcast. For v1 (~30 Hz traffic) a single-entry queue is enough;
-// `repeated` in the proto handles bursts arriving in the same tick.
-// P068 — also carries the picker's velocity so the burst inherits
-// momentum on every client.
-let pendingBurstQueue: { x: number; y: number; vx: number; vy: number }[] = [];
-// E29.3 — lap-finish events buffered per tick, attached to outbound
-// broadcast. Mirror of pendingBurstQueue. Server stamps finishServerMs
-// when it receives the event (clients' wall clocks aren't trusted).
-let pendingLapFinishes: Array<{
-    playerId: string; playerName: string; trackId: string;
-    lapMs: number; lapNumber: number; finishServerMs: number;
-}> = [];
+// E21.5 — server-authoritative collectibles; E29.3 — lap-finish events
+// buffered until the next outgoing frame. E60.5 — both per room (a
+// private session is its own room), no longer one list for the server.
+const roomChannels = new RoomChannels();
 
 protobuf.load(path.join(__dirname, 'src', 'assets', 'player.proto'), (err, root) => {
     if (err) {
@@ -223,6 +203,8 @@ setInterval(() => {
             if (room.participants.has(sid)) leaveRoomAndNotify(room.id, sid);
         }
     }
+    // E60.5 — pickups and queues of rooms and sessions that are gone.
+    roomChannels.prune((key) => roomStore.get(key) !== null || wsBySessionId.has(key));
 }, PRESENCE_SWEEP_MS);
 
 // Race tick: fire phase transitions at deadlines. 250 ms granularity is
@@ -253,7 +235,7 @@ const restLimiter = new RateLimiter(300, 5);        // per-IP, unauthenticated G
 const roomCreateLimiter = new RateLimiter(10, 10 / 60); // per-IP: 10 rooms/min
 const wsCountByIp = new Map<string, number>();
 let wsConnSeq = 0;
-const hardeningStats = { droppedMsgs: 0, oversizedFrames: 0, rejectedConns: 0, limitedRest: 0 };
+const hardeningStats = { droppedMsgs: 0, oversizedFrames: 0, rejectedConns: 0, limitedRest: 0, rejectedLaps: 0 };
 
 function clientIp(req: any): string {
     // Behind nginx (P093) the client is the LAST X-Forwarded-For entry;
@@ -386,18 +368,13 @@ wss.on('connection', (ws, req) => {
             playerState.collectiblePickupY = 0;
             playerState.collectiblePickupVx = 0;
             playerState.collectiblePickupVy = 0;
+            const channel = roomChannels.get(senderRoomId);
             if (pickupId) {
-                const idx = collectibles.findIndex((c) => c.id === pickupId);
-                if (idx >= 0) {
-                    collectibles.splice(idx, 1);
-                    collectibles.push(newCollectible());
-                    // Picker reported the orb's world XY + velocity; queue
-                    // a burst event with momentum so every client renders
-                    // it traveling in the picker's direction. The picker
-                    // also renders locally immediately — duplicate visual
-                    // on the picker is harmless.
-                    pendingBurstQueue.push({ x: pickupX, y: pickupY, vx: pickupVx, vy: pickupVy });
-                }
+                // Picker reported the orb's world XY + velocity; the burst
+                // is queued with momentum so every client in the room
+                // renders it traveling in the picker's direction.
+                roomChannels.pickup(senderRoomId, pickupId,
+                    { x: pickupX, y: pickupY, vx: pickupVx, vy: pickupVy });
             }
 
             // E29.3 — drain incoming lap finishes (stamp the server
@@ -405,12 +382,23 @@ wss.on('connection', (ws, req) => {
             // the same trackId filter on their end before showing toasts.
             const incomingLaps = Array.isArray(playerState.lapFinishes) ? playerState.lapFinishes : [];
             if (incomingLaps.length > 0) {
+                // E60.5 — the name is the one the server knows for this session.
+                const lapName = sessionStore.getNameForSession(session)
+                    || String(incomingLaps[0]?.playerName ?? '').slice(0, 40);
                 for (const lf of incomingLaps) {
-                    pendingLapFinishes.push({
+                    const lapTrackId = String(lf.trackId ?? '').slice(0, 80);
+                    const lapMs = Number(lf.lapMs ?? 0);
+                    // E60.5 — a lap faster than the track allows is not
+                    // announced and not counted.
+                    if (!lapBounds.believable(lapTrackId, lapMs)) {
+                        hardeningStats.rejectedLaps++;
+                        continue;
+                    }
+                    channel.lapFinishes.push({
                         playerId: session,
-                        playerName: String(lf.playerName ?? ''),
-                        trackId: String(lf.trackId ?? ''),
-                        lapMs: Number(lf.lapMs ?? 0),
+                        playerName: lapName,
+                        trackId: lapTrackId,
+                        lapMs,
                         lapNumber: Number(lf.lapNumber ?? 0),
                         finishServerMs: Date.now(),
                     });
@@ -420,16 +408,16 @@ wss.on('connection', (ws, req) => {
                     const machine = raceMachineByRoomId.get(senderRoomId);
                     const raceRoom = roomStore.get(senderRoomId);
                     if (machine && raceRoom
-                        && String(lf.trackId ?? '') === raceRoom.currentTrackId) {
+                        && lapTrackId === raceRoom.currentTrackId) {
                         // E58.1 — tick first: the 250 ms tick interval
                         // must not reject a lap that lands right at a
                         // phase boundary (countdown→racing, racing→results).
                         machine.tick(Math.floor(perfHooks.now()));
                         const accepted = machine.recordLapFinish({
                             playerId: session,
-                            playerName: String(lf.playerName ?? ''),
+                            playerName: lapName,
                             carType: String(playerState.carType ?? ''),
-                            lapMs: Number(lf.lapMs ?? 0),
+                            lapMs,
                             finishServerMs: Math.floor(perfHooks.now()),
                         });
                         if (accepted) pushRaceEvent(senderRoomId);
@@ -441,14 +429,12 @@ wss.on('connection', (ws, req) => {
             // re-broadcast.
             playerState.lapFinishes = [];
 
-            // E21.5 — attach the current collectibles snapshot + any
-            // pending burst events to every outgoing broadcast.
-            playerState.collectibles = collectibles.map((c) => ({ id: c.id, seed: c.seed }));
-            playerState.collectibleBursts = pendingBurstQueue.slice();
-            pendingBurstQueue = [];
-            // E29.3 — attach any queued lap finishes to the broadcast.
-            playerState.lapFinishes = pendingLapFinishes.slice();
-            pendingLapFinishes = [];
+            // E21.5 / E29.3 — attach the room's pickups and whatever is
+            // queued for it (bursts, lap finishes) to this outgoing frame.
+            const queued = roomChannels.drain(senderRoomId);
+            playerState.collectibles = channel.collectibles.map((c) => ({ id: c.id, seed: c.seed }));
+            playerState.collectibleBursts = queued.bursts;
+            playerState.lapFinishes = queued.lapFinishes;
 
             const stampedMessage = PlayerState.create(playerState);
             const stampedBuffer = PlayerState.encode(stampedMessage).finish();
@@ -549,6 +535,9 @@ function readTrackFile(id: string): any | null {
     }
 }
 
+// E60.5 — shortest believable lap per shared track (floor for the rest).
+const lapBounds = new LapBounds(readTrackFile, BEST_LAP_LIMITS.minMs, BEST_LAP_LIMITS.maxMs);
+
 app.post('/tracks', (req: any, res: any) => {
     // E56.2 — uploads are account-gated (anonymous play is untouched).
     const account = resolveAccount(req);
@@ -619,6 +608,7 @@ app.post('/tracks', (req: any, res: any) => {
     }
     try {
         writeFileAtomic(dest, JSON.stringify(stored));
+        lapBounds.invalidate(id); // E60.5 — the centre line may have changed
     } catch (err) {
         logErrorLimited('track-write', 'Failed to store track', id, err);
         return res.status(500).json({ error: 'store failed' });
@@ -988,8 +978,10 @@ app.post('/session/:id/best-lap', (req: any, res: any) => {
         return res.status(400).json({ error: 'invalid best-lap payload' });
     }
     // P090 — sanity caps on the heavy fields.
-    if (!Number.isFinite(body.bestMs) || body.bestMs < BEST_LAP_LIMITS.minMs || body.bestMs > BEST_LAP_LIMITS.maxMs) {
-        return res.status(400).json({ error: `bestMs must be in [${BEST_LAP_LIMITS.minMs}, ${BEST_LAP_LIMITS.maxMs}]` });
+    // E60.5 — the lower end is per track: no lap is faster than its centre line allows.
+    const minMs = lapBounds.minLapMs(body.trackId);
+    if (!Number.isFinite(body.bestMs) || body.bestMs < minMs || body.bestMs > BEST_LAP_LIMITS.maxMs) {
+        return res.status(400).json({ error: `bestMs must be in [${minMs}, ${BEST_LAP_LIMITS.maxMs}]` });
     }
     if (body.pathDownsampled.length > BEST_LAP_LIMITS.pathDownsampled) {
         return res.status(413).json({ error: `pathDownsampled length > ${BEST_LAP_LIMITS.pathDownsampled}` });

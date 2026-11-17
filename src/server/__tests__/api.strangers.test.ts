@@ -6,7 +6,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { ChildProcess, spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import protobuf from 'protobufjs';
@@ -349,4 +349,135 @@ describe('E60.4 rooms follow presence', () => {
         expect(await roomOf(roomId)).not.toBeNull();
         await waitFor(async () => (await roomOf(roomId)) === null, 5000);
     }, 20000);
+});
+
+describe('E60.5 laps and pickups stay in their room; impossible laps are refused', () => {
+    const WS = `ws://127.0.0.1:${PORT}/ws`;
+    const LONG_TRACK = 'longtrack60';
+    let PlayerState: protobuf.Type;
+
+    beforeAll(async () => {
+        const root = await protobuf.load(join(__dirname, '..', '..', 'assets', 'player.proto'));
+        PlayerState = root.lookupType('PlayerState');
+        // A shared track whose centre line is 360 000 px: no lap under 6 s.
+        const side = 120_000;
+        await mkdir(join(dataDir, 'tracks'), { recursive: true });
+        await writeFile(join(dataDir, 'tracks', `${LONG_TRACK}.json`), JSON.stringify({
+            id: LONG_TRACK, name: 'long',
+            centerPath: [{ x: 0, y: 0 }, { x: side, y: 0 }, { x: side, y: side }, { x: 0, y: side }],
+        }));
+    });
+
+    interface Peer { ws: WebSocket; id: string; frames: any[] }
+    async function peer(id = sid()): Promise<Peer> {
+        const key = await keyed.keyFor(id);
+        const ws = new WebSocket(`${WS}?session=${id}&key=${encodeURIComponent(key)}`);
+        const p: Peer = { ws, id, frames: [] };
+        ws.on('message', (data, isBinary) => {
+            if (!isBinary) return;
+            p.frames.push(PlayerState.toObject(PlayerState.decode(new Uint8Array(data as Buffer)), { defaults: true, arrays: true }));
+        });
+        await new Promise<void>((resolve, reject) => { ws.on('open', () => resolve()); ws.on('error', reject); });
+        return p;
+    }
+    const send = (p: Peer, fields: Record<string, unknown>) =>
+        p.ws.send(PlayerState.encode(PlayerState.create(fields)).finish());
+    const settle = () => new Promise((r) => setTimeout(r, 250));
+    /** Sends one frame and returns the echo the sender gets for it. */
+    async function roundTrip(p: Peer, fields: Record<string, unknown>): Promise<any> {
+        p.frames.length = 0;
+        send(p, fields);
+        await waitFor(async () => p.frames.some((f) => f.id === p.id), 3000);
+        return p.frames.find((f) => f.id === p.id);
+    }
+    const lapsSeen = (p: Peer) => p.frames.flatMap((f) => f.lapFinishes ?? []);
+
+    it('a lap finished in one room is not handed to another room or to a private session', async () => {
+        const a = await peer();
+        const loner = await peer();
+        await roundTrip(a, { tMs: 1, lapFinishes: [{ trackId: 't1', lapMs: 30_000, lapNumber: 1 }] });
+        // The loner's next frame used to pick up whatever was queued server-wide.
+        send(a, { tMs: 2, lapFinishes: [{ trackId: 't1', lapMs: 31_000, lapNumber: 2 }] });
+        await roundTrip(loner, { tMs: 3 });
+        await settle();
+        expect(lapsSeen(loner)).toEqual([]);
+        a.ws.close(); loner.ws.close();
+    });
+
+    it('announces a lap under the name the server knows, not the one in the frame', async () => {
+        const a = await peer();
+        await keyed(`${BASE}/session/${a.id}`, json({ name: 'Real Name' }));
+        const echo = await roundTrip(a, { tMs: 1, lapFinishes: [{ playerName: 'Somebody Famous', trackId: 't1', lapMs: 30_000, lapNumber: 1 }] });
+        expect(echo.lapFinishes.map((l: any) => l.playerName)).toEqual(['Real Name']);
+        a.ws.close();
+    });
+
+    it('a lap faster than the track allows is not announced, an honest one is', async () => {
+        const a = await peer();
+        const echo = await roundTrip(a, {
+            tMs: 1,
+            lapFinishes: [
+                { trackId: 't1', lapMs: 500, lapNumber: 1 },          // under the 1 s floor
+                { trackId: LONG_TRACK, lapMs: 5_000, lapNumber: 2 },  // under this track's 6 s
+                { trackId: LONG_TRACK, lapMs: 6_500, lapNumber: 3 },
+                { trackId: 't1', lapMs: 1_500, lapNumber: 4 },        // fine on a track without a file
+            ],
+        });
+        expect(echo.lapFinishes.map((l: any) => l.lapNumber)).toEqual([3, 4]);
+        a.ws.close();
+    });
+
+    it('a best lap faster than the track allows is not stored', async () => {
+        const id = sid();
+        const post = (trackId: string, bestMs: number) => keyed(`${BASE}/session/${id}/best-lap`,
+            json({ trackId, bestMs, pathDownsampled: [], ghostFrames: [] }));
+        expect((await post(LONG_TRACK, 5_000)).status).toBe(400);
+        expect((await post(LONG_TRACK, 6_500)).status).toBe(200);
+        expect((await post('t1', 1_500)).status).toBe(200);
+        const board = await (await fetch(`${BASE}/leaderboard/${LONG_TRACK}`)).json() as any;
+        expect(board.entries.map((e: any) => e.bestMs)).toEqual([6_500]);
+    });
+
+    it('a lap that is too fast does not count in a room race', async () => {
+        const host = await peer();
+        const created = await keyed(`${BASE}/rooms`, json({ name: 'race', hostSessionId: host.id, currentTrackId: LONG_TRACK }));
+        const { id: roomId } = await created.json() as { id: string };
+        const texts: any[] = [];
+        host.ws.on('message', (data, isBinary) => { if (!isBinary) texts.push(JSON.parse(String(data))); });
+        const started = await keyed(`${BASE}/rooms/${roomId}/race/start`, json({ sessionId: host.id, durationMs: 60_000 }));
+        expect(started.status).toBe(200);
+        await new Promise((r) => setTimeout(r, 5300)); // countdown
+        await roundTrip(host, { roomId, tMs: 1, lapFinishes: [{ trackId: LONG_TRACK, lapMs: 2_000, lapNumber: 1 }] });
+        await roundTrip(host, { roomId, tMs: 2, lapFinishes: [{ trackId: LONG_TRACK, lapMs: 7_000, lapNumber: 2 }] });
+        await settle();
+        const last = texts.filter((t) => t.kind === 'race-event').pop();
+        const mine = last.race.standings.find((r: any) => r.playerId === host.id);
+        expect(mine).toMatchObject({ lapCount: 1, bestLapMs: 7_000 });
+        host.ws.close();
+    }, 20000);
+
+    it('every room has its own pickups; picking one up changes only that room', async () => {
+        const a = await peer();
+        const b = await peer();
+        const idsOf = (f: any) => f.collectibles.map((c: any) => c.id);
+        const aBefore = idsOf(await roundTrip(a, { tMs: 1 }));
+        const bBefore = idsOf(await roundTrip(b, { tMs: 1 }));
+        expect(aBefore.length).toBe(2);
+        expect(aBefore).not.toEqual(bBefore);
+
+        // b cannot take a's pickup.
+        const bAfterForeign = await roundTrip(b, { tMs: 2, collectiblePickupId: aBefore[0], collectiblePickupX: 5, collectiblePickupY: 6 });
+        expect(idsOf(bAfterForeign)).toEqual(bBefore);
+        expect(bAfterForeign.collectibleBursts).toEqual([]);
+        expect(idsOf(await roundTrip(a, { tMs: 2 }))).toEqual(aBefore);
+
+        // a takes its own: replaced there, burst shown there, b untouched.
+        const aAfter = await roundTrip(a, { tMs: 3, collectiblePickupId: aBefore[0], collectiblePickupX: 5, collectiblePickupY: 6 });
+        expect(idsOf(aAfter)).not.toContain(aBefore[0]);
+        expect(aAfter.collectibleBursts.length).toBe(1);
+        const bLater = await roundTrip(b, { tMs: 4 });
+        expect(idsOf(bLater)).toEqual(bBefore);
+        expect(bLater.collectibleBursts).toEqual([]);
+        a.ws.close(); b.ws.close();
+    });
 });

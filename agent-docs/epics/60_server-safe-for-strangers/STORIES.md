@@ -83,10 +83,10 @@ From the 2026-11 review (`agent-docs/findings/review-2026-11.md`), all confirmed
 ### S60.5 — Minimal lap checks, per-room pickups
 
 **ACs:**
-- [ ] Lap finishes are announced only inside the sender's room (or to the sender alone).
-- [ ] A lap below the track's lower bound is not announced, not counted in a race and not
+- [x] Lap finishes are announced only inside the sender's room (or to the sender alone).
+- [x] A lap below the track's lower bound is not announced, not counted in a race and not
   stored as a best lap.
-- [ ] Collectibles and pickup bursts are per room.
+- [x] Collectibles and pickup bursts are per room.
 
 ### S60.6 — Ops basics and proof
 

@@ -70,3 +70,18 @@ that the server trusts every caller. This epic is stage 2 of the approved plan.
 - Client: on every reconnect `RoomController.reclaimSeat()` joins again; if the room is gone or full it
   falls back to the private session, if the server is unreachable it keeps its state.
 - Not changed: the gap in `RoomController.join/host` when the room read right after joining fails.
+
+## S60.5 as built (2026-11-17)
+
+- `RoomChannels` (`src/server/roomChannels.ts`): pickups, burst queue and lap-finish queue per room; a
+  private session is its own channel. Channels of gone rooms and sessions are pruned in the presence sweep.
+- `LapBounds` (`src/server/lapBounds.ts`): shortest believable lap per shared track = half the open
+  polyline through the centre-path nodes, driven at 30 000 px/s; never below the 1 s floor; tracks without
+  a server file (built-in, private) get the floor. Applied to socket lap finishes (so also to the room
+  race) and to the best-lap call. Refused laps are counted in `hardeningStats.rejectedLaps`.
+- Lap finishes are announced under the name the server holds for the session.
+- **How much this protects (honest reading):** the cars are fast. Measured in the client simulation, the
+  fastest car reaches 23 146 px/s boosted on a straight (about 28 000 in a drift), so the bound only rises
+  above 1 s for centre lines longer than 60 000 px. On ordinary tracks it still stops only sub-second laps.
+  A tighter bound would need either a per-track reference lap or the server replaying the ghost; both are
+  the "full server authority" work the plan defers.
