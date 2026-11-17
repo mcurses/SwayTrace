@@ -1,0 +1,28 @@
+# E65 — Notes
+
+## Before starting
+
+- Asked for by the owner on 2026-11-17: Google and Apple as one epic, plus the sign-in button check, the
+  hosting-message fix and a set-up guide he can follow himself.
+
+## Survey at epic start (2026-11-17)
+
+- **Where the login state lives.** Not in a cookie. The `state` parameter is a signed (HMAC) blob holding
+  a random nonce and the return origin; the return route checks the signature and nothing else. So the
+  nonce is never compared with anything: a state fetched by one browser can finish a login in another
+  (login CSRF: an attacker can sign a victim into the attacker's account), and a state never expires.
+  This also means Apple's cross-site form POST would "work" today only because the check is weak.
+  S65.2 binds the state to the browser that started the login and gives it a lifetime, for every
+  provider.
+- **Admin list.** `ADMIN_DISCORD_IDS` is compared with `providerUserId` of an account of *any* provider.
+- **Client.** Provider labels are spelled out twice (`AccountSection` and `providerLabel` in
+  `trackPublish.ts`, which the report dialog borrows); the "leave out fake" filter three times. The
+  server's upload refusal says "sign in (Discord/GitHub)".
+- **Garage** hides the whole account block when no provider is offered. The hosting question for a
+  browser-only track always says "Sign in on the Garage tab first".
+- **Deploy.** `deploy.sh` copies `scripts/deploy/ecosystem.config.js` over the host's copy on every
+  deploy, while `agent-docs/DEPLOY.md` says to edit the settings into that file on the host. A setting
+  put there is lost at the next deploy.
+- **Tests.** The API tests start `server.ts` as a child process, so provider HTTP calls inside it cannot
+  be stubbed. S65.1 moves the auth routes into a module that a test can mount on its own Express app
+  with a stub `fetch`.
