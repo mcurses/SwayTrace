@@ -3,9 +3,9 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** 63 nicer-editor-and-track-manager — 2026-11-17
+**Source epic:** 64 visual-consistency — 2026-11-17
 
-- [x] Replace the nine `as any` / `(t: any)` in `src/server/__tests__/api.test.ts` (report and re-publish tests) with a typed response shape for the upload and admin-list replies. Done = no `any` added by E63 in that file, typecheck clean.
-- [x] Update the "Overall" counts in `agent-docs/findings/test-baseline.md` to 151 suites / 1157 tests. Done = numbers match a fresh `npm test`.
-- [x] Keep commit subjects under about 100 characters; put the detail in the body. Done = next epic's `git log --oneline` fits one screen line each.
+- [ ] Add a typed `fakeKeyEvent` helper for the keyboard tests (keyboardCards.test.tsx, cardActivation tests) and drop the five `as unknown as React.KeyboardEvent` casts. Done = no such cast in those tests, typecheck clean, suite green.
+- [ ] Keep commit subjects at or under 100 characters. Done = every subject in the next epic's `git log --oneline` is 100 characters or fewer.
+- [ ] Refresh the "Overall" counts in `agent-docs/findings/test-baseline.md` as part of the epic's final story, not afterwards. Done = numbers match a fresh `npm test` at epic close.
 - [ ] Record the owner's real-iPhone numbers in `agent-docs/findings/` using the E62.9 procedure when the run is done (owner's step); until then keep E62 marked "device numbers pending" in PROGRESS.md. (Waits for the owner's run; not something to do in code.)

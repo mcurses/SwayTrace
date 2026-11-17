@@ -1813,3 +1813,34 @@ Per-node-layer model is the right abstraction for a racing line passing over its
 - [ ] Update the "Overall" counts in `agent-docs/findings/test-baseline.md` to 151 suites / 1157 tests. Done = numbers match a fresh `npm test`.
 - [ ] Keep commit subjects under about 100 characters; put the detail in the body. Done = next epic's `git log --oneline` fits one screen line each.
 - [ ] Record the owner's real-iPhone numbers in `agent-docs/findings/` using the E62.9 procedure when the run is done (owner's step); until then keep E62 marked "device numbers pending" in PROGRESS.md. (Waits for the owner's run; not something to do in code.)
+
+## 64 visual-consistency — 2026-11-17
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` compiles successfully (webpack 5.112.2); `npm run typecheck` clean. |
+| Tests (no new regressions) | 5 | 155 suites, 1179/1179 pass, 0 failed, 0 skipped (E63: 151 / 1157; +4 suites, +22 tests: theme, display font, keyboard cards, controls card). The 3 Score tests stay `it.failing`. |
+| No skipped tests / no new TODOs | 5 | No `it.skip`/`xit`/`test.todo`/`describe.skip`. Only TODO in src is the old Player.ts:145. Epic 64 added none. |
+| Code quality (any count, assertions) | 4 | Non-test src: 114 `any` matches (115 at E63) and 432 `as` casts (420 at E63, by the same regex). The epic added no `as any` / `: any`. Five new `as unknown as React.KeyboardEvent<HTMLElement>` casts, all in the new keyboard-card tests (fake key events). No `console.log` added; the existing ones (Game.ts:815 manual rebake, JitterDiagnostics.ts:84, server.ts startup) were not added by this epic. |
+| Security (no eval/new Function) | 5 | Zero `eval(` / `new Function(`; zero `@ts-ignore` / `@ts-nocheck`. |
+| Docs freshness | 4 | EPICS.md and PROGRESS.md still said In Progress for E64 and PROGRESS "Last synced" still said E63; fixed by this audit. test-baseline.md counts refreshed to 155 / 1179 (the E63 action item to keep it current was done, and is stale again only by this epic). STORIES.md for E64 has 13 ACs, all checked. Older epics (00, 04, 06, 08-10, 14, 15, 19, 20, 22-25, 34-36, 38, 40, 41, 44) still carry unchecked ACs (pre-existing). |
+| Commit hygiene | 4 | One conventional commit per story plus scaffold; clean tree at start. The E63 action item (subjects under about 100 characters) was mostly met: the five epic subjects run 97 to 106 characters, two just over. |
+| **Overall average** | **4.6** | No dimension at 2 or below; gate clear. |
+
+### What went well
+- The look now comes from one theme module and one pill helper instead of per-component colours, with a test that guards it.
+- Keyboard use of track, community and car cards sits in one small activation helper with its own tests.
+- A browser probe checks the whole look end to end, and the epic ended with a clean tree and a green suite (1157 to 1179).
+- No new `any`, no skips, no TODOs; the E63 follow-ups (typed replies in server tests, baseline counts, shorter subjects) were done.
+
+### What to improve
+- Subjects of two commits are still just over 100 characters.
+- The keyboard-event fakes use `as unknown as` casts; a small typed `fakeKeyEvent` helper would remove them.
+- Test baseline counts lag the suite after every epic; update them as part of each epic's last story.
+- Many older epics still carry unchecked ACs; they should be closed or marked dropped.
+
+### Action items for next epic
+- [ ] Add a typed `fakeKeyEvent` helper for the keyboard tests (keyboardCards.test.tsx, cardActivation tests) and drop the five `as unknown as React.KeyboardEvent` casts. Done = no such cast in those tests, typecheck clean, suite green.
+- [ ] Keep commit subjects at or under 100 characters. Done = every subject in the next epic's `git log --oneline` is 100 characters or fewer.
+- [ ] Refresh the "Overall" counts in `agent-docs/findings/test-baseline.md` as part of the epic's final story, not afterwards. Done = numbers match a fresh `npm test` at epic close.
+- [ ] Record the owner's real-iPhone numbers in `agent-docs/findings/` using the E62.9 procedure when the run is done (owner's step); until then keep E62 marked "device numbers pending" in PROGRESS.md. (Waits for the owner's run; not something to do in code.)
