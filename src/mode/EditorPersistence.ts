@@ -32,7 +32,11 @@ export class EditorPersistence {
             this.s.ensureDerivedUpToDate();
             const forked = this.maybeForkBeforePersist();
             const bundle = this.s.editorState.toBundle();
-            this.s.config.deps.Serializer.saveToLocalStorage(bundle);
+            if (!this.s.config.deps.Serializer.saveToLocalStorage(bundle)) {
+                // Keep the dirty marker: nothing reached storage.
+                showToast('Save failed: browser storage is full or unreadable. Export the track to a file.', 'error', 6000);
+                return;
+            }
             this.s.lastSavedAt = this.s.editorState.updatedAt;
             this.refreshDirtyIndicator();
             showToast(forked ? `Forked to: ${bundle.name}` : `Saved: ${bundle.name}`, 'success');
@@ -70,7 +74,10 @@ export class EditorPersistence {
                 this.s.editorUI.updateValues(this.s.editorState);
                 this.s.commitHistory('import');
             }
-            this.s.config.deps.Serializer.saveToLocalStorage(bundle);
+            if (!this.s.config.deps.Serializer.saveToLocalStorage(bundle)) {
+                showToast(`Imported "${bundle.name}" into the editor, but it could not be saved: browser storage is full or unreadable.`, 'error', 6000);
+                return;
+            }
             this.s.lastSavedAt = this.s.editorState?.updatedAt ?? null;
             this.refreshDirtyIndicator();
             showToast(`Imported: ${bundle.name}`, 'success');

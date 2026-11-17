@@ -41,6 +41,7 @@ import {publishSharedTrack, listSharedTracks, fetchSharedTrack, localIdForShared
 import {getTrackThumb, clearThumbnailCache} from './trackThumbnails';
 import {EDITOR_TO_WORLD_SCALE} from '../config/Scale';
 import {isTouchDevice} from '../runtime/MobileEnv';
+import {deleteConfirmMessage} from './trackManagerActions';
 
 // E57.2 — the Modal shell is gone: MainMenu hosts this content in its
 // Tracks tab (mounted only while visible, so no isOpen gating).
@@ -66,6 +67,13 @@ interface TrackRow extends Record<string, unknown> {
 }
 
 const CUSTOM_TRACK_ORDER_KEY = 'customTrackOrder';
+
+/** Save a bundle; a failed save (storage full or unreadable) becomes an error the caller's catch reports. */
+function saveOrThrow(bundle: Parameters<typeof Serializer.saveToLocalStorage>[0]): void {
+    if (!Serializer.saveToLocalStorage(bundle)) {
+        throw new Error('Track could not be saved: browser storage is full or unreadable');
+    }
+}
 
 function getCustomTrackOrder(): string[] {
     try {
@@ -276,9 +284,13 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
     }, [community]);
 
     // Actions
-    async function handleLoad() {
-        if (selectedRecords.length !== 1) return;
-        const track = selectedRecords[0];
+    // Every action takes its targets explicitly. A row menu passes its own
+    // record; the toolbar passes nothing and falls back to the ticked rows.
+    // (Calling setSelectedRecords and then reading selectedRecords in the
+    // same click read the PREVIOUS selection: Delete on row B deleted row A.)
+    async function handleLoad(targets: TrackRow[] = selectedRecords) {
+        if (targets.length !== 1) return;
+        const track = targets[0];
 
         if (track.type === 'community' && track.sharedId) {
             // Fetch the bundle, save locally as shared_<id>, then load by local name.
@@ -290,7 +302,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                 }
                 const localName = localIdForShared(track.sharedId);
                 const localBundle = { ...bundle, id: localName, updatedAt: Date.now() };
-                Serializer.saveToLocalStorage(localBundle);
+                saveOrThrow(localBundle);
                 TrackData.refreshCustomTracks();
                 actions.loadTrack(localName);
                 onClose();
@@ -307,10 +319,10 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         showNotification('success', `Loaded track: ${track.displayName}`);
     }
 
-    async function handleRename() {
-        if (selectedRecords.length !== 1 || selectedRecords[0].type !== 'custom') return;
+    async function handleRename(targets: TrackRow[] = selectedRecords) {
+        if (targets.length !== 1 || targets[0].type !== 'custom') return;
 
-        const track = selectedRecords[0];
+        const track = targets[0];
         const newName = prompt('Enter new name:', track.displayName);
         if (!newName || newName.trim() === track.displayName) return;
 
@@ -321,7 +333,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
             bundle.name = newName.trim();
             bundle.updatedAt = Date.now();
 
-            Serializer.saveToLocalStorage(bundle);
+            saveOrThrow(bundle);
             TrackData.refreshCustomTracks();
             clearThumbnailCache(track.id);
 
@@ -333,11 +345,11 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         }
     }
 
-    async function handleDelete() {
-        const customTracks = selectedRecords.filter(t => t.type === 'custom');
+    async function handleDelete(targets: TrackRow[] = selectedRecords) {
+        const customTracks = targets.filter(t => t.type === 'custom');
         if (customTracks.length === 0) return;
 
-        const confirmed = confirm(`Delete ${customTracks.length} track(s)? This cannot be undone.`);
+        const confirmed = confirm(deleteConfirmMessage(customTracks.map(t => t.displayName)));
         if (!confirmed) return;
 
         try {
@@ -368,8 +380,8 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         }
     }
 
-    async function handleDuplicate() {
-        const customTracks = selectedRecords.filter(t => t.type === 'custom');
+    async function handleDuplicate(targets: TrackRow[] = selectedRecords) {
+        const customTracks = targets.filter(t => t.type === 'custom');
         if (customTracks.length === 0) return;
 
         try {
@@ -386,7 +398,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                 newBundle.createdAt = Date.now();
                 newBundle.updatedAt = Date.now();
 
-                Serializer.saveToLocalStorage(newBundle);
+                saveOrThrow(newBundle);
                 newIds.push(newBundle.id);
             }
 
@@ -402,11 +414,11 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         }
     }
 
-    async function handleExport() {
-        if (selectedRecords.length === 0) return;
+    async function handleExport(targets: TrackRow[] = selectedRecords) {
+        if (targets.length === 0) return;
 
         try {
-            for (const track of selectedRecords) {
+            for (const track of targets) {
                 if (track.type === 'custom') {
                     const bundle = Integrations.getCustomTrackBundle(track.id);
                     if (bundle) {
@@ -427,7 +439,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                     Serializer.exportToFile(bundle);
                 }
             }
-            showNotification('success', `Exported ${selectedRecords.length} track(s)`);
+            showNotification('success', `Exported ${targets.length} track(s)`);
         } catch (error) {
             console.error('Failed to export tracks:', error);
             showNotification('error', 'Failed to export tracks');
@@ -450,7 +462,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
 
                 for (const file of Array.from(files)) {
                     const bundle = await Serializer.importFromFile(file);
-                    Serializer.saveToLocalStorage(bundle);
+                    saveOrThrow(bundle);
                     newIds.push(bundle.id);
                 }
 
@@ -469,10 +481,10 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         input.click();
     }
 
-    async function handleOpenInEditor() {
-        if (selectedRecords.length !== 1) return;
+    async function handleOpenInEditor(targets: TrackRow[] = selectedRecords) {
+        if (targets.length !== 1) return;
 
-        const track = selectedRecords[0];
+        const track = targets[0];
 
         if (track.type === 'custom') {
             actions.openEditor(track.id);
@@ -490,7 +502,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                     ring.map(point => [point[0] / EDITOR_TO_WORLD_SCALE, point[1] / EDITOR_TO_WORLD_SCALE])
                 );
 
-                Serializer.saveToLocalStorage(bundle);
+                saveOrThrow(bundle);
 
                 // Add to order
                 const currentOrder = getCustomTrackOrder();
@@ -552,7 +564,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
     async function handleCreateNew() {
         try {
             const bundle = Serializer.createEmptyBundle();
-            Serializer.saveToLocalStorage(bundle);
+            saveOrThrow(bundle);
 
             // Add to top of order
             const currentOrder = getCustomTrackOrder();
@@ -623,18 +635,23 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                                 padding="sm"
                                 style={{cursor: 'pointer'}}
                                 onClick={async () => {
-                                    const bundle = await fetchSharedTrack(item.id);
-                                    if (!bundle) {
-                                        showNotification('error', 'Failed to fetch shared track');
-                                        return;
+                                    try {
+                                        const bundle = await fetchSharedTrack(item.id);
+                                        if (!bundle) {
+                                            showNotification('error', 'Failed to fetch shared track');
+                                            return;
+                                        }
+                                        const localName = localIdForShared(item.id);
+                                        const localBundle = {...bundle, id: localName, updatedAt: Date.now()};
+                                        saveOrThrow(localBundle);
+                                        TrackData.refreshCustomTracks();
+                                        actions.loadTrack(localName);
+                                        onClose();
+                                        showNotification('success', `Downloaded "${item.name}"`);
+                                    } catch (error) {
+                                        console.error('Failed to download shared track:', error);
+                                        showNotification('error', error instanceof Error ? error.message : 'Failed to download shared track');
                                     }
-                                    const localName = localIdForShared(item.id);
-                                    const localBundle = {...bundle, id: localName, updatedAt: Date.now()};
-                                    Serializer.saveToLocalStorage(localBundle);
-                                    TrackData.refreshCustomTracks();
-                                    actions.loadTrack(localName);
-                                    onClose();
-                                    showNotification('success', `Downloaded "${item.name}"`);
                                 }}
                             >
                                 <Group justify="space-between">
@@ -693,19 +710,19 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                     <Button leftSection={<IconUpload size={16}/>} onClick={handleImport}>
                         Import
                     </Button>
-                    <Button leftSection={<IconDownload size={16}/>} disabled={!canExport} onClick={handleExport}>
+                    <Button leftSection={<IconDownload size={16}/>} disabled={!canExport} onClick={() => handleExport()}>
                         Export
                     </Button>
-                    <Button leftSection={<IconPlayerPlay size={16}/>} disabled={!canLoad} onClick={handleLoad}>
+                    <Button leftSection={<IconPlayerPlay size={16}/>} disabled={!canLoad} onClick={() => handleLoad()}>
                         Load
                     </Button>
-                    <Button leftSection={<IconEdit size={16}/>} disabled={!canOpenInEditor} onClick={handleOpenInEditor}>
+                    <Button leftSection={<IconEdit size={16}/>} disabled={!canOpenInEditor} onClick={() => handleOpenInEditor()}>
                         Edit
                     </Button>
-                    <Button leftSection={<IconEdit size={16}/>} disabled={!canRename} onClick={handleRename}>
+                    <Button leftSection={<IconEdit size={16}/>} disabled={!canRename} onClick={() => handleRename()}>
                         Rename
                     </Button>
-                    <Button leftSection={<IconCopy size={16}/>} disabled={!canDuplicate} onClick={handleDuplicate}>
+                    <Button leftSection={<IconCopy size={16}/>} disabled={!canDuplicate} onClick={() => handleDuplicate()}>
                         Duplicate
                     </Button>
                     <Button leftSection={<IconLink size={16}/>} disabled={!canShare} onClick={() => handleShare()}>
@@ -714,7 +731,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                     <Button leftSection={<IconSearch size={16}/>} loading={communityLoading} onClick={handleBrowseCommunity}>
                         Browse Community
                     </Button>
-                    <Button leftSection={<IconTrash size={16}/>} disabled={!canDelete} onClick={handleDelete} color="red">
+                    <Button leftSection={<IconTrash size={16}/>} disabled={!canDelete} onClick={() => handleDelete()} color="red">
                         Delete
                     </Button>
                 </Group>
@@ -830,13 +847,13 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                                     <Menu.Dropdown>
                                         <Menu.Item leftSection={<IconPlayerPlay size={14}/>} onClick={() => {
                                             setSelectedRecords([record]);
-                                            handleLoad();
+                                            handleLoad([record]);
                                         }}>
                                             Load
                                         </Menu.Item>
                                         <Menu.Item leftSection={<IconEdit size={14}/>} onClick={() => {
                                             setSelectedRecords([record]);
-                                            handleOpenInEditor();
+                                            handleOpenInEditor([record]);
                                         }}>
                                             Edit
                                         </Menu.Item>
@@ -849,19 +866,19 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                                                 </Menu.Item>
                                                 <Menu.Item leftSection={<IconEdit size={14}/>} onClick={() => {
                                                     setSelectedRecords([record]);
-                                                    handleRename();
+                                                    handleRename([record]);
                                                 }}>
                                                     Rename
                                                 </Menu.Item>
                                                 <Menu.Item leftSection={<IconCopy size={14}/>} onClick={() => {
                                                     setSelectedRecords([record]);
-                                                    handleDuplicate();
+                                                    handleDuplicate([record]);
                                                 }}>
                                                     Duplicate
                                                 </Menu.Item>
                                                 <Menu.Item leftSection={<IconTrash size={14}/>} color="red" onClick={() => {
                                                     setSelectedRecords([record]);
-                                                    handleDelete();
+                                                    handleDelete([record]);
                                                 }}>
                                                     Delete
                                                 </Menu.Item>
@@ -869,7 +886,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                                         )}
                                         <Menu.Item leftSection={<IconDownload size={14}/>} onClick={() => {
                                             setSelectedRecords([record]);
-                                            handleExport();
+                                            handleExport([record]);
                                         }}>
                                             Export
                                         </Menu.Item>
