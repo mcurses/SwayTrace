@@ -1750,3 +1750,35 @@ Per-node-layer model is the right abstraction for a racing line passing over its
 - [ ] Replace `(t: any)` at src/ui/TrackManagerOverlay.tsx:194 with the track type, and `game as any` in src/runtime/__tests__/drivingFeel.golden.test.ts:111,169 with a typed test stub.
 - [ ] Add a GameLoopDriver test that a finished lap emits `lap:finished` with the previous best while `net.connected` is false.
 - [ ] Commit probe screenshots only when the probe's result changed, or keep them out of per-story commits.
+
+## 62 survives-on-a-phone — 2026-11-17
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` compiles successfully (webpack 5.112.2); `npm run typecheck` clean. |
+| Tests (no new regressions) | 5 | 133 suites, 931/931 pass, 0 failed, 0 skipped (baseline 674; suite grew by new tests for GameLoop backlog, context-loss policy, installAgent, scratch-canvas reuse, wall-collision lookup, wall-driving golden). The 3 Score tests stay `it.failing` as in the baseline. |
+| No skipped tests / no new TODOs | 5 | No `it.skip`/`xit`/`test.todo`. Only TODO in src is the old Player.ts:145. Epic 62 added none. |
+| Code quality (any count, assertions) | 4 | Non-test src: 118 `any` matches and 344 `as` casts by this audit's regex (not comparable to the 135/395 of E61, which used a different method). Epic 62 added one `as any` (test, `pm.ensureLocalPlayer({ playerName: 'Me', carType: null } as any, ...)`, under src/players tests) and about 38 `as unknown as` casts, nearly all in new fake-WebGL/fake-canvas/`globalThis` test stubs and installAgent.ts. Two `console.log` of bake time (src/Game.ts:798, src/runtime/TrackLifecycle.ts:213) are not per frame, so not hot path, but they were not added by this epic. |
+| Security (no eval/new Function) | 5 | Zero `eval(` / `new Function(`; zero `@ts-ignore` / `@ts-nocheck`. The test API is no longer in the shipped bundle (loaded only on dev host or ?agent=1), which reduces surface. |
+| Docs freshness | 3 | EPICS.md and PROGRESS.md still said In Progress for E62 and PROGRESS "Last synced" was 2026-07-07; both fixed by this audit. STORIES.md has 23 ACs all checked, but the file has a stray duplicated fragment (a heading "### S62.2) a second recording is" and a second "## Stories" near the top, lines 44-47) and there is no S62.8 (numbering jumps 62.7 to 62.9). Test baseline file still quotes 674 tests, now 931. Older epics (04, 06, 15, 23, 25, 44 ...) still carry unchecked ACs (pre-existing). |
+| Commit hygiene | 4 | One conventional commit per story plus scaffold, a probe chore, a P143 fix and docs; clean tree. Subjects are very long. |
+| **Overall average** | **4.4** | No dimension at 2 or below; gate clear. |
+
+### What went well
+- Wall collision was sped up behind a guard: a new wall-driving recording was made with the old collision code first, and the new lookup matches bit for bit; the old driving golden was never regenerated.
+- Each phone-memory fix is small, separately committed and checked (road canvases built once, lighting bake context returned, one scratch canvas per ramp draw).
+- Context-loss handling is a pure, tested policy (five losses in ten seconds) with losses written to the debug stream.
+- The test API no longer ships to players; the suite grew 867 to 931 with no failures.
+
+### What to improve
+- The real-iPhone run has not happened; all phone numbers are desktop proxies.
+- STORIES.md for the epic has a stray fragment and a missing S62.8.
+- test-baseline.md test counts are stale (674 vs 931).
+- Fake WebGL/canvas stubs rely on `as unknown as` casts in several tests; a shared typed fake would be cleaner.
+
+### Action items for next epic
+- [ ] Clean `agent-docs/epics/62_survives-on-a-phone/STORIES.md`: delete the stray "### S62.2) a second recording is" fragment and the duplicate "## Stories" heading (lines 44-47), and note why there is no S62.8. Done = file has one Stories heading and reads in order.
+- [ ] Update the "Overall" counts in `agent-docs/findings/test-baseline.md` to 133 suites / 931 tests (3 Score tests stay `it.failing`). Done = numbers match a fresh `npm test`.
+- [ ] Replace the `as any` in the `ensureLocalPlayer` call of the new PlayerManager test (added in a4f966f) with a typed partial player-config stub. Done = no `as any` in that test, typecheck clean.
+- [ ] Move the repeated `globalThis as unknown as Record<string, unknown>` and fake-canvas casts in the E62 tests (installAgent.test.ts, TiledCanvas/GLCompositor tests) into one typed helper under `src/render/gl/testing/`. Done = tests call the helper, cast count in those files drops, suite still green.
+- [ ] Record the owner's real-iPhone numbers in `agent-docs/findings/` using the E62.9 procedure when the run is done (owner's step); until then keep E62 marked "device numbers pending" in PROGRESS.md.
