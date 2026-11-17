@@ -199,3 +199,40 @@
 - Not verifiable without a browser and a real Discord app: the round trip through the provider, the
   editor reopening after it, how the dialogs look, and the clipboard copy.
 
+## S63.10 — the editor journey checked in a real browser (2026-11-17)
+
+- The probe is `scripts/probes/44-editor-journey.mjs` (`node scripts/visual-probe.mjs 44-editor-journey`).
+  It runs in a fresh browser profile at 1600x900 and walks the whole journey: the New track dialog and
+  its built-in picker, the empty track and Test refusing it, the loop template, a crossing made by
+  dragging a point, "Make this a bridge" and the bridge wizard (a wrong value, then a valid one), the
+  "Show advanced" switch and that it is remembered, Test and back with P, the draft kept every 5 s, a
+  reload and Restore, Save, Exit with and without changes (Stay, Discard), the card after a reload
+  (play, rename, delete), Publish while signed out, and Report on a community card. Every step is
+  checked through the page and the agent API, and every step has a screenshot under
+  `agent-docs/visual-probes/editor-journey/` (with `checklist.json`). It also checks that no browser
+  prompt, confirm or alert appears.
+- Fixed because the browser showed it:
+  - The editor's own Mantine provider had no colour scheme. Mantine keeps the scheme as one attribute
+    on `<html>`, so opening the editor turned every dialog white, the menu's dialogs too, and drew the
+    "Show advanced" label black on the dark action bar. It is now dark like the menu. No unit test:
+    it is a provider/styling setting; the screenshots show it.
+  - Editor messages at the bottom centre caught clicks for their 2.5 s, so a click on a track point
+    under one did nothing. The messages and their slot now let clicks through (`PanelSlot`
+    `passThrough`, unit-tested).
+  - A new track from a template or a built-in copy, and a restored draft, opened at the old view: the
+    loop's lower half was off-screen and its right side under the sidebar. They now open framed in the
+    space between the panels (`EditorViewport.fitToView` insets, unit-tested). F uses the same framing.
+- How the probe works around things on purpose:
+  - The dev server only offers the fake sign-in, which the publish dialog hides on purpose. The probe
+    answers `/auth/providers` with `discord` inside the page so the signed-out dialog shows a sign-in
+    button. It never clicks it, and no outside service is contacted.
+  - A layer out of range (99) is stopped by the number field itself: the browser says "Value must be
+    less than or equal to 5." and the wizard stays open. The wizard's own error line shows only for
+    values the field accepts.
+  - The "Show advanced" switch is clicked on its label, as a person would; Mantine hides the input.
+- Seen, not changed:
+  - The crossing hint sits under the action bar and covers points near the top centre of the canvas.
+  - At 1600 px the action bar wraps the help button (and, with advanced on, the expert buttons) onto
+    a second line.
+  - The first-visit "How to drive" card stays visible behind the menu.
+- Probes `39-playtest-journey` and `41-editor-keys` still pass.

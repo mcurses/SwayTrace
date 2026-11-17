@@ -121,5 +121,5 @@ A centerline always closes itself, so an "open loop" cannot happen (see NOTES).
 ### S63.10 — An editor journey is checked in the browser
 
 **ACs:**
-- [ ] A browser probe makes a track from the loop template, adds a bridge, tests it, saves,
+- [x] A browser probe makes a track from the loop template, adds a bridge, tests it, saves,
       reloads the page, finds the track again, and passes.
