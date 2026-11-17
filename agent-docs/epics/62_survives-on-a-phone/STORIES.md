@@ -89,12 +89,12 @@ are alive at the same moment.
 ### S62.5 — The lighting bake gives its memory back and says how long it took
 
 **ACs:**
-- [ ] The bake's GL context is created once per bake at bake size (no throwaway full-size
+- [x] The bake's GL context is created once per bake at bake size (no throwaway full-size
       one) and released when the bake is done.
-- [ ] Old lighting canvases are emptied before being dropped.
-- [ ] A bake on a lost GL context reports failure instead of publishing empty lighting and
+- [x] Old lighting canvases are emptied before being dropped.
+- [x] A bake on a lost GL context reports failure instead of publishing empty lighting and
       remembering a bake time.
-- [ ] The time per bake pass is available to the debug stream.
+- [x] The time per bake pass is available to the debug stream.
 
 ### S62.6 — A phone that loses the graphics context a few times keeps the fast path
 

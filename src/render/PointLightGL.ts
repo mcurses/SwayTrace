@@ -221,6 +221,11 @@ export class PointLightGL {
         return this.enabled && !this.disposed;
     }
 
+    /** E62.5 — true once the browser has taken the context away (or it was released). */
+    isContextLost(): boolean {
+        return !this.gl || this.gl.isContextLost();
+    }
+
     getOutputCanvas(): HTMLCanvasElement {
         return this.canvas;
     }
@@ -242,6 +247,7 @@ export class PointLightGL {
     ): HTMLCanvasElement | null {
         if (!this.gl || !this.enabled) return null;
         const gl = this.gl;
+        if (gl.isContextLost()) return null;
         const W = outResolution?.width ?? this.canvas.width;
         const H = outResolution?.height ?? this.canvas.height;
         if (this.canvas.width !== W) this.canvas.width = W;
@@ -386,6 +392,12 @@ export class PointLightGL {
         this.polyBuf = null;
         this.quadVao = null;
         this.polyVao = null;
+        // E62.5 — hand the context and its drawing buffer back now. Browsers
+        // cap live WebGL contexts (iOS Safari at a handful) and only free a
+        // dropped one at some later collection.
+        try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* already gone */ }
+        this.canvas.width = 0;
+        this.canvas.height = 0;
         this.gl = null;
         this.enabled = false;
     }

@@ -359,6 +359,14 @@ class Track {
     public getLastLightingBakeMs(): number | null {
         return this.lighting.getLastBakeMs();
     }
+    /** E62.5 — what the last lighting bake cost per pass and whether it failed (for load diagnostics). */
+    public getLightingBakeReport(): { totalMs: number | null; failure: string | null; passes: readonly { pass: string; ms: number; width: number; height: number }[] } {
+        return {
+            totalMs: this.lighting.getLastBakeMs(),
+            failure: this.lighting.getLastBakeFailure(),
+            passes: this.lighting.getLastBakeBreakdown(),
+        };
+    }
     public getLightingWorldRect(): { x: number; y: number; w: number; h: number } | null {
         return this.lighting.getWorldRect();
     }

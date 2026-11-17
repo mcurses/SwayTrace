@@ -47,6 +47,16 @@ export interface LightingBakeInput {
     force: boolean;
 }
 
+export interface LightingBakePass {
+    /** 'layer 0', 'layer 1', … or 'ramps'. */
+    pass: string;
+    ms: number;
+    width: number;
+    height: number;
+}
+
+export type LightingBakeFailure = 'no-webgl2' | 'context-lost';
+
 export interface RampPolygonInput {
     polygon: number[][];
     fromLayer: number;
@@ -59,25 +69,17 @@ export class TrackLightingBake {
     private rampLitCanvas: HTMLCanvasElement | null = null;
     private lastBakeMs: number | null = null;
     private worldRect: { x: number; y: number; w: number; h: number } | null = null;
+    private lastBreakdown: LightingBakePass[] = [];
+    private lastFailure: LightingBakeFailure | null = null;
 
     /**
      * Returns the bake duration in ms, or -1 if the bake was skipped
      * (no lamps, no GL, or auto-threshold caching kicked in).
      */
     public bake(input: LightingBakeInput): number {
+        this.lastFailure = null;
         if (input.streetLamps.length === 0) {
-            this.canvases.clear();
-            this.rampLitCanvas = null;
-            return -1;
-        }
-        // Lazy-init GL helper (no-op when WebGL2 unavailable).
-        if (!this.gl) {
-            this.gl = new PointLightGL({
-                width: Math.max(1, Math.floor(input.mapSize.width * LIGHTING_BAKE_RES_FACTOR)),
-                height: Math.max(1, Math.floor((input.mapSize.height ?? input.mapSize.width) * LIGHTING_BAKE_RES_FACTOR)),
-            });
-        }
-        if (!this.gl.isEnabled()) {
+            this.releaseCanvases();
             return -1;
         }
         if (!input.force && input.trackName) {
@@ -95,8 +97,10 @@ export class TrackLightingBake {
         const startedAt = (typeof performance !== 'undefined' && performance.now)
             ? performance.now()
             : Date.now();
-        this.canvases.clear();
-        this.rampLitCanvas = null;
+        // E62.5 — the previous lighting is emptied before the new one is
+        // allocated, so a rebake never holds two sets.
+        this.releaseCanvases();
+        this.lastBreakdown = [];
 
         // E27 — bake worldRect from the ACTUAL extent of lamps + their
         // radii instead of trusting mapSize. For chunked tracks the
@@ -132,15 +136,43 @@ export class TrackLightingBake {
         );
         const bakeW = Math.max(1, Math.floor(worldRect.w * scale));
         const bakeH = Math.max(1, Math.floor(worldRect.h * scale));
-        // Reallocate the GL helper if the canvas size needs to grow.
-        if (this.gl && (this.gl.getOutputCanvas().width !== bakeW || this.gl.getOutputCanvas().height !== bakeH)) {
-            this.gl.dispose();
+        // E62.5 — one GL context per bake, created at bake size and
+        // released when the bake ends (see `finally`). The lighting is
+        // static between bakes, so a context kept for the whole session
+        // only counts against the phone's context and memory budget.
+        this.gl = new PointLightGL({ width: bakeW, height: bakeH });
+        const gl = this.gl;
+        try {
+            if (!gl.isEnabled()) {
+                this.lastFailure = 'no-webgl2';
+                return -1;
+            }
+            return this.bakePasses(gl, input, worldRect, bakeW, bakeH, startedAt);
+        } finally {
+            gl.dispose();
             this.gl = null;
         }
-        if (!this.gl) {
-            this.gl = new PointLightGL({ width: bakeW, height: bakeH });
-            if (!this.gl.isEnabled()) return -1;
-        }
+    }
+
+    private bakePasses(
+        gl: PointLightGL,
+        input: LightingBakeInput,
+        worldRect: { x: number; y: number; w: number; h: number },
+        bakeW: number,
+        bakeH: number,
+        startedAt: number,
+    ): number {
+        const now = (): number => (typeof performance !== 'undefined' && performance.now)
+            ? performance.now()
+            : Date.now();
+        const contextLost = (): number => {
+            // A lost context renders nothing: publishing what we have would
+            // show a half-lit track, and remembering the time would make
+            // the next load trust a bake that never finished.
+            this.releaseCanvases();
+            this.lastFailure = 'context-lost';
+            return -1;
+        };
 
         // All-occluder bridge polygons keyed by layer, gathered once.
         const occludersByLayer = new Map<number, { vertices: [number, number][]; topZ: number }[]>();
@@ -187,13 +219,16 @@ export class TrackLightingBake {
                 }
             }
 
-            const baked = this.gl.bake(
+            const passStart = now();
+            const baked = gl.bake(
                 lights,
                 occluders,
                 receiverZ,
                 worldRect,
                 { width: bakeW, height: bakeH },
             );
+            if (gl.isContextLost()) return contextLost();
+            this.lastBreakdown.push({ pass: `layer ${receiverLayer}`, ms: now() - passStart, width: bakeW, height: bakeH });
             if (baked) {
                 this.maskBakedToRoad(baked, receiverLayer, bakeW, bakeH, worldRect, input);
                 this.canvases.set(receiverLayer, baked);
@@ -211,7 +246,7 @@ export class TrackLightingBake {
         // ALL lamps at a receiver Z that averages the layers each ramp
         // spans. Masked to the union of ramp polygons (in world coords)
         // so it only has alpha where the ramp surface is.
-        if (input.rampPolygons.length > 0 && this.gl) {
+        if (input.rampPolygons.length > 0) {
             let zSum = 0, zN = 0;
             for (const r of input.rampPolygons) {
                 zSum += (r.fromLayer + r.toLayer) * 0.5;
@@ -225,21 +260,21 @@ export class TrackLightingBake {
                 radius: l.radius,
                 colorCss: l.colorCss,
             }));
-            const baked = this.gl.bake(
+            const passStart = now();
+            const baked = gl.bake(
                 rampLights, [],
                 rampReceiverZ, worldRect,
                 { width: bakeW, height: bakeH },
             );
+            if (gl.isContextLost()) return contextLost();
+            this.lastBreakdown.push({ pass: 'ramps', ms: now() - passStart, width: bakeW, height: bakeH });
             if (baked) {
                 this.maskBakedToRampPolygons(baked, bakeW, bakeH, worldRect, input.rampPolygons);
                 this.rampLitCanvas = baked;
             }
         }
 
-        const endedAt = (typeof performance !== 'undefined' && performance.now)
-            ? performance.now()
-            : Date.now();
-        this.lastBakeMs = endedAt - startedAt;
+        this.lastBakeMs = now() - startedAt;
 
         if (input.trackName) {
             try {
@@ -352,6 +387,25 @@ export class TrackLightingBake {
         return this.rampLitCanvas;
     }
 
+    /** E62.5 — time and size of every pass of the most recent bake. */
+    public getLastBakeBreakdown(): readonly LightingBakePass[] {
+        return this.lastBreakdown;
+    }
+
+    /** E62.5 — why the most recent bake produced nothing, or null. */
+    public getLastBakeFailure(): LightingBakeFailure | null {
+        return this.lastFailure;
+    }
+
+    /** Empty the cached lighting canvases so their memory is returned now, not at the next collection. */
+    private releaseCanvases(): void {
+        for (const c of this.canvases.values()) { c.width = 0; c.height = 0; }
+        if (this.rampLitCanvas) { this.rampLitCanvas.width = 0; this.rampLitCanvas.height = 0; }
+        this.canvases.clear();
+        this.rampLitCanvas = null;
+        this.worldRect = null;
+    }
+
     public getLastBakeMs(): number | null {
         return this.lastBakeMs;
     }
@@ -370,9 +424,8 @@ export class TrackLightingBake {
             this.gl.dispose();
             this.gl = null;
         }
-        this.canvases.clear();
-        this.rampLitCanvas = null;
+        this.releaseCanvases();
         this.lastBakeMs = null;
-        this.worldRect = null;
+        this.lastBreakdown = [];
     }
 }

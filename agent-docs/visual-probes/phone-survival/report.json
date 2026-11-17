@@ -2,8 +2,72 @@
   "loads": [
     {
       "label": "autofig8",
+      "lighting": [
+        {
+          "what": "layer 0",
+          "w": 2048,
+          "h": 1163,
+          "hash": "6bd31038",
+          "litPixels": 395669
+        },
+        {
+          "what": "layer 1",
+          "w": 2048,
+          "h": 1163,
+          "hash": "cf588426",
+          "litPixels": 101853
+        },
+        {
+          "what": "layer 2",
+          "w": 2048,
+          "h": 1163,
+          "hash": "e94466e",
+          "litPixels": 73285
+        },
+        {
+          "what": "ramps",
+          "w": 2048,
+          "h": 1163,
+          "hash": "1cf00a4",
+          "litPixels": 43671
+        }
+      ],
+      "lightingBake": {
+        "totalMs": 6.9000000059604645,
+        "failure": null,
+        "passes": [
+          {
+            "pass": "layer 0",
+            "ms": 0.5999999940395355,
+            "width": 2048,
+            "height": 1163
+          },
+          {
+            "pass": "layer 1",
+            "ms": 0.30000001192092896,
+            "width": 2048,
+            "height": 1163
+          },
+          {
+            "pass": "layer 2",
+            "ms": 0.699999988079071,
+            "width": 2048,
+            "height": 1163
+          },
+          {
+            "pass": "ramps",
+            "ms": 0.09999999403953552,
+            "width": 2048,
+            "height": 1163
+          }
+        ]
+      },
+      "glContextsCreated": [
+        "2048x1163"
+      ],
+      "glContextsStillHeld": 0,
       "builds": 1,
-      "loadMs": 26,
+      "loadMs": 21,
       "previousSurfacesEmptied": true,
       "layers": [
         {
@@ -70,8 +134,59 @@
     },
     {
       "label": "user-new-track",
+      "lighting": [
+        {
+          "what": "layer 0",
+          "w": 2047,
+          "h": 1668,
+          "hash": "3a8c92f",
+          "litPixels": 806290
+        },
+        {
+          "what": "layer 1",
+          "w": 2047,
+          "h": 1668,
+          "hash": "6bb2cc6",
+          "litPixels": 80887
+        },
+        {
+          "what": "ramps",
+          "w": 2047,
+          "h": 1668,
+          "hash": "43081d81",
+          "litPixels": 42104
+        }
+      ],
+      "lightingBake": {
+        "totalMs": 6.700000017881393,
+        "failure": null,
+        "passes": [
+          {
+            "pass": "layer 0",
+            "ms": 0.09999999403953552,
+            "width": 2047,
+            "height": 1668
+          },
+          {
+            "pass": "layer 1",
+            "ms": 2.5999999940395355,
+            "width": 2047,
+            "height": 1668
+          },
+          {
+            "pass": "ramps",
+            "ms": 0.10000002384185791,
+            "width": 2047,
+            "height": 1668
+          }
+        ]
+      },
+      "glContextsCreated": [
+        "2047x1668"
+      ],
+      "glContextsStillHeld": 0,
       "builds": 1,
-      "loadMs": 61,
+      "loadMs": 55,
       "previousSurfacesEmptied": true,
       "layers": [
         {
@@ -132,8 +247,72 @@
     },
     {
       "label": "autofig8 again (switch back)",
+      "lighting": [
+        {
+          "what": "layer 0",
+          "w": 2048,
+          "h": 1163,
+          "hash": "6bd31038",
+          "litPixels": 395669
+        },
+        {
+          "what": "layer 1",
+          "w": 2048,
+          "h": 1163,
+          "hash": "cf588426",
+          "litPixels": 101853
+        },
+        {
+          "what": "layer 2",
+          "w": 2048,
+          "h": 1163,
+          "hash": "e94466e",
+          "litPixels": 73285
+        },
+        {
+          "what": "ramps",
+          "w": 2048,
+          "h": 1163,
+          "hash": "1cf00a4",
+          "litPixels": 43671
+        }
+      ],
+      "lightingBake": {
+        "totalMs": 5.899999976158142,
+        "failure": null,
+        "passes": [
+          {
+            "pass": "layer 0",
+            "ms": 0.19999998807907104,
+            "width": 2048,
+            "height": 1163
+          },
+          {
+            "pass": "layer 1",
+            "ms": 0.09999999403953552,
+            "width": 2048,
+            "height": 1163
+          },
+          {
+            "pass": "layer 2",
+            "ms": 0,
+            "width": 2048,
+            "height": 1163
+          },
+          {
+            "pass": "ramps",
+            "ms": 0.09999999403953552,
+            "width": 2048,
+            "height": 1163
+          }
+        ]
+      },
+      "glContextsCreated": [
+        "2048x1163"
+      ],
+      "glContextsStillHeld": 0,
       "builds": 1,
-      "loadMs": 16,
+      "loadMs": 17,
       "previousSurfacesEmptied": true,
       "layers": [
         {

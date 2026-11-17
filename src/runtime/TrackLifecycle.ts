@@ -212,6 +212,11 @@ export class TrackLifecycle {
             if (lightBakeMs > 0) {
                 console.log(`[lighting] baked in ${lightBakeMs.toFixed(1)}ms`);
             }
+            const lightingReport = this.g.track.getLightingBakeReport();
+            if (lightingReport.failure) {
+                // Once per load, not a hot path: the track shows without lamp light.
+                console.warn(`[lighting] bake failed (${lightingReport.failure}); the track is shown without lamp light`);
+            }
             this.g.deepBackgroundConfig = loadDeepBackgroundForTrack(name);
             this.g.dayCycle.setLight(this.g.dayCycle.loadLightForTrack(name));
             this.g.currentBackgroundLayers = loadBackgroundLayersForTrack(name);
@@ -224,6 +229,7 @@ export class TrackLifecycle {
                     kind: 'canvasMemory',
                     track: name,
                     ...collectCanvasMemory(this.g),
+                    lightingBake: lightingReport,
                 });
             }
         } catch (error) {

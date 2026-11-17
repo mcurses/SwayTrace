@@ -86,3 +86,28 @@
   probe, because a full load needs the real game.
 - Order of work: the code was changed before its tests were written (tests added right after and checked by
   removing the release, which fails them).
+
+## S62.5 as built
+
+- `TrackLightingBake.bake` creates its `PointLightGL` after the bake size is known and releases it in a
+  `finally`; the earlier lazy helper at half the map size is gone. `PointLightGL.dispose` now also calls
+  `WEBGL_lose_context.loseContext()` and sets its canvas to 0x0.
+- Old lighting canvases (per layer and ramps) are set to 0x0 before the new ones are allocated.
+- A context lost during the bake: all lighting dropped, `bake` returns -1, no bake time stored,
+  `getLastBakeFailure()` says `context-lost` (`no-webgl2` when there is no WebGL2). The track load warns once.
+- `getLastBakeBreakdown()` gives ms and size per pass; `Track.getLightingBakeReport()` is added to the
+  `canvasMemory` debug event of a track load.
+- Probe 43, same probe on the commit before and on this one (desktop Chromium):
+
+  | Load | GL contexts created before | still alive after the load, before | created now | alive now | Lighting pixels |
+  |---|---|---|---|---|---|
+  | figure-eight fixture | 2 (3783x2000 never drawn into, 2048x1163) | 2 | 1 (2048x1163) | 0 | same hash per canvas |
+  | large user fixture | 2 (4088x3371 never drawn into, 2047x1668) | 2 | 1 (2047x1668) | 0 | same hash per canvas |
+
+  The unused context alone was a 30 MB (figure-eight) or 55 MB (large fixture) drawing buffer per load, and
+  every load added two contexts until the collector ran; iOS Safari drops the oldest context when a page
+  holds too many, which is the likely way the game's own compositor context got lost.
+- The whole bake takes 6 to 7 ms on the desktop for both fixtures, so slicing it over frames stays unbuilt
+  until a phone number says otherwise.
+- Known limit, not changed: a manual "Rebake lighting" in the editor leaves the GPU copies of the old lighting
+  canvases in the compositor's texture cache until the next track load or the cache's 64-entry guard.
