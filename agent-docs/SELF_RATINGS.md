@@ -1689,3 +1689,32 @@ Per-node-layer model is the right abstraction for a racing line passing over its
 - [ ] **Optional future patch:** Add EditorChromeAdapter.sidebarWidth + localStorage sync for drag-resize persistence. (Low priority, post-E33.)
 - [ ] **Optional future epic:** If the next epic needs mobile-responsive layout or Mantine Modal migration for Bridge Wizard, file as separate stories. Keep E33 closure clean (no regrets).
 
+
+## E60 server-safe-for-strangers — 2026-11-17
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` compiles, `tsc --noEmit` clean, lint 0 errors / 27 warnings (same as baseline). |
+| Tests (no new regressions) | 5 | 114 suites / 803 tests pass, 0 failing (baseline 674; +129). The 3 known Score tests are `it.failing`, unchanged. New suites: api.strangers, api.hardening, api.restart, lapChecks, opsBasics, accountStore. |
+| No skipped tests / no new TODOs | 4 | No `it.skip`/`xit`/`test.todo`. Only TODO in src is the old Player.ts:145. 3 `it.failing` Score tests are pre-existing, not E60. |
+| Code quality (any count, assertions) | 3 | Codebase: 133 `any` in non-test src, 317 incl. tests; 356 `as` assertions in non-test src. E60 added about 10 `any` in server.ts (`req: any`/`res: any` handlers, `liveDebugStream: any`, `fetch as any` at two OAuth calls) plus several `any` in tests. The new session/claim/debug-log handlers could use express types. |
+| Security (no eval/new Function) | 5 | Zero `eval(`/`new Function(`; zero `@ts-ignore`/`@ts-nocheck`. E60 itself is a security epic (keys, socket identity, spoof-proof IP limits, origin allowlist). |
+| Docs freshness | 4 | EPICS.md and PROGRESS.md row for E60 were still "In Progress" and are now marked complete by this audit. STORIES.md 6/6 stories, all ACs checked. Older epics still have unchecked ACs (pre-existing). |
+| Commit hygiene | 5 | One conventional commit per story (E60.1 to E60.6) plus a scaffold commit; clean tree at start. Note: commit subjects are long. |
+| **Overall average** | **4.4** | No dimension at 2 or below; gate clear. |
+
+### What went well
+- Every story landed as its own commit with tests; suite grew from 674 to 803 with zero failures.
+- Per-AC test coverage for authorisation rules (missing and wrong key on each endpoint).
+- No console.log added in hot paths; the only new log lines are server start-up lines.
+- No new TODOs, skips or eval.
+
+### What to improve
+- New server handlers use `req: any, res: any` and `fetch as any`; type them with express/fetch types.
+- Pre-existing unchecked ACs in many old epics (04, 06, 11, 26, 37) still make the story audit noisy.
+- Visual/probe baseline was not re-run in this audit (probes 34 and 39 are named in S60.3 ACs).
+
+### Action items for next epic
+- [ ] Replace `req: any`/`res: any` in the E60 server.ts handlers (session claim, session read, debug-log, return origin) with express types, and remove the two `fetch as any`.
+- [ ] Run probes 34 (two-client) and 39 (journey) against the final E60 head and record the result in the test baseline.
+- [ ] Reconcile or close the unchecked ACs in epics 04, 06, 11, 26, 37 so the completion audit is signal rather than noise.

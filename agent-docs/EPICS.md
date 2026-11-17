@@ -66,4 +66,4 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 57 | [ui-consolidation](epics/57_ui-consolidation/STORIES.md) | High | ✅ Complete (2026-07-07) | 53, 54, 55, 56 |
 | 58 | [playtest-readiness](epics/58_playtest-readiness/STORIES.md) | High | ✅ Complete (2026-07-07) | 52–57 |
 | 59 | lamp-shadow-mask-unify (backlog — no scaffold yet; `applyCarShadowToLitCanvas` destination-out carve is the last shadow site off the E49 monotonic-darken contract) | Low | Backlog | 49 |
-| 60 | [server-safe-for-strangers](epics/60_server-safe-for-strangers/STORIES.md) | High | 🔵 In Progress (2026-11-17) | 52, 54, 56, 58 |
+| 60 | [server-safe-for-strangers](epics/60_server-safe-for-strangers/STORIES.md) | High | ✅ Complete (2026-11-17) | 52, 54, 56, 58 |
