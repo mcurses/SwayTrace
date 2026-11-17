@@ -91,3 +91,20 @@
   stays in the editor and says "Cannot test yet: ..." in a toast. Publish (S63.9) should call the same
   function; there is no Publish in the editor yet, so that half of the AC is the exposed check.
 - Hints never block anything, and saving never asks.
+
+## S63.2 — new track from a template (2026-11-17)
+
+- "New track" opens a dialog (`src/ui/components/NewTrackDialog.tsx`): Simple loop (preselected), Empty
+  track, Copy of a built-in track with a picker. The starts are built in memory by
+  `src/editor/trackTemplates.ts` and opened as editor drafts; nothing is stored until the creator saves.
+- The loop is an eight-point oval with a start line across the road at its first point. It passes
+  `validateTrack` with no issues and has no hand-drawn bounds, so its walls come from the normal
+  generator (a test runs `BoundsGenerator` on it).
+- A built-in copy turns the built-in's walls into hand-drawn bounds, as before, but builds new arrays; a
+  test with a deep-frozen built-in proves it is only read. "Edit" on a built-in track now opens the same
+  kind of unsaved copy (named "<track> (copy)") instead of saving one first.
+- `actions.openEditor` takes a track id or `{ draft: bundle }`. The empty-draft rule stays in one place,
+  `planExit`: an untouched empty draft leaves without asking and stores nothing; any other unsaved draft
+  asks on Exit.
+- Opening a track while the editor is already open (or during a test drive) keeps the open work and says
+  to exit first.

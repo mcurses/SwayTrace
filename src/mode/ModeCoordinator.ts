@@ -164,15 +164,17 @@ export class ModeCoordinator {
    * work, it returns to that work whatever was asked.
    */
   openEditor(request?: EditorOpenRequest): void {
-    if (!this.editor || !this.modeManager || this.modeManager.isBuildMode()) return;
+    if (!this.editor || !this.modeManager) return;
+    if (this.modeManager.isBuildMode()) {
+      // Already editing: never drop the open work for another track.
+      this.tellToExitFirst(request);
+      return;
+    }
 
     if (this.session?.testing) {
       this.session.testing = false;
       this.modeManager.enterBuildMode();
-      const working = this.editor.getWorkingBundle();
-      if (request && working && this.requestTarget(request) !== working.id) {
-        this.editor.showMessage(`You are still editing "${working.name}". Exit it first, then open another track.`);
-      }
+      this.tellToExitFirst(request);
       return;
     }
 
@@ -225,6 +227,13 @@ export class ModeCoordinator {
     this.session.tested = true;
     this.modeManager.enterPlayMode();
     this.callbacks.onTestDrive(payload);
+  }
+
+  private tellToExitFirst(request: EditorOpenRequest | undefined): void {
+    const working = this.editor?.getWorkingBundle();
+    if (request && working && this.requestTarget(request) !== working.id) {
+      this.editor?.showMessage(`You are still editing "${working.name}". Exit it first, then open another track.`);
+    }
   }
 
   private requestTarget(request: EditorOpenRequest): string {

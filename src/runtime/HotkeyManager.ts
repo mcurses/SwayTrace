@@ -13,7 +13,7 @@
  * KeyN → create-track-from-best-lap
  * KeyG → toggle best-lap ghost
  * KeyP → open the editor from play mode (in the editor P is the pen tool;
- *        the editor's Play button leads back)
+ *        the editor's Exit and Test buttons lead back)
  */
 import { InputController } from '../InputController';
 import { MountedUI } from '../ui/mount';

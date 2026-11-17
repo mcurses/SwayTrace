@@ -134,9 +134,9 @@ export default function MainMenu(props: MountDeps & { lockedCar: string | null }
                             currentTrack={props.session.trackName}
                             actions={{
                                 loadTrack: props.actions.loadTrack,
-                                openEditor: (trackId?: string) => {
+                                openEditor: (target) => {
                                     close();
-                                    props.actions.openEditor(trackId);
+                                    props.actions.openEditor(target);
                                 },
                             }}
                             onClose={close}

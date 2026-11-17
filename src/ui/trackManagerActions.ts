@@ -2,6 +2,8 @@
  * Pure helpers for the track manager's actions, kept out of the React
  * component so they can be unit-tested.
  */
+import { newTrackDraft, NewTrackChoice } from '../editor/trackTemplates';
+import type { TrackBundle } from '../editor/EditorState';
 
 /** The confirm text for deleting tracks: names the track when it is a single one. */
 export function deleteConfirmMessage(displayNames: string[]): string {
@@ -49,4 +51,12 @@ export function cleanTrackName(input: string, currentName: string): string | nul
     const name = input.trim();
     if (name === '' || name === currentName.trim()) return null;
     return name;
+}
+
+/**
+ * E63.2 — open a new track in the editor as a draft. It is stored only when
+ * the creator saves; leaving an untouched empty draft stores nothing.
+ */
+export function openNewTrack(choice: NewTrackChoice, openEditor: (target: { draft: TrackBundle }) => void): void {
+    openEditor({ draft: newTrackDraft(choice) });
 }

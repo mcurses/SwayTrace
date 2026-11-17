@@ -246,4 +246,15 @@ describe('leaving the editor and test driving (E63.6)', () => {
             expect(editor.messages.join(' ')).toMatch(/no road/i);
         });
     });
+
+    describe('opening a new track while editing (E63.2)', () => {
+        it('keeps the open work and says to exit first', () => {
+            coordinator.openEditor();
+            const draft = { ...Serializer.createEmptyBundle(), id: 'custom_new', name: 'New' };
+            coordinator.openEditor({ kind: 'draft', bundle: draft });
+            expect(editor.drafts).toHaveLength(0);
+            expect(isBuild()).toBe(true);
+            expect(editor.messages.join(' ')).toMatch(/Exit it first/);
+        });
+    });
 });

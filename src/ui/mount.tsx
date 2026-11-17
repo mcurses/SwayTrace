@@ -8,6 +8,7 @@ import PortraitHint from './components/PortraitHint';
 import ControlsCard from './components/ControlsCard';
 import Session from '../components/Session/Session';
 import { GameEventBus } from '../runtime/events/GameEvents';
+import type { TrackBundle } from '../editor/EditorState';
 import { isTouchDevice } from '../runtime/MobileEnv';
 import { enterImmersive } from '../runtime/touch/enterImmersive';
 import { InputController } from '../InputController';
@@ -23,7 +24,8 @@ export type MountDeps = {
     setCarType(name: string): void;
     loadTrack(name: string): void;
     toggleEditor(): void;
-    openEditor(trackId?: string): void;
+    // E63.2 — a draft (new track, copy of a built-in) opens unsaved.
+    openEditor(target?: string | { draft: TrackBundle }): void;
   };
   scores: Array<{ name: string; best: number; current: number; multiplier: number }>;
   hud: {

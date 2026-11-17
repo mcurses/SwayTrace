@@ -18,8 +18,10 @@ import {Integrations} from '../editor/Integrations';
 import {Serializer} from '../editor/Serializer';
 import {publishSharedTrack, listSharedTracksResult, fetchSharedTrack, localIdForShared, SharedTrackListItem} from '../net/TrackSharingClient';
 import {getTrackThumb, clearThumbnailCache} from './trackThumbnails';
-import {EDITOR_TO_WORLD_SCALE} from '../config/Scale';
-import {ToolbarActionId, TrackActionId} from './trackManagerActions';
+import {ToolbarActionId, TrackActionId, openNewTrack} from './trackManagerActions';
+import {NewTrackDialog, NewTrackPick} from './components/NewTrackDialog';
+import {bundleFromBuiltinTrack} from '../editor/trackTemplates';
+import type {TrackBundle} from '../editor/EditorState';
 import TrackManagerToolbar from './components/TrackManagerToolbar';
 import TrackCard from './components/TrackCard';
 import {TrackDialogs, TrackDialogState} from './components/TrackDialogs';
@@ -31,7 +33,8 @@ interface TrackManagerProps {
     currentTrack: string;
     actions: {
         loadTrack: (name: string) => void;
-        openEditor: (trackId?: string) => void;
+        // E63.2 — a draft opens unsaved (new track, copy of a built-in).
+        openEditor: (target?: string | { draft: TrackBundle }) => void;
     };
 }
 
@@ -65,6 +68,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
     });
     // E63.1 — rename and delete ask in a dialog of the app.
     const [dialog, setDialog] = useState<TrackDialogState>(null);
+    const [newTrackOpen, setNewTrackOpen] = useState(false);
     const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
     const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
     const [community, setCommunity] = useState<SharedTrackListItem[]>([]);
@@ -306,23 +310,11 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         }
     }
 
-    /** A built-in track as an editable bundle: its walls become hand-drawn bounds. */
-    function bundleFromBuiltin(track: TrackRow, name: string) {
-        const bundle = Serializer.createEmptyBundle();
-        bundle.name = name;
-        bundle.background = track.background;
-        bundle.mapSize = track.mapSize || {width: 5000, height: 4000};
-        bundle.manualBounds = track.bounds.map(ring =>
-            ring.map(point => [point[0] / EDITOR_TO_WORLD_SCALE, point[1] / EDITOR_TO_WORLD_SCALE])
-        );
-        return bundle;
-    }
-
     async function handleExport(track: TrackRow) {
         try {
             const bundle = track.type === 'custom'
                 ? Integrations.getCustomTrackBundle(track.id)
-                : bundleFromBuiltin(track, track.displayName);
+                : bundleFromBuiltinTrack(track, track.displayName);
             if (!bundle) throw new Error('Track bundle not found');
             Serializer.exportToFile(bundle);
             showNotification('success', `Exported "${track.displayName}"`);
@@ -360,26 +352,16 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         input.click();
     }
 
-    async function handleOpenInEditor(track: TrackRow) {
+    function handleOpenInEditor(track: TrackRow) {
         if (track.type === 'custom') {
             actions.openEditor(track.id);
             onClose();
             return;
         }
-        // A built-in track is never changed: editing it makes a copy.
-        try {
-            const bundle = bundleFromBuiltin(track, `${track.displayName} (Custom)`);
-            saveOrThrow(bundle);
-            TrackData.refreshCustomTracks();
-
-            actions.openEditor(bundle.id);
-            onClose();
-
-            showNotification('success', 'Made a copy and opened it in the editor');
-        } catch (error) {
-            console.error('Failed to convert track:', error);
-            showNotification('error', 'Failed to copy the track');
-        }
+        // E63.2 — a built-in track is never changed: editing it opens a copy,
+        // stored only when the creator saves.
+        openNewTrack({ kind: 'builtin', track, displayName: track.displayName }, actions.openEditor);
+        onClose();
     }
 
     async function handleShare(target: TrackRow) {
@@ -419,20 +401,17 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         }
     }
 
-    async function handleCreateNew() {
-        try {
-            const bundle = Serializer.createEmptyBundle();
-            saveOrThrow(bundle);
-            TrackData.refreshCustomTracks();
-
-            actions.openEditor(bundle.id);
-            onClose();
-
-            showNotification('success', 'Created new track');
-        } catch (error) {
-            console.error('Failed to create new track:', error);
-            showNotification('error', 'Failed to create new track');
+    /** E63.2 — the chosen start opens in the editor; it is stored only when the creator saves. */
+    function handleCreateNew(pick: NewTrackPick) {
+        setNewTrackOpen(false);
+        if (pick.kind === 'builtin') {
+            const track = tracks.find(t => t.type === 'builtin' && t.id === pick.id);
+            if (!track) return;
+            openNewTrack({ kind: 'builtin', track, displayName: track.displayName }, actions.openEditor);
+        } else {
+            openNewTrack({ kind: pick.kind }, actions.openEditor);
         }
+        onClose();
     }
 
     function openServerTab() {
@@ -443,7 +422,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
     }
 
     function handleToolbar(id: ToolbarActionId) {
-        if (id === 'new') void handleCreateNew();
+        if (id === 'new') setNewTrackOpen(true);
         else if (id === 'import') void handleImport();
         else openServerTab();
     }
@@ -451,7 +430,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
     function handleTrackAction(track: TrackRow, action: TrackActionId) {
         switch (action) {
             case 'play': void handleLoad(track); break;
-            case 'edit': void handleOpenInEditor(track); break;
+            case 'edit': handleOpenInEditor(track); break;
             case 'rename': setDialog({kind: 'rename', id: track.id, displayName: track.displayName}); break;
             case 'duplicate': void handleDuplicate(track); break;
             case 'publish': void handleShare(track); break;
@@ -598,6 +577,12 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                 </Tabs.Panel>
             </Tabs>
 
+            <NewTrackDialog
+                opened={newTrackOpen}
+                builtins={tracks.filter(t => t.type === 'builtin').map(t => ({ id: t.id, displayName: t.displayName }))}
+                onCreate={handleCreateNew}
+                onClose={() => setNewTrackOpen(false)}
+            />
             <TrackDialogs
                 state={dialog}
                 onClose={() => setDialog(null)}

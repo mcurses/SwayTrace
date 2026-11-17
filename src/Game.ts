@@ -649,8 +649,12 @@ class Game {
                 toggleEditor: () => this.eventBus.emit('ui:toggleEditor'),
                 // E63.6 — the coordinator records which track was driven
                 // before the editor opened, so the session is not changed here.
-                openEditor: (trackId?: string) => {
-                    this.modeCoordinator?.openEditor(trackId ? { kind: 'stored', trackId } : undefined);
+                openEditor: (target) => {
+                    this.modeCoordinator?.openEditor(
+                        typeof target === 'string' ? { kind: 'stored', trackId: target }
+                            : target ? { kind: 'draft', bundle: target.draft }
+                                : undefined,
+                    );
                 },
             },
             scores: [],

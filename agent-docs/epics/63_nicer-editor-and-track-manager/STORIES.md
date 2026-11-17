@@ -56,9 +56,9 @@ change is covered by a test that starts from the old stored shape.
 ### S63.2 — A new track can start from a simple loop or from a built-in track
 
 **ACs:**
-- [ ] "New track" offers an empty track, a ready-made loop with a start line, and a copy of a
+- [x] "New track" offers an empty track, a ready-made loop with a start line, and a copy of a
       built-in track; each opens in the editor and is stored only when the creator saves.
-- [ ] A copy of a built-in track never changes the built-in one.
+- [x] A copy of a built-in track never changes the built-in one.
 
 ### S63.3 — The editor says in plain words what stops a track from being drivable
 
