@@ -43,7 +43,10 @@ describe('Report a community track (S63.9)', () => {
         expect(src).toContain('Modal');
         expect(src).not.toMatch(/\b(confirm|alert|prompt)\(/);
         const overlay = readFileSync(join(__dirname, '../TrackManagerOverlay.tsx'), 'utf8');
-        expect(overlay).toContain('data-testid="community-report"');
         expect(overlay).toContain('<ReportTrackDialog');
+        // E64.3 moved the card into its own component; the overlay wires Report to the dialog.
+        expect(overlay).toMatch(/<CommunityCard[\s\S]*onReport=\{\(\) => setReporting/);
+        const card = readFileSync(join(__dirname, '../components/CommunityCard.tsx'), 'utf8');
+        expect(card).toContain('data-testid="community-report"');
     });
 });

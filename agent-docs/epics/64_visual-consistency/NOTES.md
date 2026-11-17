@@ -69,3 +69,20 @@
   only if it was local, so nothing new was added and the link was left as it was; offline the stack
   falls back to the system monospace. Bundling the OFL font file is an owner decision.
 - A test fails if any file under `src/ui` or `src/render` other than `fonts.ts` names Orbitron.
+
+## S64.3 — cards can be reached and used with the keyboard (2026-11-17)
+
+- `src/ui/cardActivation.ts` gives a clickable card `role="button"`, `tabIndex`, an `aria-label`, Mantine's
+  focus-ring class (the theme's `focusRing: 'auto'`, so the ring shows for keyboard focus, not for mouse
+  clicks), and an Enter/Space handler. Keys pressed on an inner control are left to that control, so Enter
+  on a card's menu button or on Report does not also play or download.
+- Track cards: the picture is the play target (Tab, Enter/Space plays); the "…" menu after it is still its
+  own button. Community cards: the whole card downloads and drives; Report stays its own button. Car
+  cards: Enter/Space picks the car, `aria-pressed` says which one is chosen; under a room rule the cards
+  are `aria-disabled` and out of the Tab order. The first-run card's "Got it" button now shows the ring.
+- The community card and the car card moved out of `TrackManagerOverlay` and `GarageSection` into
+  `CommunityCard.tsx` and `CarCard.tsx` so their markup can be unit-tested; behaviour is unchanged apart
+  from the keyboard props. The car's "locked by the room rule" tooltip moved inside `CarCard` (Mantine's
+  tooltip needs its child to take a ref). The S63.9 report test now looks for Report in `CommunityCard`.
+- No change in `src/input`: the game has no Enter hotkey, and Space on a menu button already reached the
+  game's key listener before this epic (it is released on key-up), so nothing new happens there.

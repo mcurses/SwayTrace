@@ -55,7 +55,7 @@ describe('one display font (E64.2)', () => {
     it('card titles use the headings font', () => {
         const html = render(<TrackCard id="t1" displayName="Mine" type="custom" isCurrent={false} thumbnail={undefined} onAction={noop} />);
         expect(html).toMatch(/font-family:var\(--mantine-font-family-headings\)[^>]*>Mine</);
-        for (const f of ['ui/TrackManagerOverlay.tsx', 'ui/components/GarageSection.tsx']) {
+        for (const f of ['ui/components/CommunityCard.tsx', 'ui/components/CarCard.tsx']) {
             expect({ f, uses: read(f).includes('ff="heading"') }).toEqual({ f, uses: true });
         }
     });

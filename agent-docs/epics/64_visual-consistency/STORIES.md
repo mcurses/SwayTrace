@@ -49,10 +49,10 @@ colours, borders, radii, pills and fonts live today is in `NOTES.md`.
 ### S64.3 — Cards can be reached and used with the keyboard
 
 **ACs:**
-- [ ] Track cards, community cards and car cards are reachable with Tab, show the theme's focus ring,
+- [x] Track cards, community cards and car cards are reachable with Tab, show the theme's focus ring,
       and run their main action on Enter and Space; the per-card menu and Report stay reachable.
-- [ ] The first-run card's button shows the same focus ring.
-- [ ] Unit tests check the markup (role, tabIndex, aria-label) of each kind of card.
+- [x] The first-run card's button shows the same focus ring.
+- [x] Unit tests check the markup (role, tabIndex, aria-label) of each kind of card.
 
 ### S64.4 — Two leftovers from the editor browser check
 

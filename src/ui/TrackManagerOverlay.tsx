@@ -6,7 +6,6 @@ import {
     Group,
     Stack,
     SimpleGrid,
-    Card,
     Text,
     Notification,
     Tabs,
@@ -23,7 +22,7 @@ import {ReportTrackDialog} from './components/ReportTrackDialog';
 import {bundleFromBuiltinTrack} from '../editor/trackTemplates';
 import type {TrackBundle} from '../editor/EditorState';
 import TrackManagerToolbar from './components/TrackManagerToolbar';
-import Pill from './components/Pill';
+import CommunityCard from './components/CommunityCard';
 import TrackCard from './components/TrackCard';
 import {TrackDialogs, TrackDialogState} from './components/TrackDialogs';
 
@@ -460,12 +459,12 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                             </Text>
                         )}
                         {community.map((item) => (
-                            <Card
+                            <CommunityCard
                                 key={item.id}
-                                withBorder
-                                padding="sm"
-                                style={{cursor: 'pointer'}}
-                                onClick={async () => {
+                                name={item.name}
+                                authorName={item.authorName}
+                                createdAt={item.createdAt}
+                                onOpen={async () => {
                                     try {
                                         const bundle = await fetchSharedTrack(item.id);
                                         if (!bundle) {
@@ -484,33 +483,8 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                                         showNotification('error', error instanceof Error ? error.message : 'Failed to download shared track');
                                     }
                                 }}
-                            >
-                                <Group justify="space-between">
-                                    <Stack gap={2}>
-                                        <Text fw={600} ff="heading">{item.name}</Text>
-                                        <Text size="xs" c="dimmed">
-                                            {item.authorName ? `by ${item.authorName} · ` : ''}
-                                            {item.createdAt ? new Date(item.createdAt).toLocaleString() : ''}
-                                        </Text>
-                                    </Stack>
-                                    <Group gap="xs" wrap="nowrap">
-                                        <Pill tone="community">community</Pill>
-                                        <Button
-                                            size="compact-xs"
-                                            variant="subtle"
-                                            color="red"
-                                            data-testid="community-report"
-                                            title="Tell the moderators something is wrong with this track"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setReporting({id: item.id, name: item.name});
-                                            }}
-                                        >
-                                            Report
-                                        </Button>
-                                    </Group>
-                                </Group>
-                            </Card>
+                                onReport={() => setReporting({id: item.id, name: item.name})}
+                            />
                         ))}
                     </Stack>
                 </Tabs.Panel>

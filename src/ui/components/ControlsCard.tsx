@@ -123,6 +123,7 @@ export default function ControlsCard({ events, device, storage }: ControlsCardPr
             </div>
             <button
                 type="button"
+                className={tokens.focusClass}
                 data-testid="controls-card-dismiss"
                 onClick={dismiss}
                 style={{

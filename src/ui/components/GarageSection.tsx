@@ -1,8 +1,9 @@
 import React from 'react';
-import { Card, Group, Progress, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { Group, Stack, Text, TextInput } from '@mantine/core';
 import Session from '../../components/Session/Session';
 import CarData from '../../components/Car/CarData';
 import AccountSection from './AccountSection';
+import CarCard from './CarCard';
 import Pill from './Pill';
 
 /**
@@ -45,33 +46,16 @@ export default function GarageSection({ session, carTypes, actions, lockedCar }:
                         const force = ct?.engineForce ?? 0;
                         const turn = typeof ct?.turnRate === 'number' ? (ct.turnRate as unknown as number) : 0;
                         const selected = session.carType === name;
-                        const disabled = !!lockedCar && lockedCar !== name;
                         return (
-                            <Tooltip key={name} label={disabled ? `locked by the room rule` : name} disabled={!disabled}>
-                                <Card
-                                    withBorder
-                                    padding="xs"
-                                    data-testid={`car-card-${name}`}
-                                    onClick={() => { if (!disabled && !lockedCar) actions.setCarType(name); }}
-                                    style={{
-                                        width: 150,
-                                        cursor: disabled || lockedCar ? 'not-allowed' : 'pointer',
-                                        opacity: disabled ? 0.45 : 1,
-                                        outline: selected ? '2px solid var(--mantine-color-blue-5)' : undefined,
-                                    }}
-                                >
-                                    <Stack gap={4}>
-                                        <Group justify="space-between">
-                                            <Text size="sm" fw={600} ff="heading">{name}</Text>
-                                            {selected && <Pill tone="good">driving</Pill>}
-                                        </Group>
-                                        <Text size="xs" c="dimmed">speed</Text>
-                                        <Progress value={(force / maxForce) * 100} size="xs" />
-                                        <Text size="xs" c="dimmed">grip</Text>
-                                        <Progress value={maxTurn > 0 ? (turn / maxTurn) * 100 : 0} size="xs" color="teal" />
-                                    </Stack>
-                                </Card>
-                            </Tooltip>
+                            <CarCard
+                                key={name}
+                                name={name}
+                                speed={(force / maxForce) * 100}
+                                grip={maxTurn > 0 ? (turn / maxTurn) * 100 : 0}
+                                selected={selected}
+                                disabled={!!lockedCar}
+                                onPick={() => actions.setCarType(name)}
+                            />
                         );
                     })}
                 </Group>

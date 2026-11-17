@@ -5,6 +5,7 @@ import {
 } from '@tabler/icons-react';
 import { TrackActionId, TrackKind, trackMenuActions } from '../trackManagerActions';
 import Pill from './Pill';
+import { cardActivation } from '../cardActivation';
 
 const ICONS: Record<TrackActionId, React.ReactNode> = {
     play: <IconPlayerPlay size={14} />,
@@ -27,7 +28,8 @@ interface Props {
 
 /**
  * E63.1 — one track: picture, name, and a menu with everything that can
- * be done to this track. Clicking the picture plays it.
+ * be done to this track. Clicking the picture plays it; so does Enter or
+ * Space when the picture has keyboard focus (E64.3).
  */
 export default function TrackCard({ id, displayName, type, isCurrent, thumbnail, onAction }: Props): React.ReactElement {
     return (
@@ -37,6 +39,7 @@ export default function TrackCard({ id, displayName, type, isCurrent, thumbnail,
                 data-testid={`track-play-${id}`}
                 onClick={() => onAction('play')}
                 title={`Play ${displayName}`}
+                {...cardActivation(`Play ${displayName}`, () => onAction('play'))}
             >
                 {thumbnail ? <Image src={thumbnail} height={120} alt={displayName} /> : <Skeleton height={120} />}
             </Card.Section>
