@@ -7,6 +7,7 @@ import GarageSection from './components/GarageSection';
 import { TrackManagerContent } from './TrackManagerOverlay';
 import { GameEventBus } from '../runtime/events/GameEvents';
 import { isTouchDevice } from '../runtime/MobileEnv';
+import { uiModeOf, UiMode } from './uiMode';
 
 /**
  * E57.1 — THE menu. One overlay with Play / Tracks / Garage sections
@@ -22,7 +23,7 @@ export type MenuTab = 'play' | 'tracks' | 'garage';
 export default function MainMenu(props: MountDeps & { lockedCar: string | null }) {
     const [opened, setOpened] = useState(false);
     const [tab, setTab] = useState<MenuTab>('play');
-    const [mode, setMode] = useState<string>('play'); // mirrors mode:changed
+    const [mode, setMode] = useState<UiMode>('play'); // mirrors mode:changed
 
     const events = props.events as GameEventBus;
     const mobile = isTouchDevice();
@@ -39,7 +40,7 @@ export default function MainMenu(props: MountDeps & { lockedCar: string | null }
                 setOpened(true);
             }),
             events.on('ui:closeTrackManager', () => setOpened(false)),
-            events.on('mode:changed', (ev) => setMode(String(ev.mode ?? 'play'))),
+            events.on('mode:changed', (ev) => setMode(uiModeOf(ev.mode))),
         ];
         return () => { offs.forEach((off) => off()); };
     }, [events]);

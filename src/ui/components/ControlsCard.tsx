@@ -8,6 +8,7 @@ import {
     markControlsSeen,
     shouldShowControlsCard,
 } from '../controlsCard';
+import { uiModeOf } from '../uiMode';
 
 /**
  * E61.2 — the first thing a new visitor sees: how to drive, and where
@@ -49,7 +50,7 @@ export default function ControlsCard({ events, device, storage }: ControlsCardPr
         if (!events) return;
         const offs = [
             events.on('ui:showControls', () => setOpen(true)),
-            events.on('mode:changed', (ev) => setInPlay(String(ev.mode ?? 'play') === 'play')),
+            events.on('mode:changed', (ev) => setInPlay(uiModeOf(ev.mode) === 'play')),
         ];
         return () => { offs.forEach((off) => off()); };
     }, [events]);
@@ -81,8 +82,12 @@ export default function ControlsCard({ events, device, storage }: ControlsCardPr
             style={{
                 position: 'fixed',
                 left: '50%',
-                top: device === 'touch' ? 'calc(env(safe-area-inset-top, 0px) + 12px)' : '50%',
-                transform: device === 'touch' ? 'translateX(-50%)' : 'translate(-50%, -50%)',
+                // Keyboard: low on the screen so the car in the middle stays
+                // visible. Touch: at the top, clear of both thumbs.
+                ...(device === 'touch'
+                    ? { top: 'calc(env(safe-area-inset-top, 0px) + 12px)' }
+                    : { bottom: 28 }),
+                transform: 'translateX(-50%)',
                 zIndex: 150, // below Mantine modals (200): the menu opens over the card
                 width: 'min(92vw, 380px)',
                 padding: '16px 18px',
