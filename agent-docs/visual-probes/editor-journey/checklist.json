@@ -1,0 +1,383 @@
+{
+  "at": "2026-11-17T13:43:24.335Z",
+  "asserts": [
+    {
+      "id": "E1a New track dialog opens on top",
+      "pass": true,
+      "detail": {
+        "found": true,
+        "onTop": true,
+        "hit": "HEADER.m_b5489c3c m_d0e2b9cd mantine-Modal-header"
+      }
+    },
+    {
+      "id": "E2b empty track says there is no road",
+      "pass": true,
+      "detail": {
+        "issues": "There is no road yet. Place at least three points to make a loop.No start line placed. Cars will start at the first point of the road.",
+        "nodes": 0
+      }
+    },
+    {
+      "id": "E2b Test refuses the empty track and says why",
+      "pass": true,
+      "detail": {
+        "toast": "Cannot test yet: There is no road yet. Place at least three points to make a loop.",
+        "build": true
+      }
+    },
+    {
+      "id": "E2b untouched empty track leaves at once and stores nothing",
+      "pass": true,
+      "detail": {
+        "left": true,
+        "exitAsked": false,
+        "stored": []
+      }
+    },
+    {
+      "id": "E1b built-in picker list is visible above the dialog",
+      "pass": true,
+      "detail": {
+        "picker": true,
+        "options": [
+          "default",
+          "bounds2",
+          "bounds3"
+        ],
+        "optTop": {
+          "found": true,
+          "onTop": true,
+          "hit": "DIV.m_92253aa5 mantine-Select-option m_390b5f4"
+        }
+      }
+    },
+    {
+      "id": "E1c the loop opens in the editor and nothing is stored",
+      "pass": true,
+      "detail": {
+        "nodes": 8,
+        "name": "Simple loop",
+        "trackId": "custom_fdfuam604",
+        "stored": []
+      }
+    },
+    {
+      "id": "E2a the loop shows no issues",
+      "pass": true,
+      "detail": {
+        "issues": ""
+      }
+    },
+    {
+      "id": "E3a dragging a node across shows the crossing hint with \"Make this a bridge\"",
+      "pass": true,
+      "detail": {
+        "issues": "The road crosses itself. Make one of the two pieces a bridge, or move it.Make this a bridgeSelect the nodes of the piece that should go over (Select tool, drag a box around them), then click.",
+        "moved": {
+          "id": "loop_6",
+          "x": 1000,
+          "y": 1249.6315789473686,
+          "layer": 0
+        },
+        "hintTop": {
+          "found": true,
+          "onTop": true,
+          "hit": "SPAN.m_811560b9 mantine-Button-label"
+        },
+        "dirty": true
+      }
+    },
+    {
+      "id": "E3b with nothing selected the hint says what to select",
+      "pass": true,
+      "detail": {
+        "selectToast": "Bridge wizard: select 2+ nodes first (drag a marquee with the Select tool, or Cmd+A).",
+        "toasts": [
+          "Bridge wizard: select 2+ nodes first (drag a marquee with the Select tool, or Cmd+A)."
+        ]
+      }
+    },
+    {
+      "id": "E3c with 3 nodes selected the hint opens the bridge wizard dialog on top",
+      "pass": true,
+      "detail": {
+        "selected": [
+          "loop_5",
+          "loop_6",
+          "loop_7"
+        ],
+        "wizTop": {
+          "found": true,
+          "onTop": true,
+          "hit": "HEADER.m_b5489c3c m_d0e2b9cd mantine-Modal-header"
+        },
+        "clickLog": [
+          {
+            "id": "loop_5",
+            "hit": "CANVAS",
+            "toast": false
+          },
+          {
+            "id": "loop_6",
+            "hit": "CANVAS",
+            "toast": false
+          },
+          {
+            "id": "loop_7",
+            "hit": "CANVAS",
+            "toast": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "E3d a wrong layer keeps the wizard open and says why",
+      "pass": true,
+      "detail": {
+        "err": "Value must be less than or equal to 5.",
+        "stillOpen": true
+      }
+    },
+    {
+      "id": "E3e a valid layer builds the bridge",
+      "pass": true,
+      "detail": {
+        "layers": {
+          "loop_0": 0,
+          "loop_1": 0,
+          "loop_2": 0,
+          "loop_3": 0,
+          "loop_4": 0,
+          "loop_5": 1,
+          "loop_6": 1,
+          "loop_7": 1
+        },
+        "issues": "",
+        "stored": []
+      }
+    },
+    {
+      "id": "E4a \"Show advanced\" off hides, on shows the expert controls",
+      "pass": true,
+      "detail": {
+        "off": {
+          "rebuild": false,
+          "rebake": false,
+          "model": false
+        },
+        "on": {
+          "rebuild": true,
+          "rebake": true,
+          "model": true
+        },
+        "remembered": "1"
+      }
+    },
+    {
+      "id": "E5a Test drives the unsaved track from its start, storing nothing",
+      "pass": true,
+      "detail": {
+        "testing": true,
+        "currentTrack": "custom_fdfuam604",
+        "trackId": "custom_fdfuam604",
+        "stored": [],
+        "car": {
+          "x": 9600,
+          "y": 3108
+        },
+        "start": {
+          "x": 9600,
+          "y": 3108,
+          "angle": 1.5707963267948966
+        },
+        "dist": 0
+      }
+    },
+    {
+      "id": "E5b P returns to the editor with the unsaved work and its mark",
+      "pass": true,
+      "detail": {
+        "back": true,
+        "trackId": "custom_fdfuam604",
+        "dirty": true,
+        "saveTitle": "Unsaved changes — click to save",
+        "bridgeNodes": 3
+      }
+    },
+    {
+      "id": "E6a a draft is written while editing, and leaving the page would warn",
+      "pass": true,
+      "detail": {
+        "draft": {
+          "trackId": "custom_fdfuam604",
+          "nodes": 8
+        },
+        "warns": true
+      }
+    },
+    {
+      "id": "E6b after a reload, opening the editor offers the unsaved work",
+      "pass": true,
+      "detail": {
+        "offerTop": {
+          "found": true,
+          "onTop": true,
+          "hit": "HEADER.m_b5489c3c m_d0e2b9cd mantine-Modal-header"
+        }
+      }
+    },
+    {
+      "id": "E6c Restore brings the work back, marked unsaved",
+      "pass": true,
+      "detail": {
+        "trackId": "custom_fdfuam604",
+        "nodes": 8,
+        "dirty": true,
+        "saveTitle": "Unsaved changes — click to save"
+      }
+    },
+    {
+      "id": "E4b \"Show advanced\" is remembered across the reload",
+      "pass": true,
+      "detail": {
+        "advancedRemembered": "1",
+        "adv": {
+          "rebuild": true,
+          "rebake": true,
+          "model": true
+        }
+      }
+    },
+    {
+      "id": "E7a Save stores the track and clears the mark",
+      "pass": true,
+      "detail": {
+        "stored": [
+          "customTracks.track.custom_fdfuam604"
+        ],
+        "dirty": false,
+        "saveTitle": "No unsaved changes"
+      }
+    },
+    {
+      "id": "E7b Exit with no changes leaves at once",
+      "pass": true,
+      "detail": {
+        "left": true,
+        "currentTrack": "custom_fdfuam604"
+      }
+    },
+    {
+      "id": "E7c Exit after a change asks Save / Discard / Stay",
+      "pass": true,
+      "detail": {
+        "askTop": {
+          "found": true,
+          "onTop": true,
+          "hit": "HEADER.m_b5489c3c m_d0e2b9cd mantine-Modal-header"
+        },
+        "dirty": true
+      }
+    },
+    {
+      "id": "E7d Stay keeps the editor open with the change",
+      "pass": true,
+      "detail": {
+        "build": true,
+        "dirty": true
+      }
+    },
+    {
+      "id": "E7e Discard leaves the editor and storage as it was",
+      "pass": true,
+      "detail": {
+        "gone": true,
+        "unchanged": true
+      }
+    },
+    {
+      "id": "E8a after a reload the saved track is a card in the track manager",
+      "pass": true,
+      "detail": {
+        "trackId": "custom_fdfuam604"
+      }
+    },
+    {
+      "id": "E8b the card plays the track",
+      "pass": true,
+      "detail": {
+        "current": "custom_fdfuam604"
+      }
+    },
+    {
+      "id": "E8c the card menu (on top) renames through an app dialog",
+      "pass": true,
+      "detail": {
+        "menuTop": {
+          "found": true,
+          "onTop": true,
+          "hit": "DIV.m_5476e0d3 mantine-Menu-itemLabel"
+        },
+        "renameTop": {
+          "found": true,
+          "onTop": true,
+          "hit": "INPUT.m_8fb7ebe7 mantine-Input-input mantine-TextInput-input"
+        },
+        "renamed": true
+      }
+    },
+    {
+      "id": "E8d the card menu deletes through an app dialog",
+      "pass": true,
+      "detail": {
+        "delTop": {
+          "found": true,
+          "onTop": true,
+          "hit": "SPAN.m_811560b9 mantine-Button-label"
+        },
+        "deleted": true
+      }
+    },
+    {
+      "id": "E9a Publish while signed out explains sign-in in an app dialog",
+      "pass": true,
+      "detail": {
+        "signIn": [
+          "Sign in with Discord"
+        ],
+        "top": {
+          "found": true,
+          "onTop": true,
+          "hit": "HEADER.m_b5489c3c m_d0e2b9cd mantine-Modal-header"
+        },
+        "text": "Publish to the communityPublishing needs an account, so moderators know who shared a track.After signing in you come back to \"Simple loop\" in the editor; press Publish once more to publish it.Your unsaved changes are saved before you leave for sign-in.CancelSign in with Discord"
+      }
+    },
+    {
+      "id": "E9b Report on a community card opens its dialog and says what the server answered",
+      "pass": true,
+      "detail": {
+        "reportTop": {
+          "found": true,
+          "onTop": true,
+          "hit": "HEADER.m_b5489c3c m_d0e2b9cd mantine-Modal-header"
+        },
+        "answer": "Sign in to report a track, so moderators can tell real reports from noise."
+      }
+    },
+    {
+      "id": "E0 no browser prompt, confirm or alert appeared",
+      "pass": true,
+      "detail": {
+        "nativeDialogs": [
+          {
+            "type": "beforeunload",
+            "message": ""
+          }
+        ],
+        "pageErrors": []
+      }
+    }
+  ]
+}
