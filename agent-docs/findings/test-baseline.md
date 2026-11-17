@@ -1,4 +1,4 @@
-# Test Baseline — 2026-05-20
+# Test Baseline — 2026-05-20 (unit numbers refreshed 2026-11-17)
 
 The starting point for this refactor effort. **Only failures NEW relative to this list count as regressions.** Failures listed here are pre-existing and acknowledged.
 
@@ -8,12 +8,15 @@ The starting point for this refactor effort. **Only failures NEW relative to thi
 |------|---------------|-------|
 | `src/components/Score/tests/Score.test.ts` | 3 | Investigated in a later epic — not blocking baseline gate |
 
-## Overall
+## Overall (re-run 2026-11-17, first run after the October 2026 dependency bump)
 
-- Test suites: 4 passed, 1 failed (5 total)
-- Tests: 24 passed, 3 failed (27 total)
-- Build: passes
-- Bundle: 19.3 MiB (target reduction in E01)
+- Test suites: 97 passed, 1 failed (98 total)
+- Tests: 671 passed, 3 failed (674 total); the 3 failures are the Score tests above, unchanged
+- Typecheck (`tsc --noEmit`): clean
+- Lint: 0 errors, 27 warnings (all unused `eslint-disable` directives)
+- Build: passes (bundle.js 13.1 MiB dev build, three.js vendor chunk 5.51 MiB)
+
+Original baseline (2026-05-20): 5 suites, 27 tests, 3 failing in the same file.
 
 When this file is updated (e.g., the Score tests are fixed), document the change here.
 
