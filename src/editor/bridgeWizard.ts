@@ -59,7 +59,7 @@ export type BridgeWizardGate = { open: true } | { open: false; message: string }
 /** The wizard acts on selected nodes; with fewer than two it says what to select instead of opening. */
 export function bridgeWizardGate(selectedCount: number): BridgeWizardGate {
     if (selectedCount >= 2) return { open: true };
-    return { open: false, message: 'Bridge wizard: select 2+ nodes first (drag a marquee with the Select tool, or Cmd+A).' };
+    return { open: false, message: 'Bridge wizard: select 2+ points first (drag a marquee with the Select tool, or Cmd+A).' };
 }
 
 /** The layer the wizard suggests: one above the highest used, within range. */

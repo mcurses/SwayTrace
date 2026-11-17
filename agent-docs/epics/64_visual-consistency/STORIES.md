@@ -57,9 +57,9 @@ colours, borders, radii, pills and fonts live today is in `NOTES.md`.
 ### S64.4 — Two leftovers from the editor browser check
 
 **ACs:**
-- [ ] The first-visit "How to drive" card is hidden while the menu is open and comes back when it closes
+- [x] The first-visit "How to drive" card is hidden while the menu is open and comes back when it closes
       (if it was not dismissed).
-- [ ] The crossing hint and the bridge wizard's message say "points", like the rest of the editor.
+- [x] The crossing hint and the bridge wizard's message say "points", like the rest of the editor.
 
 ### S64.5 — The look is checked in the browser
 

@@ -55,7 +55,7 @@ const SECTIONS: Section[] = [
             ['Cmd+Z / Cmd+Shift+Z', 'Undo / Redo'],
             ['Delete / Backspace', 'Delete selection (>5 asks confirm)'],
             ['[ / ]', 'Layer down / up (selected nodes or decoration)'],
-            ['B', 'Open Bridge Wizard (needs 2+ nodes)'],
+            ['B', 'Open Bridge Wizard (needs 2+ points)'],
             ['Alt+drag decoration', 'Rotate'],
             ['Shift+drag decoration', 'Scale'],
             ['Drag selected mountain(s)', 'Move all selected'],

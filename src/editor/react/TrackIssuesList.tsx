@@ -34,7 +34,7 @@ export function TrackIssuesList(props: { issues: TrackIssue[]; onMakeBridge?: ()
                                     Make this a bridge
                                 </Button>
                                 <Text size="xs" c="dimmed">
-                                    Select the nodes of the piece that should go over (Select tool, drag a box around them), then click.
+                                    Select the points of the piece that should go over (Select tool, drag a box around them), then click.
                                 </Text>
                             </>
                         )}

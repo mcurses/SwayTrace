@@ -100,3 +100,11 @@ export function browserStorage(): SeenStorage {
         return null;
     }
 }
+
+/**
+ * E64.4 — the card shows while it has not been dismissed, in play mode,
+ * and only while the menu is closed: it comes back when the menu closes.
+ */
+export function controlsCardVisible(s: { open: boolean; inPlay: boolean; menuOpen: boolean }): boolean {
+    return s.open && s.inPlay && !s.menuOpen;
+}

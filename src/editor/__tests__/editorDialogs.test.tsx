@@ -77,7 +77,7 @@ describe('bridge wizard dialog', () => {
         expect(bridgeWizardGate(1).open).toBe(false);
         expect(bridgeWizardGate(2).open).toBe(true);
         const g = bridgeWizardGate(1);
-        expect('message' in g && g.message).toMatch(/select 2\+ nodes/i);
+        expect('message' in g && g.message).toMatch(/select 2\+ points/i);
     });
 });
 
@@ -94,7 +94,8 @@ describe('self-crossing hint', () => {
 
     it('says what to select first', () => {
         const html = render(<TrackIssuesList issues={[crossing]} onMakeBridge={noop} />);
-        expect(html).toMatch(/Select the nodes/i);
+        expect(html).toMatch(/Select the points/i);
+        expect(html).not.toMatch(/\bnodes\b/);
     });
 
     it('shows no button when nothing can open the wizard', () => {

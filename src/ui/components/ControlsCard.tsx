@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { GameEventBus } from '../../runtime/events/GameEvents';
 import {
     browserStorage,
+    controlsCardVisible,
     ControlsDevice,
     controlRows,
     isDriveKey,
@@ -41,6 +42,7 @@ export default function ControlsCard({ events, device, storage }: ControlsCardPr
     const store = storage === undefined ? browserStorage() : storage;
     const [open, setOpen] = useState(() => shouldShowControlsCard(store));
     const [inPlay, setInPlay] = useState(true);
+    const [menuOpen, setMenuOpen] = useState(false);
 
     const dismiss = useCallback(() => {
         markControlsSeen(store);
@@ -52,6 +54,7 @@ export default function ControlsCard({ events, device, storage }: ControlsCardPr
         const offs = [
             events.on('ui:showControls', () => setOpen(true)),
             events.on('mode:changed', (ev) => setInPlay(uiModeOf(ev.mode) === 'play')),
+            events.on('ui:menuOpenChanged', (ev) => setMenuOpen(ev.open)),
         ];
         return () => { offs.forEach((off) => off()); };
     }, [events]);
@@ -72,7 +75,7 @@ export default function ControlsCard({ events, device, storage }: ControlsCardPr
         };
     }, [open, dismiss]);
 
-    if (!open || !inPlay) return null;
+    if (!controlsCardVisible({ open, inPlay, menuOpen })) return null;
 
     const rows = controlRows(device);
     return (

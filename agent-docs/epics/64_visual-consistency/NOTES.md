@@ -86,3 +86,15 @@
   tooltip needs its child to take a ref). The S63.9 report test now looks for Report in `CommunityCard`.
 - No change in `src/input`: the game has no Enter hotkey, and Space on a menu button already reached the
   game's key listener before this epic (it is released on key-up), so nothing new happens there.
+
+## S64.4 — two leftovers (2026-11-17)
+
+- The menu now announces itself: `MainMenu` emits `ui:menuOpenChanged { open }` (a new typed event on
+  `GameEventBus`) whenever it opens or closes, however it was opened (Esc, the menu button, a deep link).
+  The "How to drive" card listens and hides while the menu is open; it comes back on close unless it was
+  dismissed. The rule is one pure function, `controlsCardVisible`, unit-tested. UI state only; no session
+  data, so `GameState` is untouched.
+- Wording: the crossing hint says "Select the points of the piece…", the bridge wizard's toast says
+  "select 2+ points first", and the hotkey help says "needs 2+ points", like "Place at least three points"
+  elsewhere in the editor. Probe 44 looks for "select 2+", which still matches.
+- Left as briefed: the editor action bar wrapping at 1600 px and the crossing hint's position.

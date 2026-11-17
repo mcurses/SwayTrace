@@ -59,6 +59,11 @@ export default function MainMenu(props: MountDeps & { lockedCar: string | null }
         return () => window.removeEventListener('keydown', onKey);
     }, [mode]);
 
+    // E64.4 — tell the floating cards (the controls card) to step aside.
+    useEffect(() => {
+        events.emit('ui:menuOpenChanged', { open: opened });
+    }, [events, opened]);
+
     const close = () => setOpened(false);
 
     return (
