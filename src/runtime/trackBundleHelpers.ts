@@ -15,7 +15,7 @@ import { EDITOR_TO_WORLD_SCALE } from '../config/Scale';
  */
 export function loadDecorationsForTrack(name: string): TrackDecoration[] {
     if (!Integrations.isCustomTrack(name)) return [];
-    const bundle = Integrations.getCustomTrackBundle(name);
+    const bundle = Integrations.getPlayableTrackBundle(name);
     if (!bundle?.decorations) return [];
     const s = EDITOR_TO_WORLD_SCALE;
     return bundle.decorations.map((d) => ({
@@ -30,7 +30,7 @@ export function loadDeepBackgroundForTrack(
     name: string,
 ): { layer: number; sprite: string; depth: number } | undefined {
     if (!Integrations.isCustomTrack(name)) return undefined;
-    const bundle = Integrations.getCustomTrackBundle(name);
+    const bundle = Integrations.getPlayableTrackBundle(name);
     return bundle?.deepBackground ? { ...bundle.deepBackground } : undefined;
 }
 
@@ -41,7 +41,7 @@ export function loadDeepBackgroundForTrack(
  */
 export function loadBackgroundLayersForTrack(name: string): BackgroundLayer[] {
     if (!Integrations.isCustomTrack(name)) return [];
-    const bundle = Integrations.getCustomTrackBundle(name);
+    const bundle = Integrations.getPlayableTrackBundle(name);
     if (!bundle) return [];
     if (bundle.backgroundLayers && bundle.backgroundLayers.length > 0) {
         return bundle.backgroundLayers.map((b) => ({ ...b }));

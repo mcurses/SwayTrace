@@ -17,9 +17,10 @@ import TrackData from '../components/Playfield/TrackData';
 import { Serializer } from '../editor/Serializer';
 import { EditorPath } from '../editor/EditorPath';
 import { Integrations } from '../editor/Integrations';
+import { TestDriveCopy } from '../editor/testDriveCopy';
+import { finishSpawnFromLine } from '../editor/finishSpawn';
 import { chunkByLayer, generateCheckpointsFromCenterline } from '../editor/LayerChunker';
-import type { LayerTransition, TrackRegion } from '../editor/EditorState';
-import type { EditorManager } from '../mode/EditorManager';
+import type { LayerTransition, TrackBundle, TrackRegion } from '../editor/EditorState';
 import { EDITOR_TO_WORLD_SCALE } from '../config/Scale';
 import { COLLECTIBLES_ENABLED } from '../collectibles/config';
 import {
@@ -84,26 +85,64 @@ export class TrackLifecycle {
         return this.game as unknown as G;
     }
 
-    handleEditorExport(
-        bundle: ReturnType<EditorManager['toBundleAndNormalize']>['bundle'],
-        scaledMapSize: Dimensions,
-        finishSpawn: { x: number; y: number; angle: number } | null,
-    ): void {
-        Serializer.saveToLocalStorage(bundle);
+    /**
+     * E63.6 — Test: drive the editor's track as it is, without storing it.
+     * The bundle becomes the in-memory test copy the play-side lookups read
+     * first; ModeCoordinator ends it through leaveEditor.
+     */
+    startTestDrive(payload: {
+        bundle: TrackBundle;
+        scaledMapSize: Dimensions;
+        finishSpawn: { x: number; y: number; angle: number } | null;
+    }): void {
+        const { bundle, scaledMapSize, finishSpawn } = payload;
+        TestDriveCopy.set(bundle);
         TrackData.refreshCustomTracks();
 
         this.applyMapSize(scaledMapSize);
         this.g.state.updateTrack(bundle.id);
         this.loadTrack(bundle.id, { skipStateUpdate: true });
-
-        const localPlayer = this.g.playerManager.getLocalPlayer() as { car: { position: { x: number; y: number }; angle: number } } | null;
-        if (finishSpawn && localPlayer) {
-            localPlayer.car.position.x = finishSpawn.x;
-            localPlayer.car.position.y = finishSpawn.y;
-            localPlayer.car.angle = finishSpawn.angle;
-        }
-
+        this.placeLocalCar(finishSpawn);
         this.g.playerManager.resetLapCounter();
+    }
+
+    /**
+     * E63.6 — the play side of leaving the editor. Writes nothing: a save
+     * (when chosen) already happened in the editor. Drops the test copy when
+     * a test drive ran, then drives `trackId` from storage when `reload`.
+     */
+    leaveEditor(payload: { trackId: string; reload: boolean; endTestDrive: boolean }): void {
+        if (payload.endTestDrive) TestDriveCopy.clear();
+        if (!payload.reload) {
+            if (payload.endTestDrive) TrackData.refreshCustomTracks();
+            return;
+        }
+        // A save may have added a track; a test drive may have added its copy.
+        TrackData.refreshCustomTracks();
+        this.loadTrack(payload.trackId);
+        const stored = Integrations.isCustomTrack(payload.trackId)
+            ? Integrations.getCustomTrackBundle(payload.trackId)
+            : null;
+        this.placeLocalCar(finishSpawnFromLine(stored?.finishLine, EDITOR_TO_WORLD_SCALE));
+        this.g.playerManager.resetLapCounter();
+    }
+
+    private placeLocalCar(spawn: { x: number; y: number; angle: number } | null): void {
+        const localPlayer = this.g.playerManager.getLocalPlayer() as { car: { position: { x: number; y: number }; angle: number } } | null;
+        if (spawn && localPlayer) {
+            localPlayer.car.position.x = spawn.x;
+            localPlayer.car.position.y = spawn.y;
+            localPlayer.car.angle = spawn.angle;
+        }
+    }
+
+    /**
+     * Does a room this player hosts follow a load of `name`? Not while it is
+     * the editor's unsaved test copy: the others could not load it, and the
+     * host only meant to try it (E63.6).
+     */
+    roomShouldFollow(name: string): boolean {
+        return TestDriveCopy.forId(name) === null;
     }
 
     applyMapSize(size: Dimensions): void {
@@ -143,7 +182,8 @@ export class TrackLifecycle {
             }
             // P094 — host authority: pushing the new trackId to the room
             // so joiners follow. Local-only `custom_*` get published first.
-            if (this.g.roomController?.isHost && this.g.roomController.currentRoomId !== this.g.sessionClient.getSessionId()) {
+            if (this.g.roomController?.isHost && this.g.roomController.currentRoomId !== this.g.sessionClient.getSessionId()
+                && this.roomShouldFollow(name)) {
                 void (async () => {
                     try {
                         const publishable = await this.publishCurrentTrackIfLocal();
@@ -248,7 +288,7 @@ export class TrackLifecycle {
             this.g.track.setRampPolygons([]);
             return;
         }
-        const bundle = Integrations.getCustomTrackBundle(name);
+        const bundle = Integrations.getPlayableTrackBundle(name);
         if (!bundle) {
             this.g.layerTransitions.setTransitions([]);
             this.g.track.setRampPolygons([]);
@@ -373,7 +413,7 @@ export class TrackLifecycle {
             this.g.track.setCenterlineAnnotations([], []);
             return;
         }
-        const bundle = Integrations.getCustomTrackBundle(name);
+        const bundle = Integrations.getPlayableTrackBundle(name);
         if (!bundle) {
             this.g.track.setExtraRegions([]);
             this.g.track.setSuppressPrimary(false);
@@ -462,6 +502,8 @@ export class TrackLifecycle {
     localTrackToPublish(): { name: string } | null {
         const current = this.g.session?.trackName ?? '';
         if (!current || !Integrations.isCustomTrack(current) || current.startsWith('shared_')) return null;
+        // E63.6 — an unsaved test drive is never offered for sharing.
+        if (TestDriveCopy.forId(current)) return null;
         const bundle = Integrations.getCustomTrackBundle(current);
         return bundle ? { name: bundle.name || current } : null;
     }
@@ -474,6 +516,14 @@ export class TrackLifecycle {
         if (!current) return current;
         if (!Integrations.isCustomTrack(current)) return current;
         if (current.startsWith('shared_')) return current;
+        // E63.6 — the editor's unsaved test copy is never published; the
+        // stored version is not what the host is driving either.
+        if (TestDriveCopy.forId(current)) {
+            this.g.eventBus.emit('mp:roomNotice', {
+                text: 'The track you are test driving is not saved, so it is not shared and others in the room cannot load it',
+            });
+            return current;
+        }
 
         const bundle = Integrations.getCustomTrackBundle(current);
         if (!bundle) return current;

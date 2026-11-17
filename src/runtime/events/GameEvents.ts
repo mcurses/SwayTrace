@@ -15,7 +15,7 @@ export interface GameEvents {
   "lap:finished": { lapMs: number; prevBestMs: number | null };
   "ui:openTrackManager": { trackId?: string; source?: string } | void;
   "ui:closeTrackManager": void;
-  "editor:requestPlay": void;
+  "editor:requestTest": void;
   "mode:changed": { mode: Mode };
   "session:updated": { session: Session };
   "session:trackChanged": { trackName: string; session: Session };

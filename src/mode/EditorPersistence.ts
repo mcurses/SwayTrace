@@ -22,10 +22,11 @@ export class EditorPersistence {
         return this.em as unknown as EM;
     }
 
-    saveCurrent(): void {
+    /** True only when the track reached storage. */
+    saveCurrent(): boolean {
         if (!this.s.editorState || !this.s.boundsGenerator) {
             showToast('Save failed: editor not ready', 'error');
-            return;
+            return false;
         }
         try {
             this.s.editorState.normalizeToMap(200);
@@ -35,14 +36,16 @@ export class EditorPersistence {
             if (!this.s.config.deps.Serializer.saveToLocalStorage(bundle)) {
                 // Keep the dirty marker: nothing reached storage.
                 showToast('Save failed: browser storage is full or unreadable. Export the track to a file.', 'error', 6000);
-                return;
+                return false;
             }
             this.s.lastSavedAt = this.s.editorState.updatedAt;
             this.refreshDirtyIndicator();
             showToast(forked ? `Forked to: ${bundle.name}` : `Saved: ${bundle.name}`, 'success');
+            return true;
         } catch (error) {
             console.error('Save failed:', error);
             showToast(`Save failed: ${error instanceof Error ? error.message : 'unknown error'}`, 'error', 4000);
+            return false;
         }
     }
 
@@ -94,18 +97,8 @@ export class EditorPersistence {
         if (this.s.config.deps.Integrations.isCustomTrack(sessionTrackName)) {
             const bundle = this.s.config.deps.Integrations.getCustomTrackBundle(sessionTrackName);
             if (bundle) {
-                this.s.editorState.fromBundle(bundle);
-                this.s.editorPath.setNodes(this.s.editorState.centerPath);
-                this.s.editorUI.updateValues(this.s.editorState);
-                // 8.6 — reset history baseline when a fresh track loads.
-                this.s.history = new HistoryManager();
-                this.s.history.ensure(this.s.editorState.toBundle());
                 // The loaded bundle came from storage — treat as clean.
-                this.s.lastSavedAt = this.s.editorState.updatedAt;
-                this.refreshDirtyIndicator();
-                this.s.refreshUndoButtons();
-                this.s.refreshLightUI();
-                this.s.refreshBackgroundLayersUI();
+                this.openBundle(bundle, true);
                 return;
             }
         }
@@ -123,6 +116,30 @@ export class EditorPersistence {
         this.s.refreshBackgroundLayersUI();
     }
 
+
+    /**
+     * E63.2 — open a track that is not in storage (a template, a copy of a
+     * built-in). It counts as unsaved until the creator saves it.
+     */
+    loadDraft(bundle: TrackBundle): void {
+        if (!this.s.editorState || !this.s.editorPath || !this.s.editorUI) return;
+        this.s.editorState = new this.s.config.deps.EditorState();
+        this.openBundle(bundle, false);
+    }
+
+    private openBundle(bundle: TrackBundle, fromStorage: boolean): void {
+        this.s.editorState.fromBundle(bundle);
+        this.s.editorPath.setNodes(this.s.editorState.centerPath);
+        this.s.editorUI.updateValues(this.s.editorState);
+        // 8.6 — reset history baseline when a fresh track loads.
+        this.s.history = new HistoryManager();
+        this.s.history.ensure(this.s.editorState.toBundle());
+        this.s.lastSavedAt = fromStorage ? this.s.editorState.updatedAt : null;
+        this.refreshDirtyIndicator();
+        this.s.refreshUndoButtons();
+        this.s.refreshLightUI();
+        this.s.refreshBackgroundLayersUI();
+    }
 
     maybeForkBeforePersist(): boolean {
         if (!this.s.editorState) return false;

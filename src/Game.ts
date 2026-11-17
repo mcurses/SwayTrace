@@ -647,11 +647,10 @@ class Game {
                 setCarType: (t) => this.setCarType(t),
                 loadTrack: (tr) => this.loadTrack(tr),
                 toggleEditor: () => this.eventBus.emit('ui:toggleEditor'),
+                // E63.6 — the coordinator records which track was driven
+                // before the editor opened, so the session is not changed here.
                 openEditor: (trackId?: string) => {
-                    if (trackId) {
-                        this.state.updateTrack(trackId);
-                    }
-                    this.eventBus.emit('ui:toggleEditor');
+                    this.modeCoordinator?.openEditor(trackId ? { kind: 'stored', trackId } : undefined);
                 },
             },
             scores: [],
@@ -800,8 +799,8 @@ class Game {
                 },
             },
             callbacks: {
-                onEditorExport: ({ bundle, scaledMapSize, finishSpawn }) =>
-                    this.handleEditorExport(bundle, scaledMapSize, finishSpawn),
+                onTestDrive: (payload) => this.trackLifecycle.startTestDrive(payload),
+                onLeaveEditor: (payload) => this.trackLifecycle.leaveEditor(payload),
                 onModeChanged: () => {
                     this.modeManager = this.modeCoordinator?.getModeManager() ?? null;
                 }
@@ -839,10 +838,6 @@ class Game {
             light: { ...this.dayCycle.getCurrentLight() },
             shadowStrength: this.dayCycle.getCurrentShadowStrength(),
         });
-    }
-
-    private handleEditorExport(bundle: ReturnType<EditorManager['toBundleAndNormalize']>['bundle'], scaledMapSize: Dimensions, finishSpawn: { x: number; y: number; angle: number } | null): void {
-        this.trackLifecycle.handleEditorExport(bundle, scaledMapSize, finishSpawn);
     }
 
     setWorldScale(scale: number): void {

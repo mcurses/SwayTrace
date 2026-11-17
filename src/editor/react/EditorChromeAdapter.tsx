@@ -88,6 +88,8 @@ export interface EditorChromeState {
     // tool is no longer active (auto-tab-switch).
     sidebarTabId: 'inspector' | 'layers' | 'track' | 'sprites';
     previousNonSpriteTab: 'inspector' | 'layers' | 'track';
+    // E63.6 — the exit question (save, discard, stay) is open.
+    exitPrompt: boolean;
 }
 
 const INITIAL_STATE: EditorChromeState = {
@@ -116,6 +118,7 @@ const INITIAL_STATE: EditorChromeState = {
     bundleId: null,
     sidebarTabId: 'inspector',
     previousNonSpriteTab: 'inspector',
+    exitPrompt: false,
 };
 
 export class EditorChromeAdapter implements IEditorChrome {
@@ -256,6 +259,10 @@ export class EditorChromeAdapter implements IEditorChrome {
         this.patch({ layers, bundleId });
     }
 
+    public setExitPrompt(open: boolean): void {
+        this.patch({ exitPrompt: open });
+    }
+
     public show(): void {
         this.container.style.display = 'block';
         this.patch({ visible: true });
@@ -263,7 +270,7 @@ export class EditorChromeAdapter implements IEditorChrome {
 
     public hide(): void {
         this.container.style.display = 'none';
-        this.patch({ visible: false });
+        this.patch({ visible: false, exitPrompt: false });
     }
 
     public destroy(): void {

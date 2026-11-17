@@ -90,9 +90,9 @@ A centerline always closes itself, so an "open loop" cannot happen (see NOTES).
 ### S63.6 — Exit and Test are separate from Save
 
 **ACs:**
-- [ ] The editor has a visible Exit that asks what to do with unsaved changes (save, discard,
+- [x] The editor has a visible Exit that asks what to do with unsaved changes (save, discard,
       stay).
-- [ ] Test drives the track as it is in the editor without writing it to storage, and returns
+- [x] Test drives the track as it is in the editor without writing it to storage, and returns
       to the editor with the unsaved state intact.
 
 ### S63.7 — Bridges can be found, and the editor asks in its own dialogs

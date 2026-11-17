@@ -96,7 +96,7 @@ export class DayCycleManager {
 
     /** E19.1 — per-track light override (falls back to global default). */
     loadLightForTrack(name: string): { angle: number; elevation: number } {
-        const bundle = Integrations.isCustomTrack(name) ? Integrations.getCustomTrackBundle(name) : undefined;
+        const bundle = Integrations.isCustomTrack(name) ? Integrations.getPlayableTrackBundle(name) : undefined;
         return resolveLight(bundle?.light);
     }
 

@@ -22,6 +22,7 @@ import {
     IconPointer,
     IconUpload,
     IconDeviceFloppy,
+    IconDoorExit,
 } from '@tabler/icons-react';
 import { EditorTool, EditorUICallbacks, TOOL_HOTKEYS } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
@@ -33,6 +34,7 @@ import { LayerPanelReact } from './LayerPanelReact';
 import { SpritePaletteReact } from './SpritePaletteReact';
 import { TrackSettingsPanel } from './TrackSettingsPanel';
 import { ModelImportModal, ModelImportSeed } from './ModelImportModal';
+import { ExitEditorDialog } from './ExitEditorDialog';
 
 interface EditorChromeProps {
     state: EditorChromeState;
@@ -130,6 +132,11 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
                 <div id="editor-toast-host" />
             </PanelSlot>
             <HotkeyHelpModal opened={props.state.helpOpen} onClose={props.onCloseHelp} />
+            <ExitEditorDialog
+                opened={props.state.exitPrompt}
+                trackName={props.state.track.trackName}
+                onChoice={props.callbacks.onExitChoice}
+            />
             <ModelImportModal
                 opened={props.state.modelImport.open}
                 seed={props.state.modelImport.seed}
@@ -174,7 +181,7 @@ function ToolPalette({ state, callbacks }: EditorChromeProps): React.ReactElemen
     );
 }
 
-function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport }: EditorChromeProps): React.ReactElement {
+export function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport }: EditorChromeProps): React.ReactElement {
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     return (
         <Paper
@@ -189,11 +196,23 @@ function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport }: EditorCh
             <Group gap={6}>
                 <Button
                     size="xs"
+                    variant="default"
+                    leftSection={<IconDoorExit size={14} />}
+                    onClick={callbacks.onExit}
+                    data-testid="editor-exit"
+                    title="Leave the editor (asks first when there are unsaved changes)"
+                >
+                    Exit
+                </Button>
+                <Button
+                    size="xs"
                     color="green"
                     leftSection={<IconPlayerPlay size={14} />}
-                    onClick={callbacks.onPlay}
+                    onClick={callbacks.onTest}
+                    data-testid="editor-test"
+                    title="Drive the track as it is now, without saving it"
                 >
-                    Play
+                    Test
                 </Button>
                 <Indicator color="orange" disabled={!state.saveDirty} processing={state.saveDirty} size={8}>
                     <Button

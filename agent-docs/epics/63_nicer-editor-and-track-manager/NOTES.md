@@ -59,3 +59,23 @@
 - 30 tests in `Serializer.storage.test.ts`, including migration from the old shape, rollback, and a
   failed write of one track. The editor-keys probe (41) reads the new entries.
 - Built by an opus subagent, checked and committed by the coordinator.
+
+## S63.6 — Exit and Test (2026-11-17)
+
+- One editor session runs from opening the editor until it is left. `ModeCoordinator` owns it and records
+  the track that was driven when the editor opened. Every way out (the Exit button, the menu's editor
+  toggle, the P key, the agent's `enterPlayMode`) goes through `planExit` in `src/mode/editorExit.ts`.
+- Leaving: no unsaved changes, or an empty track that was never stored, leaves at once. Otherwise a
+  Mantine dialog in the editor asks Save and exit / Discard and exit / Stay. A failed save keeps the
+  editor open. Discard writes nothing: a stored track is driven as stored, a never-stored one returns to
+  the track driven before. The agent path chooses "save", as the old Play did.
+- Test drives a deep copy of the editor's track (normalised and with walls built on the copy, so the
+  editor itself is untouched). The copy lives in memory only (`src/editor/testDriveCopy.ts`); the
+  play-side lookups read it first through `Integrations.getPlayableTrackBundle`. Storage, the track
+  manager and publishing never see it. Opening the editor during a test returns to the unsaved work,
+  dirty mark included; asking for another track then says to exit first.
+- Multiplayer: a room this player hosts does not follow a load of the unsaved copy, and sharing it is
+  refused with a notice that the track is not saved. Others keep the room's track. Best laps are still
+  recorded under the track's id during a test (unchanged; an open choice for the owner).
+- `editor:requestPlay` is now `editor:requestTest`; `handleEditorExport` is gone (the old round-trip
+  test with it).

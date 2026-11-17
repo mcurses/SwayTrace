@@ -19,6 +19,7 @@ import { SpritePaletteAdapter, SpriteEntry } from '../editor/react/SpritePalette
 import { computeBrushStamps, stampsToDecorations, BrushSettings } from '../editor/brushTool';
 import { EditorTool, MountainSettings, IEditorChrome, IEditorChromeCtor } from '../editor/editorChromeTypes';
 import { showToast } from '../editor/toast';
+import { finishSpawnFromLine } from '../editor/finishSpawn';
 import { TerrainFeature } from '../editor/EditorState';
 import { computeMountainBlobs, MountainBlob } from '../editor/mountainMetaball';
 import { Serializer } from '../editor/Serializer';
@@ -47,7 +48,10 @@ export interface EditorManagerConfig {
     };
     deps: EditorManagerDeps;
     callbacks?: {
-        onRequestPlay?: () => void;
+        // E63.6 — Test, Exit and the exit question's answer go to ModeCoordinator.
+        onRequestTest?: () => void;
+        onRequestExit?: () => void;
+        onExitChoice?: (choice: 'save' | 'discard' | 'stay') => void;
         // E21 — day-cycle bridge to the runtime. Inspector slider calls
         // setTimeOfDay(t) on drag (null releases override); the per-frame
         // editor render polls getTimeOfDay() and pushes it to the React
@@ -322,9 +326,11 @@ export class EditorManager {
                     this.editorUI?.updateValues(this.editorState);
                 }
             },
-            onPlay: () => {
-                this.config.callbacks?.onRequestPlay?.();
+            onTest: () => {
+                this.config.callbacks?.onRequestTest?.();
             },
+            onExit: () => this.config.callbacks?.onRequestExit?.(),
+            onExitChoice: (choice) => this.config.callbacks?.onExitChoice?.(choice),
             onSave: () => this.saveCurrent(),
             onExport: () => this.exportCurrent(),
             onImport: (file) => this.importFile(file),
@@ -940,35 +946,54 @@ export class EditorManager {
         this.persistence.loadCustomOrEmpty(sessionTrackName);
     }
 
-    public toBundleAndNormalize(): { bundle: TrackBundle; scaledMapSize: Dimensions } {
+    /** E63.2 — open a track that is not stored (template, copy of a built-in); unsaved until saved. */
+    public loadDraft(bundle: TrackBundle): void {
+        this.persistence.loadDraft(bundle);
+    }
+
+    public isDirty(): boolean {
+        return this.computeDirty();
+    }
+
+    /** The track as it is in the editor right now (no normalising, no side effects). */
+    public getWorkingBundle(): TrackBundle | null {
+        return this.editorState ? this.editorState.toBundle() : null;
+    }
+
+    /**
+     * E63.6 — the track as it is in the editor, ready to drive, built from a
+     * deep copy: the editor's own state is not moved, re-derived or marked
+     * changed, so coming back from a test shows exactly what was there.
+     */
+    public toTestBundle(): { bundle: TrackBundle; scaledMapSize: Dimensions; finishSpawn: { x: number; y: number; angle: number } | null } {
         if (!this.editorState || !this.boundsGenerator) {
             throw new Error('Editor not properly initialized');
         }
-
-        // Normalize content to map coordinates first
-        this.editorState.normalizeToMap(200);
-
-        // Ensure derived data is up to date
-        this.ensureDerivedUpToDate();
-
-        // P096 — if exiting to play with unsaved edits on a shared_*
-        // track, fork before the runtime persists. Without this the
-        // ModeCoordinator -> handleEditorExport path calls
-        // Serializer.saveToLocalStorage(bundle) which would overwrite
-        // the shared_* bundle in localStorage with modified content.
-        this.maybeForkBeforePersist();
-
-        // Create bundle
-        const bundle = this.editorState.toBundle();
-        
-        // Apply scaled map size
+        const copy: EditorState = new this.config.deps.EditorState();
+        copy.fromBundle(JSON.parse(JSON.stringify(this.editorState.toBundle())) as TrackBundle);
+        copy.normalizeToMap(200);
+        const result = this.boundsGenerator.generateBoundsAndCheckpoints(copy);
+        copy.setDerivedBounds(result.bounds, result.checkpoints || []);
+        if (result.usedWidthProfile) copy.widthProfile = result.usedWidthProfile.slice();
+        const bundle = copy.toBundle();
         const s = this.config.configScale.EDITOR_TO_WORLD_SCALE;
-        const scaledMapSize = {
-            width: Math.round(bundle.mapSize.width * s),
-            height: Math.round(bundle.mapSize.height * s)
+        return {
+            bundle,
+            scaledMapSize: {
+                width: Math.round(bundle.mapSize.width * s),
+                height: Math.round(bundle.mapSize.height * s),
+            },
+            finishSpawn: finishSpawnFromLine(bundle.finishLine, s),
         };
-        
-        return { bundle, scaledMapSize };
+    }
+
+    /** E63.6 — open or close the exit question (save, discard, stay). */
+    public setExitPrompt(open: boolean): void {
+        this.editorUI?.setExitPrompt(open);
+    }
+
+    public showMessage(text: string): void {
+        showToast(text, 'warn', 5000);
     }
 
     private ensureDerivedUpToDate(): void {
@@ -1000,8 +1025,9 @@ export class EditorManager {
         showToast('Rebuilt from centerline (Cmd+Z to undo)', 'success');
     }
 
-    public saveCurrent(): void {
-        this.persistence.saveCurrent();
+    /** True only when the track reached storage. */
+    public saveCurrent(): boolean {
+        return this.persistence.saveCurrent();
     }
 
     public exportCurrent(): void {
@@ -1010,26 +1036,6 @@ export class EditorManager {
 
     public async importFile(file: File): Promise<void> {
         return this.persistence.importFile(file);
-    }
-
-    public getFinishSpawn(): { x: number; y: number; angle: number } | null {
-        if (!this.editorState?.finishLine) return null;
-        
-        const s = this.config.configScale.EDITOR_TO_WORLD_SCALE;
-        const finishCenter = {
-            x: (this.editorState.finishLine.a.x + this.editorState.finishLine.b.x) / 2,
-            y: (this.editorState.finishLine.a.y + this.editorState.finishLine.b.y) / 2
-        };
-        
-        const dx = this.editorState.finishLine.b.x - this.editorState.finishLine.a.x;
-        const dy = this.editorState.finishLine.b.y - this.editorState.finishLine.a.y;
-        const angle = Math.atan2(dy, dx) + Math.PI / 2;
-        
-        return {
-            x: finishCenter.x * s,
-            y: finishCenter.y * s,
-            angle
-        };
     }
 
     public destroy(): void {

@@ -103,6 +103,8 @@ export interface IEditorChrome {
     setBackgroundLayers(layers: import('./EditorState').BackgroundLayer[]): void;
     // E32.5 — push the current track's layer list so the layer panel can render.
     setLayers(layers: number[], bundleId: string): void;
+    // E63.6 — open or close the exit question.
+    setExitPrompt(open: boolean): void;
     show(): void;
     hide(): void;
     destroy(): void;
@@ -127,7 +129,12 @@ export interface EditorUICallbacks {
     onSeamRampLengthChange: (value: number) => void;
     onDeepBackgroundChange: (config: { layer: number; sprite: string; depth: number } | undefined) => void;
     onTrackNameChange: (name: string) => void;
-    onPlay: () => void;
+    // E63.6 — Test drives the track as it is, without saving. Exit leaves
+    // the editor (asking first when there are unsaved changes);
+    // onExitChoice is the answer to that question.
+    onTest: () => void;
+    onExit: () => void;
+    onExitChoice: (choice: 'save' | 'discard' | 'stay') => void;
     onSave: () => void;
     onExport: () => void;
     onImport: (file: File) => void;
