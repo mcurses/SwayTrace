@@ -10,3 +10,8 @@ logs/live-debug/
 # See dead-assets-mausoleum/README.md for what's in there and why.
 dead-assets-mausoleum/
 .playwright-mcp/
+
+# Local sign-in credentials (never commit)
+.discord-app
+*.p8
+*.env
