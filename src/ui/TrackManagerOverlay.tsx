@@ -1,4 +1,4 @@
-import React, {useState, useEffect, useMemo, forwardRef} from 'react';
+import React, {useState, useEffect, useMemo} from 'react';
 import {
     TextInput,
     Select,
@@ -7,41 +7,22 @@ import {
     Stack,
     SimpleGrid,
     Card,
-    Image,
     Text,
     Badge,
-    ActionIcon,
-    Menu,
-    Skeleton,
     Notification,
     Tabs,
-    Loader
 } from '@mantine/core';
-import {DataTable, DataTableSortStatus} from 'mantine-datatable';
-import {
-    IconSearch,
-    IconSortAscending,
-    IconSortDescending,
-    IconPlus,
-    IconUpload,
-    IconDownload,
-    IconTrash,
-    IconCopy,
-    IconEdit,
-    IconPlayerPlay,
-    IconGripVertical,
-    IconX,
-    IconDots,
-    IconLink
-} from '@tabler/icons-react';
+import {IconSearch, IconDownload} from '@tabler/icons-react';
 import TrackData from '../components/Playfield/TrackData';
 import {Integrations} from '../editor/Integrations';
 import {Serializer} from '../editor/Serializer';
 import {publishSharedTrack, listSharedTracksResult, fetchSharedTrack, localIdForShared, SharedTrackListItem} from '../net/TrackSharingClient';
 import {getTrackThumb, clearThumbnailCache} from './trackThumbnails';
 import {EDITOR_TO_WORLD_SCALE} from '../config/Scale';
-import {isTouchDevice} from '../runtime/MobileEnv';
-import {deleteConfirmMessage} from './trackManagerActions';
+import {ToolbarActionId, TrackActionId} from './trackManagerActions';
+import TrackManagerToolbar from './components/TrackManagerToolbar';
+import TrackCard from './components/TrackCard';
+import {TrackDialogs, TrackDialogState} from './components/TrackDialogs';
 
 // E57.2 — the Modal shell is gone: MainMenu hosts this content in its
 // Tracks tab (mounted only while visible, so no isOpen gating).
@@ -66,29 +47,10 @@ interface TrackRow extends Record<string, unknown> {
     sharedId?: string;
 }
 
-const CUSTOM_TRACK_ORDER_KEY = 'customTrackOrder';
-
 /** Save a bundle; a failed save (storage full or unreadable) becomes an error the caller's catch reports. */
 function saveOrThrow(bundle: Parameters<typeof Serializer.saveToLocalStorage>[0]): void {
     if (!Serializer.saveToLocalStorage(bundle)) {
         throw new Error('Track could not be saved: browser storage is full or unreadable');
-    }
-}
-
-function getCustomTrackOrder(): string[] {
-    try {
-        const stored = localStorage.getItem(CUSTOM_TRACK_ORDER_KEY);
-        return stored ? JSON.parse(stored) : [];
-    } catch {
-        return [];
-    }
-}
-
-function setCustomTrackOrder(order: string[]): void {
-    try {
-        localStorage.setItem(CUSTOM_TRACK_ORDER_KEY, JSON.stringify(order));
-    } catch (error) {
-        console.error('Failed to save custom track order:', error);
     }
 }
 
@@ -97,11 +59,12 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
     const [tracks, setTracks] = useState<TrackRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
-    const [sortStatus, setSortStatus] = useState<DataTableSortStatus>({
+    const [sortStatus, setSortStatus] = useState<{ columnAccessor: string; direction: 'asc' | 'desc' }>({
         columnAccessor: 'displayName',
         direction: 'asc'
     });
-    const [selectedRecords, setSelectedRecords] = useState<TrackRow[]>([]);
+    // E63.1 — rename and delete ask in a dialog of the app.
+    const [dialog, setDialog] = useState<TrackDialogState>(null);
     const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
     const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
     const [community, setCommunity] = useState<SharedTrackListItem[]>([]);
@@ -137,7 +100,6 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                 await TrackData.loadFromJSON();
             }
 
-            const customOrder = getCustomTrackOrder();
             const allTracks: TrackRow[] = [];
 
             // Add built-in tracks
@@ -173,21 +135,6 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                 }
             }
 
-            // Sort custom tracks by order
-            customTracks.sort((a, b) => {
-                const aIndex = customOrder.indexOf(a.id);
-                const bIndex = customOrder.indexOf(b.id);
-                if (aIndex === -1 && bIndex === -1) return a.displayName.localeCompare(b.displayName);
-                if (aIndex === -1) return 1;
-                if (bIndex === -1) return -1;
-                return aIndex - bIndex;
-            });
-
-            // Update order with any new tracks
-            const newOrder = customTracks.map(t => t.id);
-            if (JSON.stringify(newOrder) !== JSON.stringify(customOrder)) {
-                setCustomTrackOrder(newOrder);
-            }
 
             // Community tracks that aren't already cached locally
             const communityRows: TrackRow[] = community
@@ -287,165 +234,101 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
     }, [community]);
 
     // Actions
-    // Every action takes its targets explicitly. A row menu passes its own
-    // record; the toolbar passes nothing and falls back to the ticked rows.
-    // (Calling setSelectedRecords and then reading selectedRecords in the
-    // same click read the PREVIOUS selection: Delete on row B deleted row A.)
-    async function handleLoad(targets: TrackRow[] = selectedRecords) {
-        if (targets.length !== 1) return;
-        const track = targets[0];
-
-        if (track.type === 'community' && track.sharedId) {
-            // Fetch the bundle, save locally as shared_<id>, then load by local name.
-            try {
-                const bundle = await fetchSharedTrack(track.sharedId);
-                if (!bundle) {
-                    showNotification('error', 'Failed to fetch community track');
-                    return;
-                }
-                const localName = localIdForShared(track.sharedId);
-                const localBundle = { ...bundle, id: localName, updatedAt: Date.now() };
-                saveOrThrow(localBundle);
-                TrackData.refreshCustomTracks();
-                actions.loadTrack(localName);
-                onClose();
-                showNotification('success', `Loaded community track: ${track.displayName}`);
-            } catch (error) {
-                console.error('Failed to load community track:', error);
-                showNotification('error', 'Failed to load community track');
-            }
-            return;
-        }
-
+    // E63.1 — every action is given the one track it acts on (its card's
+    // menu). There is no selection any more, so an action cannot hit a
+    // track other than the one whose menu was opened.
+    async function handleLoad(track: TrackRow) {
         actions.loadTrack(track.name);
         onClose();
         showNotification('success', `Loaded track: ${track.displayName}`);
     }
 
-    async function handleRename(targets: TrackRow[] = selectedRecords) {
-        if (targets.length !== 1 || targets[0].type !== 'custom') return;
-
-        const track = targets[0];
-        const newName = prompt('Enter new name:', track.displayName);
-        if (!newName || newName.trim() === track.displayName) return;
-
+    async function handleRename(id: string, newName: string) {
+        setDialog(null);
         try {
-            const bundle = Integrations.getCustomTrackBundle(track.id);
+            const bundle = Integrations.getCustomTrackBundle(id);
             if (!bundle) throw new Error('Track bundle not found');
 
-            bundle.name = newName.trim();
+            bundle.name = newName;
             bundle.updatedAt = Date.now();
 
             saveOrThrow(bundle);
             TrackData.refreshCustomTracks();
-            clearThumbnailCache(track.id);
+            clearThumbnailCache(id);
 
             await loadTracks();
-            showNotification('success', 'Track renamed successfully');
+            showNotification('success', 'Track renamed');
         } catch (error) {
             console.error('Failed to rename track:', error);
             showNotification('error', 'Failed to rename track');
         }
     }
 
-    async function handleDelete(targets: TrackRow[] = selectedRecords) {
-        const customTracks = targets.filter(t => t.type === 'custom');
-        if (customTracks.length === 0) return;
-
-        const confirmed = confirm(deleteConfirmMessage(customTracks.map(t => t.displayName)));
-        if (!confirmed) return;
-
+    async function handleDelete(id: string) {
+        setDialog(null);
         try {
-            for (const track of customTracks) {
-                Serializer.deleteFromLocalStorage(track.id);
-                clearThumbnailCache(track.id);
-            }
-
-            // Update custom order
-            const currentOrder = getCustomTrackOrder();
-            const deletedIds = customTracks.map(t => t.id);
-            const newOrder = currentOrder.filter(id => !deletedIds.includes(id));
-            setCustomTrackOrder(newOrder);
-
+            Serializer.deleteFromLocalStorage(id);
+            clearThumbnailCache(id);
             TrackData.refreshCustomTracks();
 
             // If current session track was deleted, load default
-            if (deletedIds.includes(currentTrack)) {
+            if (id === currentTrack) {
                 actions.loadTrack('bounds2');
             }
 
             await loadTracks();
-            setSelectedRecords([]);
-            showNotification('success', `Deleted ${customTracks.length} track(s)`);
+            showNotification('success', 'Track deleted');
         } catch (error) {
-            console.error('Failed to delete tracks:', error);
-            showNotification('error', 'Failed to delete tracks');
+            console.error('Failed to delete track:', error);
+            showNotification('error', 'Failed to delete track');
         }
     }
 
-    async function handleDuplicate(targets: TrackRow[] = selectedRecords) {
-        const customTracks = targets.filter(t => t.type === 'custom');
-        if (customTracks.length === 0) return;
-
+    async function handleDuplicate(track: TrackRow) {
         try {
-            const currentOrder = getCustomTrackOrder();
-            const newIds: string[] = [];
+            const bundle = Integrations.getCustomTrackBundle(track.id);
+            if (!bundle) throw new Error('Track bundle not found');
 
-            for (const track of customTracks) {
-                const bundle = Integrations.getCustomTrackBundle(track.id);
-                if (!bundle) continue;
+            const newBundle = JSON.parse(JSON.stringify(bundle));
+            newBundle.id = 'imported_' + Math.random().toString(36).substr(2, 9);
+            newBundle.name = `Copy of ${bundle.name}`;
+            newBundle.createdAt = Date.now();
+            newBundle.updatedAt = Date.now();
 
-                const newBundle = JSON.parse(JSON.stringify(bundle));
-                newBundle.id = 'imported_' + Math.random().toString(36).substr(2, 9);
-                newBundle.name = `Copy of ${bundle.name}`;
-                newBundle.createdAt = Date.now();
-                newBundle.updatedAt = Date.now();
-
-                saveOrThrow(newBundle);
-                newIds.push(newBundle.id);
-            }
-
-            // Add new tracks to top of order
-            setCustomTrackOrder([...newIds, ...currentOrder]);
+            saveOrThrow(newBundle);
             TrackData.refreshCustomTracks();
 
             await loadTracks();
-            showNotification('success', `Duplicated ${customTracks.length} track(s)`);
+            showNotification('success', `Duplicated "${track.displayName}"`);
         } catch (error) {
-            console.error('Failed to duplicate tracks:', error);
-            showNotification('error', 'Failed to duplicate tracks');
+            console.error('Failed to duplicate track:', error);
+            showNotification('error', 'Failed to duplicate track');
         }
     }
 
-    async function handleExport(targets: TrackRow[] = selectedRecords) {
-        if (targets.length === 0) return;
+    /** A built-in track as an editable bundle: its walls become hand-drawn bounds. */
+    function bundleFromBuiltin(track: TrackRow, name: string) {
+        const bundle = Serializer.createEmptyBundle();
+        bundle.name = name;
+        bundle.background = track.background;
+        bundle.mapSize = track.mapSize || {width: 5000, height: 4000};
+        bundle.manualBounds = track.bounds.map(ring =>
+            ring.map(point => [point[0] / EDITOR_TO_WORLD_SCALE, point[1] / EDITOR_TO_WORLD_SCALE])
+        );
+        return bundle;
+    }
 
+    async function handleExport(track: TrackRow) {
         try {
-            for (const track of targets) {
-                if (track.type === 'custom') {
-                    const bundle = Integrations.getCustomTrackBundle(track.id);
-                    if (bundle) {
-                        Serializer.exportToFile(bundle);
-                    }
-                } else {
-                    // Export built-in as bundle
-                    const bundle = Serializer.createEmptyBundle();
-                    bundle.name = track.displayName;
-                    bundle.background = track.background;
-                    bundle.mapSize = track.mapSize || {width: 5000, height: 4000};
-
-                    // Convert bounds back to editor units
-                    bundle.manualBounds = track.bounds.map(ring =>
-                        ring.map(point => [point[0] / EDITOR_TO_WORLD_SCALE, point[1] / EDITOR_TO_WORLD_SCALE])
-                    );
-
-                    Serializer.exportToFile(bundle);
-                }
-            }
-            showNotification('success', `Exported ${targets.length} track(s)`);
+            const bundle = track.type === 'custom'
+                ? Integrations.getCustomTrackBundle(track.id)
+                : bundleFromBuiltin(track, track.displayName);
+            if (!bundle) throw new Error('Track bundle not found');
+            Serializer.exportToFile(bundle);
+            showNotification('success', `Exported "${track.displayName}"`);
         } catch (error) {
-            console.error('Failed to export tracks:', error);
-            showNotification('error', 'Failed to export tracks');
+            console.error('Failed to export track:', error);
+            showNotification('error', 'Failed to export track');
         }
     }
 
@@ -460,17 +343,10 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
             if (!files) return;
 
             try {
-                const currentOrder = getCustomTrackOrder();
-                const newIds: string[] = [];
-
                 for (const file of Array.from(files)) {
                     const bundle = await Serializer.importFromFile(file);
                     saveOrThrow(bundle);
-                    newIds.push(bundle.id);
                 }
-
-                // Add imported tracks to top of order
-                setCustomTrackOrder([...newIds, ...currentOrder]);
                 TrackData.refreshCustomTracks();
 
                 await loadTracks();
@@ -484,51 +360,30 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         input.click();
     }
 
-    async function handleOpenInEditor(targets: TrackRow[] = selectedRecords) {
-        if (targets.length !== 1) return;
-
-        const track = targets[0];
-
+    async function handleOpenInEditor(track: TrackRow) {
         if (track.type === 'custom') {
             actions.openEditor(track.id);
             onClose();
-        } else {
-            // Convert built-in to custom first
-            try {
-                const bundle = Serializer.createEmptyBundle();
-                bundle.name = `${track.displayName} (Custom)`;
-                bundle.background = track.background;
-                bundle.mapSize = track.mapSize || {width: 5000, height: 4000};
+            return;
+        }
+        // A built-in track is never changed: editing it makes a copy.
+        try {
+            const bundle = bundleFromBuiltin(track, `${track.displayName} (Custom)`);
+            saveOrThrow(bundle);
+            TrackData.refreshCustomTracks();
 
-                // Convert bounds back to editor units
-                bundle.manualBounds = track.bounds.map(ring =>
-                    ring.map(point => [point[0] / EDITOR_TO_WORLD_SCALE, point[1] / EDITOR_TO_WORLD_SCALE])
-                );
+            actions.openEditor(bundle.id);
+            onClose();
 
-                saveOrThrow(bundle);
-
-                // Add to order
-                const currentOrder = getCustomTrackOrder();
-                setCustomTrackOrder([bundle.id, ...currentOrder]);
-
-                TrackData.refreshCustomTracks();
-
-                actions.openEditor(bundle.id);
-                onClose();
-
-                showNotification('success', 'Converted to custom track and opened in editor');
-            } catch (error) {
-                console.error('Failed to convert track:', error);
-                showNotification('error', 'Failed to convert track');
-            }
+            showNotification('success', 'Made a copy and opened it in the editor');
+        } catch (error) {
+            console.error('Failed to convert track:', error);
+            showNotification('error', 'Failed to copy the track');
         }
     }
 
-    async function handleShare(record?: TrackRow) {
-        // E30.4 — accept an optional explicit row so the per-row menu
-        // action can publish without first selecting the row.
-        const target = record ?? selectedRecords[0];
-        if (!target || target.type !== 'custom') return;
+    async function handleShare(target: TrackRow) {
+        if (target.type !== 'custom') return;
 
         try {
             const bundle = Integrations.getCustomTrackBundle(target.id);
@@ -568,11 +423,6 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         try {
             const bundle = Serializer.createEmptyBundle();
             saveOrThrow(bundle);
-
-            // Add to top of order
-            const currentOrder = getCustomTrackOrder();
-            setCustomTrackOrder([bundle.id, ...currentOrder]);
-
             TrackData.refreshCustomTracks();
 
             actions.openEditor(bundle.id);
@@ -585,14 +435,30 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         }
     }
 
+    function openServerTab() {
+        setActiveTab('server');
+        if (community.length === 0 && !communityLoading) {
+            void handleBrowseCommunity();
+        }
+    }
 
-    const canLoad = selectedRecords.length === 1;
-    const canRename = selectedRecords.length === 1 && selectedRecords[0].type === 'custom';
-    const canDelete = selectedRecords.some(t => t.type === 'custom');
-    const canDuplicate = selectedRecords.some(t => t.type === 'custom');
-    const canExport = selectedRecords.length > 0;
-    const canOpenInEditor = selectedRecords.length === 1;
-    const canShare = selectedRecords.length === 1 && selectedRecords[0].type === 'custom';
+    function handleToolbar(id: ToolbarActionId) {
+        if (id === 'new') void handleCreateNew();
+        else if (id === 'import') void handleImport();
+        else openServerTab();
+    }
+
+    function handleTrackAction(track: TrackRow, action: TrackActionId) {
+        switch (action) {
+            case 'play': void handleLoad(track); break;
+            case 'edit': void handleOpenInEditor(track); break;
+            case 'rename': setDialog({kind: 'rename', id: track.id, displayName: track.displayName}); break;
+            case 'duplicate': void handleDuplicate(track); break;
+            case 'publish': void handleShare(track); break;
+            case 'export': void handleExport(track); break;
+            case 'delete': setDialog({kind: 'delete', id: track.id, displayName: track.displayName}); break;
+        }
+    }
 
     return (
         <>
@@ -679,235 +545,65 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
 
                 <Tabs.Panel value="local">
 
-            <Stack gap="md" style={{padding: '0 1rem 1rem'}}>
-                {/* Toolbar */}
-                <Group gap="sm">
-                    <TextInput
-                        placeholder="Search tracks..."
-                        leftSection={<IconSearch size={16}/>}
-                        value={search}
-                        onChange={(e) => setSearch(e.currentTarget.value)}
-                        style={{flex: 1}}
-                    />
-
-                    <Select
-                        placeholder="Sort by"
-                        value={`${sortStatus.columnAccessor}-${sortStatus.direction}`}
-                        onChange={(value) => {
-                            if (value) {
-                                const [columnAccessor, direction] = value.split('-');
-                                setSortStatus({columnAccessor, direction: direction as 'asc' | 'desc'});
-                            }
-                        }}
-                        data={[
-                            {value: 'displayName-asc', label: 'Name ↑'},
-                            {value: 'displayName-desc', label: 'Name ↓'},
-                            {value: 'updatedAt-desc', label: 'Updated ↓'},
-                            {value: 'updatedAt-asc', label: 'Updated ↑'},
-                            {value: 'type-asc', label: 'Type ↑'},
-                            {value: 'type-desc', label: 'Type ↓'},
-                        ]}
-                    />
+            <Stack gap="md" style={{padding: '1rem'}}>
+                <Group gap="sm" justify="space-between">
+                    <TrackManagerToolbar onAction={handleToolbar} browseLoading={communityLoading}/>
+                    <Group gap="sm">
+                        <TextInput
+                            placeholder="Search tracks..."
+                            aria-label="Search tracks"
+                            leftSection={<IconSearch size={16}/>}
+                            value={search}
+                            onChange={(e) => setSearch(e.currentTarget.value)}
+                        />
+                        <Select
+                            aria-label="Sort tracks"
+                            w={130}
+                            value={`${sortStatus.columnAccessor}-${sortStatus.direction}`}
+                            onChange={(value) => {
+                                if (value) {
+                                    const [columnAccessor, direction] = value.split('-');
+                                    setSortStatus({columnAccessor, direction: direction as 'asc' | 'desc'});
+                                }
+                            }}
+                            data={[
+                                {value: 'displayName-asc', label: 'Name ↑'},
+                                {value: 'displayName-desc', label: 'Name ↓'},
+                                {value: 'updatedAt-desc', label: 'Newest first'},
+                                {value: 'type-desc', label: 'Yours first'},
+                            ]}
+                        />
+                    </Group>
                 </Group>
 
-                {/* Action Buttons */}
-                <Group gap="sm">
-                    <Button leftSection={<IconPlus size={16}/>} onClick={handleCreateNew}>
-                        New
-                    </Button>
-                    <Button leftSection={<IconUpload size={16}/>} onClick={handleImport}>
-                        Import
-                    </Button>
-                    <Button leftSection={<IconDownload size={16}/>} disabled={!canExport} onClick={() => handleExport()}>
-                        Export
-                    </Button>
-                    <Button leftSection={<IconPlayerPlay size={16}/>} disabled={!canLoad} onClick={() => handleLoad()}>
-                        Load
-                    </Button>
-                    <Button leftSection={<IconEdit size={16}/>} disabled={!canOpenInEditor} onClick={() => handleOpenInEditor()}>
-                        Edit
-                    </Button>
-                    <Button leftSection={<IconEdit size={16}/>} disabled={!canRename} onClick={() => handleRename()}>
-                        Rename
-                    </Button>
-                    <Button leftSection={<IconCopy size={16}/>} disabled={!canDuplicate} onClick={() => handleDuplicate()}>
-                        Duplicate
-                    </Button>
-                    <Button leftSection={<IconLink size={16}/>} disabled={!canShare} onClick={() => handleShare()}>
-                        Share
-                    </Button>
-                    <Button leftSection={<IconSearch size={16}/>} loading={communityLoading} onClick={handleBrowseCommunity}>
-                        Browse Community
-                    </Button>
-                    <Button leftSection={<IconTrash size={16}/>} disabled={!canDelete} onClick={() => handleDelete()} color="red">
-                        Delete
-                    </Button>
-                </Group>
+                {!loading && filteredTracks.length === 0 && (
+                    <Text c="dimmed" ta="center" py="xl">No track matches "{search}".</Text>
+                )}
 
-                {/* Thumbnails Grid */}
-                <SimpleGrid cols={4} spacing="sm" style={{marginBottom: '1rem'}}>
-                    {filteredTracks.slice(0, 12).map(track => (
-                        <Card key={track.id} padding="xs" withBorder style={{cursor: 'pointer'}}
-                              data-testid={`track-card-${track.id}`}
-                              data-selected={selectedRecords[0]?.id === track.id ? 'true' : 'false'}
-                              onClick={() => setSelectedRecords([track])}>
-                            <Card.Section>
-                                {thumbnails[track.id] ? (
-                                    <Image src={thumbnails[track.id]} height={120} alt={track.displayName}/>
-                                ) : (
-                                    <Skeleton height={120}/>
-                                )}
-                            </Card.Section>
-                            <Text size="sm" fw={500} lineClamp={1} mt="xs">
-                                {track.displayName}
-                            </Text>
-                            <Group gap={4} mt={4}>
-                                <Badge size="xs" color={track.type === 'custom' ? 'blue' : 'gray'}>
-                                    {track.type}
-                                </Badge>
-                                <Badge size="xs" variant="outline">
-                                    {track.background}
-                                </Badge>
-                            </Group>
-                        </Card>
+                {/* E63.1 — every track is a card; what can be done to it is in its menu. */}
+                <SimpleGrid cols={{base: 2, sm: 3, md: 4}} spacing="sm">
+                    {filteredTracks.map(track => (
+                        <TrackCard
+                            key={track.id}
+                            id={track.id}
+                            displayName={track.displayName}
+                            type={track.type}
+                            isCurrent={track.name === currentTrack}
+                            thumbnail={thumbnails[track.id]}
+                            onAction={(action) => handleTrackAction(track, action)}
+                        />
                     ))}
                 </SimpleGrid>
-
-                {/* Data Table */}
-                <DataTable
-                    withTableBorder={true}
-                    borderRadius="sm"
-                    withColumnBorders
-                    striped
-                    highlightOnHover
-                    records={filteredTracks}
-                    selectedRecords={selectedRecords}
-                    onSelectedRecordsChange={(records) => setSelectedRecords(records as TrackRow[])}
-                    sortStatus={sortStatus}
-                    onSortStatusChange={(status) => setSortStatus(status as DataTableSortStatus)}
-                    columns={[
-                        {
-                            accessor: 'drag',
-                            title: '',
-                            width: 30,
-                            sortable: false,
-                            render: (record: TrackRow) => (
-                                record.type === 'custom' ? (
-                                    <ActionIcon size="sm" variant="subtle" style={{ cursor: 'grab' }}>
-                                        <IconGripVertical size={16}/>
-                                    </ActionIcon>
-                                ) : null
-                            )
-                        },
-                        {
-                            accessor: 'thumbnail',
-                            title: '',
-                            width: 50,
-                            sortable: false,
-                            render: (record: TrackRow) => (
-                                thumbnails[record.id] ? (
-                                    <Image src={thumbnails[record.id]} width={40} height={30}/>
-                                ) : (
-                                    <Skeleton width={40} height={30}/>
-                                )
-                            )
-                        },
-                        {accessor: 'displayName', title: 'Name', sortable: true},
-                        {
-                            accessor: 'name',
-                            title: 'ID',
-                            sortable: false,
-                            render: (record: TrackRow) => (
-                                <span style={{fontSize: '0.8em', color: '#666'}}>{record.name}</span>
-                            )
-                        },
-                        {
-                            accessor: 'type',
-                            title: 'Type',
-                            sortable: true,
-                            render: (record: TrackRow) => (
-                                <Badge size="sm" color={record.type === 'custom' ? 'blue' : 'gray'}>
-                                    {record.type}
-                                </Badge>
-                            )
-                        },
-                        {
-                            accessor: 'updatedAt',
-                            title: 'Updated',
-                            sortable: true,
-                            render: (record: TrackRow) => (
-                                record.updatedAt ? new Date(record.updatedAt as number).toLocaleDateString() : '-'
-                            )
-                        },
-                        {accessor: 'background', title: 'Background', sortable: false},
-                        {
-                            accessor: 'actions',
-                            title: '',
-                            width: 50,
-                            sortable: false,
-                            render: (record: TrackRow) => (
-                                <Menu>
-                                    <Menu.Target>
-                                        <ActionIcon size="sm">
-                                            <IconDots size={16}/>
-                                        </ActionIcon>
-                                    </Menu.Target>
-                                    <Menu.Dropdown>
-                                        <Menu.Item leftSection={<IconPlayerPlay size={14}/>} onClick={() => {
-                                            setSelectedRecords([record]);
-                                            handleLoad([record]);
-                                        }}>
-                                            Load
-                                        </Menu.Item>
-                                        <Menu.Item leftSection={<IconEdit size={14}/>} onClick={() => {
-                                            setSelectedRecords([record]);
-                                            handleOpenInEditor([record]);
-                                        }}>
-                                            Edit
-                                        </Menu.Item>
-                                        {record.type === 'custom' && (
-                                            <>
-                                                <Menu.Item leftSection={<IconLink size={14}/>} onClick={() => {
-                                                    handleShare(record);
-                                                }}>
-                                                    Publish to server
-                                                </Menu.Item>
-                                                <Menu.Item leftSection={<IconEdit size={14}/>} onClick={() => {
-                                                    setSelectedRecords([record]);
-                                                    handleRename([record]);
-                                                }}>
-                                                    Rename
-                                                </Menu.Item>
-                                                <Menu.Item leftSection={<IconCopy size={14}/>} onClick={() => {
-                                                    setSelectedRecords([record]);
-                                                    handleDuplicate([record]);
-                                                }}>
-                                                    Duplicate
-                                                </Menu.Item>
-                                                <Menu.Item leftSection={<IconTrash size={14}/>} color="red" onClick={() => {
-                                                    setSelectedRecords([record]);
-                                                    handleDelete([record]);
-                                                }}>
-                                                    Delete
-                                                </Menu.Item>
-                                            </>
-                                        )}
-                                        <Menu.Item leftSection={<IconDownload size={14}/>} onClick={() => {
-                                            setSelectedRecords([record]);
-                                            handleExport([record]);
-                                        }}>
-                                            Export
-                                        </Menu.Item>
-                                    </Menu.Dropdown>
-                                </Menu>
-                            )
-                        },
-                    ]}
-                    fetching={loading}
-                />
             </Stack>
                 </Tabs.Panel>
             </Tabs>
+
+            <TrackDialogs
+                state={dialog}
+                onClose={() => setDialog(null)}
+                onRename={(id, name) => void handleRename(id, name)}
+                onDelete={(id) => void handleDelete(id)}
+            />
 
             {/* Notifications */}
             {notification && (

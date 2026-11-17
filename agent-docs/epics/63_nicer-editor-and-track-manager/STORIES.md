@@ -47,10 +47,10 @@ change is covered by a test that starts from the old stored shape.
 ### S63.1 — The track manager has three toolbar actions and one menu per track
 
 **ACs:**
-- [ ] The toolbar holds only New track, Import and Browse community tracks; everything that
+- [x] The toolbar holds only New track, Import and Browse community tracks; everything that
       acts on one track (play, edit, rename, duplicate, share, export, delete) is in that
       track's own menu and acts on that track.
-- [ ] Rename and delete use dialogs of the app (with the track's name in them), not the
+- [x] Rename and delete use dialogs of the app (with the track's name in them), not the
       browser's prompt and confirm.
 
 ### S63.2 — A new track can start from a simple loop or from a built-in track

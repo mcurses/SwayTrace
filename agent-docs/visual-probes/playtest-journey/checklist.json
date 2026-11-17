@@ -1,11 +1,11 @@
 {
-  "at": "2026-07-07T11:51:15.015Z",
+  "at": "2026-11-17T12:29:27.957Z",
   "asserts": [
     {
       "id": "J1-land-and-drive",
       "pass": true,
       "detail": {
-        "readyMs": 1153,
+        "readyMs": 880,
         "moved": true
       }
     },
@@ -27,7 +27,7 @@
       "id": "J4-one-click-host",
       "pass": true,
       "detail": {
-        "roomId": "3xokdhe7g2ui"
+        "roomId": "f0vlhh7ag7kw"
       }
     },
     {

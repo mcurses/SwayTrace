@@ -124,22 +124,14 @@ export async function run({ outDir, browser }) {
     // ---- J3: Tracks — load a built-in through the UI ----
     await jsClick(page, 'menu-tab-tracks');
     await jsFill(page, 'input[placeholder="Search tracks..."]', 'default');
-    // Select via the thumbnail card grid. The cards re-render as
-    // thumbnails finish generating (a real UX churn — logged as a
-    // friction item), so wait for the card to exist, then select via a
-    // JS click and confirm selection through data-selected before Load.
+    // E63.1 — every track is a card; clicking its picture plays it.
+    // Wait for the card, let the thumbnails settle, then click.
     const loaded = await (async () => {
         try {
             await pollPage(page, () =>
                 (document.querySelector('[data-testid="track-card-default"]') ? true : null), 5000);
             await new Promise(r => setTimeout(r, 800)); // let thumbnails settle
-            await pollPage(page, () => {
-                const card = document.querySelector('[data-testid="track-card-default"]');
-                if (!card) return null;
-                if (card.getAttribute('data-selected') !== 'true') card.click();
-                return card.getAttribute('data-selected') === 'true' ? true : null;
-            }, 4000, undefined, 200);
-            await jsClickButton(page, 'Load', 3000);
+            await jsClick(page, 'track-play-default');
             return await pollPage(page, () =>
                 (window.__SWAYTRACE_AGENT__.getCurrentTrackId() === 'default' ? true : null), 5000);
         } catch {

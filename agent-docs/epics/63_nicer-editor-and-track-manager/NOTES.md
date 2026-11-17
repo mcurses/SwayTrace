@@ -28,3 +28,14 @@
   overrides the stored custom order and the table's drag handle does nothing.
 - Two React roots: the menu (`src/ui/mount.tsx`, dark theme) and the editor chrome
   (`EditorChromeAdapter`, own MantineProvider). App dialogs for the editor go in the editor chrome root.
+
+## S63.1 — track manager (2026-11-17)
+
+- The table and the ticked-rows selection are gone; every track is a card with its own menu, and clicking
+  the picture plays it. An action can no longer reach a track other than the one whose menu was opened.
+- The stored custom order (`customTrackOrder`) is no longer read or written: the sort box always overrode it.
+  The key is left in place in browsers that have it; nothing depends on it.
+- "Browse community tracks" in the toolbar opens the existing server tab.
+- Rename and delete ask in Mantine dialogs (`TrackDialogs.tsx`); a test reads the overlay's source to keep
+  `prompt(` and `confirm(` out.
+- The playtest journey probe (39) now plays a track by clicking its card picture; it passes 6/6.
