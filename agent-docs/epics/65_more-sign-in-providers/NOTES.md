@@ -26,3 +26,15 @@
 - **Tests.** The API tests start `server.ts` as a child process, so provider HTTP calls inside it cannot
   be stubbed. S65.1 moves the auth routes into a module that a test can mount on its own Express app
   with a stub `fetch`.
+
+## S65.1 — sign-in routes in one module (2026-11-17)
+
+- Code move under the Code Move Exception: no new tests, the suite stays green (155 suites, 1179 tests).
+- `src/server/authRoutes.ts` exports `registerAuthRoutes(app, deps)`; the deps are the account store, the
+  signing secret, the environment, `fetch`, a clock, the allowed return origins and the limited error
+  logger. It returns `resolveAccount` and `isAdminAccount`, which `server.ts` keeps as thin wrappers for
+  the upload, report and `/admin` routes. The secret check (E60.6) and the return-origin list (E60.1)
+  stay in `server.ts`.
+- The routes are typed (`Request`/`Response`), no `any`. One edge differs in theory: a query parameter
+  given twice (`?state=a&state=b`) used to be joined into "a,b" and is now read as empty; both were and
+  are refused.

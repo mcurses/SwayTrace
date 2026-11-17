@@ -40,10 +40,10 @@ Pure code move (no behaviour change): the auth routes and helpers leave `server.
 `src/server/authRoutes.ts`, so they can be tested in-process with a stubbed `fetch`.
 
 **ACs:**
-- [ ] `registerAuthRoutes(app, deps)` registers `/auth/providers`, the Discord and GitHub start and
+- [x] `registerAuthRoutes(app, deps)` registers `/auth/providers`, the Discord and GitHub start and
       return routes, the fake provider, `/auth/me` and `/auth/logout`; `server.ts` keeps only the wiring.
-- [ ] Account lookup and the admin check used by uploads, reports and `/admin` come from the module.
-- [ ] Existing suite green (code-move exception: no new tests).
+- [x] Account lookup and the admin check used by uploads, reports and `/admin` come from the module.
+- [x] Existing suite green (code-move exception: no new tests).
 
 ### S65.2 — A login can only be finished in the browser that started it
 

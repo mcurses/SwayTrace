@@ -14,18 +14,14 @@ import { RoomPersistence } from './src/server/roomPersistence';
 import { RaceMachine } from './src/server/raceMachine';
 import { AccountStore } from './src/server/accountStore';
 import { RateLimiter } from './src/server/rateLimiter';
-import {
-    AUTH_COOKIE_NAME, buildDiscordAuthUrl, buildGithubAuthUrl, buildState,
-    exchangeDiscordCode, exchangeGithubCode, makeToken, parseCookies,
-    verifyState, verifyToken,
-} from './src/server/authService';
+import { registerAuthRoutes } from './src/server/authRoutes';
 import { resolveClientIp } from './src/server/clientIp';
 import { resolveFrameRoom } from './src/server/frameRouting';
 import { PresenceTracker } from './src/server/presence';
 import { LapBounds } from './src/server/lapBounds';
 import { resolveAuthSecret } from './src/server/authSecret';
 import { RoomChannels } from './src/server/roomChannels';
-import { parseOriginList, pickReturnOrigin } from './src/server/returnOrigin';
+import { parseOriginList } from './src/server/returnOrigin';
 import { writeFileAtomic } from './src/server/atomicWrite';
 import { LogLimiter } from './src/server/logLimiter';
 import { debugLogEnabled } from './src/server/debugLogFlag';
@@ -1207,12 +1203,12 @@ app.post('/rooms/:id/track', (req: any, res: any) => {
 });
 
 // --- Accounts & auth (E56) ---
-// Accounts gate UPLOADS only — anonymous play stays first-class. See
-// authService.ts for the dual bearer-token + cookie credential design.
+// Accounts gate UPLOADS only — anonymous play stays first-class. The
+// routes live in src/server/authRoutes.ts (E65.1); see authService.ts
+// for the dual bearer-token + cookie credential design.
 
 const accountStore = new AccountStore(path.join(SWAYTRACE_DATA_DIR, 'accounts.db'));
 const IS_PROD = process.env.NODE_ENV === 'production';
-const FAKE_AUTH_ENABLED = process.env.DEV_FAKE_AUTH === '1' && !IS_PROD;
 // E60.6 — a public server must not run on a made-up secret: refuse to start.
 const authSecret = resolveAuthSecret(process.env, () => require('node:crypto').randomBytes(32).toString('hex'));
 if (authSecret.ok !== true) {
@@ -1223,173 +1219,32 @@ if (authSecret.ok !== true) {
 if (authSecret.generated) {
     console.warn('[auth] SWAYTRACE_AUTH_SECRET not set — using a per-boot secret (logins survive only until restart)');
 }
-const AUTH_SECRET: string = authSecret.secret;
-// Admin allowlist: provider user ids (Discord snowflakes; fake names in dev).
-const ADMIN_PROVIDER_IDS = (process.env.ADMIN_DISCORD_IDS || '')
-    .split(',').map((s: string) => s.trim()).filter(Boolean);
-
-const DISCORD_CFG = process.env.DISCORD_CLIENT_ID && process.env.DISCORD_CLIENT_SECRET ? {
-    clientId: process.env.DISCORD_CLIENT_ID,
-    clientSecret: process.env.DISCORD_CLIENT_SECRET,
-    redirectUri: '',
-} : null;
-const GITHUB_CFG = process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET ? {
-    clientId: process.env.GITHUB_CLIENT_ID,
-    clientSecret: process.env.GITHUB_CLIENT_SECRET,
-    redirectUri: '',
-} : null;
-
-function publicBaseUrl(req: any): string {
-    return process.env.SWAYTRACE_PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
-}
-
-function resolveAccount(req: any): import('./src/server/accountStore').AccountRow | null {
-    const authHeader = req.headers?.authorization;
-    let token: string | undefined = typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
-        ? authHeader.slice('Bearer '.length)
-        : undefined;
-    if (!token) token = parseCookies(req.headers?.cookie)[AUTH_COOKIE_NAME];
-    if (!token) return null;
-    const accountId = verifyToken(token, AUTH_SECRET);
-    if (!accountId) return null;
-    const acct = accountStore.get(accountId);
-    if (!acct || acct.bannedAt) return null;
-    return acct;
-}
-
-function isAdminAccount(acct: { providerUserId: string }): boolean {
-    return ADMIN_PROVIDER_IDS.includes(acct.providerUserId);
-}
-
-function setAuthCookie(res: any, token: string): void {
-    res.setHeader('Set-Cookie',
-        `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${IS_PROD ? '; Secure' : ''}; Max-Age=2592000`);
-}
 
 // E60.1 — a finished login only ever returns to this server's own
 // origin or an allowlisted one (the dev UI on :9000 outside production,
-// plus SWAYTRACE_ALLOWED_RETURN_ORIGINS). The token travels with that
-// redirect, so an arbitrary `?return=` must not be honoured.
+// plus SWAYTRACE_ALLOWED_RETURN_ORIGINS).
 const ALLOWED_RETURN_ORIGINS: string[] = [
     ...parseOriginList(process.env.SWAYTRACE_ALLOWED_RETURN_ORIGINS),
     ...(IS_PROD ? [] : ['http://localhost:9000', 'http://127.0.0.1:9000']),
 ];
-function returnOriginFor(req: Request): string {
-    return pickReturnOrigin(req.query?.return, publicBaseUrl(req), ALLOWED_RETURN_ORIGINS);
+
+const authRoutes = registerAuthRoutes(app, {
+    accountStore,
+    secret: authSecret.secret,
+    env: process.env,
+    fetch,
+    now: () => Date.now(),
+    allowedReturnOrigins: ALLOWED_RETURN_ORIGINS,
+    logError: logErrorLimited,
+});
+
+function resolveAccount(req: any): import('./src/server/accountStore').AccountRow | null {
+    return authRoutes.resolveAccount(req);
 }
 
-/** Shared post-login: cookie + redirect back to the app with the bearer token. */
-function completeLogin(res: any, returnOrigin: string, account: { id: string; bannedAt: number | null }): void {
-    if (account.bannedAt) {
-        res.redirect(`${returnOrigin}/?authError=banned`);
-        return;
-    }
-    const token = makeToken(account.id, AUTH_SECRET);
-    setAuthCookie(res, token);
-    res.redirect(`${returnOrigin}/?authToken=${encodeURIComponent(token)}`);
+function isAdminAccount(acct: import('./src/server/accountStore').AccountRow): boolean {
+    return authRoutes.isAdminAccount(acct);
 }
-
-app.get('/auth/providers', (_req: any, res: any) => {
-    const providers: string[] = [];
-    if (DISCORD_CFG) providers.push('discord');
-    if (GITHUB_CFG) providers.push('github');
-    if (FAKE_AUTH_ENABLED) providers.push('fake');
-    res.json({ providers });
-});
-
-app.get('/auth/discord', (req: any, res: any) => {
-    if (!DISCORD_CFG) return res.status(503).json({ error: 'discord auth not configured' });
-    const origin = returnOriginFor(req);
-    const state = buildState(origin, AUTH_SECRET);
-    res.redirect(buildDiscordAuthUrl(
-        { ...DISCORD_CFG, redirectUri: `${publicBaseUrl(req)}/auth/discord/callback` }, state));
-});
-
-app.get('/auth/discord/callback', async (req: any, res: any) => {
-    if (!DISCORD_CFG) return res.status(503).json({ error: 'discord auth not configured' });
-    const state = verifyState(String(req.query?.state ?? ''), AUTH_SECRET);
-    if (!state) return res.status(400).json({ error: 'bad state' });
-    // E60.1 — the state is signed, but states issued before the return
-    // allowlist existed may still be around: re-check the origin.
-    const returnOrigin = pickReturnOrigin(state.returnOrigin, publicBaseUrl(req), ALLOWED_RETURN_ORIGINS);
-    try {
-        const identity = await exchangeDiscordCode(fetch,
-            { ...DISCORD_CFG, redirectUri: `${publicBaseUrl(req)}/auth/discord/callback` },
-            String(req.query?.code ?? ''));
-        if (!identity) return res.redirect(`${returnOrigin}/?authError=exchange-failed`);
-        const account = accountStore.upsertOAuthAccount(
-            'discord', identity.providerUserId, identity.displayName, identity.avatarUrl, Date.now());
-        completeLogin(res, returnOrigin, account);
-    } catch (err) {
-        logErrorLimited('auth-callback', 'discord login failed', err);
-        if (!res.headersSent) res.redirect(`${returnOrigin}/?authError=exchange-failed`);
-    }
-});
-
-app.get('/auth/github', (req: any, res: any) => {
-    if (!GITHUB_CFG) return res.status(503).json({ error: 'github auth not configured' });
-    const origin = returnOriginFor(req);
-    const state = buildState(origin, AUTH_SECRET);
-    res.redirect(buildGithubAuthUrl(
-        { ...GITHUB_CFG, redirectUri: `${publicBaseUrl(req)}/auth/github/callback` }, state));
-});
-
-app.get('/auth/github/callback', async (req: any, res: any) => {
-    if (!GITHUB_CFG) return res.status(503).json({ error: 'github auth not configured' });
-    const state = verifyState(String(req.query?.state ?? ''), AUTH_SECRET);
-    if (!state) return res.status(400).json({ error: 'bad state' });
-    // E60.1 — the state is signed, but states issued before the return
-    // allowlist existed may still be around: re-check the origin.
-    const returnOrigin = pickReturnOrigin(state.returnOrigin, publicBaseUrl(req), ALLOWED_RETURN_ORIGINS);
-    try {
-        const identity = await exchangeGithubCode(fetch,
-            { ...GITHUB_CFG, redirectUri: `${publicBaseUrl(req)}/auth/github/callback` },
-            String(req.query?.code ?? ''));
-        if (!identity) return res.redirect(`${returnOrigin}/?authError=exchange-failed`);
-        const account = accountStore.upsertOAuthAccount(
-            'github', identity.providerUserId, identity.displayName, identity.avatarUrl, Date.now());
-        completeLogin(res, returnOrigin, account);
-    } catch (err) {
-        logErrorLimited('auth-callback', 'github login failed', err);
-        if (!res.headersSent) res.redirect(`${returnOrigin}/?authError=exchange-failed`);
-    }
-});
-
-// Dev/test-only fake provider — exercises the WHOLE pipeline without
-// real OAuth credentials. Hard-off in production.
-app.get('/auth/fake', (req: any, res: any) => {
-    if (!FAKE_AUTH_ENABLED) return res.status(404).json({ error: 'not found' });
-    const name = String(req.query?.name ?? '').slice(0, 32);
-    if (!name) return res.status(400).json({ error: 'name required' });
-    const account = accountStore.upsertOAuthAccount('fake', name, name, '', Date.now());
-    if (account.bannedAt) return res.status(403).json({ error: 'banned' });
-    const token = makeToken(account.id, AUTH_SECRET);
-    setAuthCookie(res, token);
-    if (req.query?.format === 'json') {
-        return res.json({ token, account: { id: account.id, displayName: account.displayName } });
-    }
-    const origin = returnOriginFor(req);
-    res.redirect(`${origin}/?authToken=${encodeURIComponent(token)}`);
-});
-
-app.get('/auth/me', (req: any, res: any) => {
-    const acct = resolveAccount(req);
-    if (!acct) return res.json({ account: null });
-    res.json({
-        account: {
-            id: acct.id,
-            provider: acct.provider,
-            displayName: acct.displayName,
-            avatarUrl: acct.avatarUrl,
-            admin: isAdminAccount(acct),
-        },
-    });
-});
-
-app.post('/auth/logout', (_req: any, res: any) => {
-    res.setHeader('Set-Cookie', `${AUTH_COOKIE_NAME}=; Path=/; HttpOnly; Max-Age=0`);
-    res.json({ ok: true });
-});
 
 // --- World clock (P089) ---
 // Pinned at server boot. All clients derive time-of-day from

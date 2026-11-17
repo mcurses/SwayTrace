@@ -109,7 +109,7 @@ export interface OAuthIdentity {
     avatarUrl: string;
 }
 
-type FetchLike = (url: string, init?: any) => Promise<{ ok: boolean; json(): Promise<any> }>;
+export type FetchLike = (url: string, init?: any) => Promise<{ ok: boolean; json(): Promise<any> }>;
 
 export function buildDiscordAuthUrl(cfg: OAuthProviderConfig, state: string): string {
     const q = new URLSearchParams({
