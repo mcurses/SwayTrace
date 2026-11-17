@@ -168,7 +168,11 @@ export class EditorChromeAdapter implements IEditorChrome {
 
     private render(): void {
         this.root.render(
-            <MantineProvider>
+            // S63.10 — dark like the menu's provider (src/ui/mount.tsx). Mantine's
+            // colour scheme is one attribute on <html>: a light provider here
+            // turned every dialog white, the menu's too, and drew the
+            // "Show advanced" label black on the dark action bar.
+            <MantineProvider forceColorScheme="dark">
                 <EditorChrome
                     state={this.state}
                     callbacks={this.callbacks}
