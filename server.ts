@@ -1,3 +1,4 @@
+import type { Request, Response } from 'express';
 const express = require('express');
 const http = require('http');
 const cors = require('cors');
@@ -876,14 +877,14 @@ const roomStore = new RoomStore(
 // rooms list and the leaderboard); what proves ownership is the key the
 // server issued for it. `x-session-key` header, or `sessionKey` in the
 // body for the unload beacon, which cannot set headers.
-function sessionKeyOf(req: any): unknown {
+function sessionKeyOf(req: Request): unknown {
     const header = req.headers?.['x-session-key'];
     if (typeof header === 'string' && header.length > 0) return header;
     return req.body?.sessionKey;
 }
 
 /** True when the caller holds the key for `id`; otherwise answers 400/401 and returns false. */
-function requireSession(req: any, res: any, id: unknown): id is string {
+function requireSession(req: Request, res: Response, id: unknown): id is string {
     if (typeof id !== 'string' || !SESSION_ID_PATTERN.test(id)) {
         res.status(400).json({ error: 'invalid session id' });
         return false;
@@ -895,7 +896,7 @@ function requireSession(req: any, res: any, id: unknown): id is string {
     return true;
 }
 
-app.post('/session/:id/claim', (req: any, res: any) => {
+app.post('/session/:id/claim', (req: Request, res: Response) => {
     const id = req.params.id;
     if (!SESSION_ID_PATTERN.test(id)) {
         return res.status(400).json({ error: 'invalid session id' });
@@ -910,7 +911,7 @@ app.post('/session/:id/claim', (req: any, res: any) => {
     res.json({ ok: true, key });
 });
 
-app.get('/session/:id', (req: any, res: any) => {
+app.get('/session/:id', (req: Request, res: Response) => {
     const id = req.params.id;
     if (!requireSession(req, res, id)) return;
     const snap = sessionStore.getSnapshot(id);
@@ -1270,7 +1271,7 @@ const ALLOWED_RETURN_ORIGINS: string[] = [
     ...parseOriginList(process.env.SWAYTRACE_ALLOWED_RETURN_ORIGINS),
     ...(IS_PROD ? [] : ['http://localhost:9000', 'http://127.0.0.1:9000']),
 ];
-function returnOriginFor(req: any): string {
+function returnOriginFor(req: Request): string {
     return pickReturnOrigin(req.query?.return, publicBaseUrl(req), ALLOWED_RETURN_ORIGINS);
 }
 
@@ -1309,7 +1310,7 @@ app.get('/auth/discord/callback', async (req: any, res: any) => {
     // allowlist existed may still be around: re-check the origin.
     const returnOrigin = pickReturnOrigin(state.returnOrigin, publicBaseUrl(req), ALLOWED_RETURN_ORIGINS);
     try {
-        const identity = await exchangeDiscordCode(fetch as any,
+        const identity = await exchangeDiscordCode(fetch,
             { ...DISCORD_CFG, redirectUri: `${publicBaseUrl(req)}/auth/discord/callback` },
             String(req.query?.code ?? ''));
         if (!identity) return res.redirect(`${returnOrigin}/?authError=exchange-failed`);
@@ -1338,7 +1339,7 @@ app.get('/auth/github/callback', async (req: any, res: any) => {
     // allowlist existed may still be around: re-check the origin.
     const returnOrigin = pickReturnOrigin(state.returnOrigin, publicBaseUrl(req), ALLOWED_RETURN_ORIGINS);
     try {
-        const identity = await exchangeGithubCode(fetch as any,
+        const identity = await exchangeGithubCode(fetch,
             { ...GITHUB_CFG, redirectUri: `${publicBaseUrl(req)}/auth/github/callback` },
             String(req.query?.code ?? ''));
         if (!identity) return res.redirect(`${returnOrigin}/?authError=exchange-failed`);
@@ -1442,7 +1443,7 @@ if (process.env.NODE_ENV === 'production') {
 
 const LIVE_DEBUG_DIR = path.join(__dirname, 'logs', 'live-debug');
 const LIVE_DEBUG_FILE = path.join(LIVE_DEBUG_DIR, `session-${Date.now()}.jsonl`);
-let liveDebugStream: any = null;
+let liveDebugStream: import('fs').WriteStream | null = null;
 let liveDebugBytes = 0;
 if (DEBUG_LOG_ENABLED) {
     fs.mkdirSync(LIVE_DEBUG_DIR, { recursive: true });
@@ -1450,7 +1451,7 @@ if (DEBUG_LOG_ENABLED) {
     liveDebugStream.write(JSON.stringify({ t: Date.now(), kind: 'server-start', file: LIVE_DEBUG_FILE }) + '\n');
 }
 
-if (DEBUG_LOG_ENABLED) app.post('/debug-log', (req: any, res: any) => {
+if (DEBUG_LOG_ENABLED) app.post('/debug-log', (req: Request, res: Response) => {
     const events = Array.isArray(req.body?.events) ? req.body.events : null;
     if (!events) {
         return res.status(400).json({ error: 'expected { events: [...] }' });

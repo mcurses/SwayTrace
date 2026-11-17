@@ -31,25 +31,25 @@ assertions on the first run — that's the point; it's now the
 specification of "what done looks like".
 
 ACs:
-- [ ] New file `scripts/probes/11-lighting-eval.mjs` matching the
+- [x] New file `scripts/probes/11-lighting-eval.mjs` matching the
   shape of existing probes (default export with `name`, `description`,
   `run(page, helpers)`).
-- [ ] Inside the probe: build the two-road fixture via AgentFacade,
+- [x] Inside the probe: build the two-road fixture via AgentFacade,
   set time-of-day, position camera + player, take screenshots
   (midnight + noon), execute C0–C9 assertions.
-- [ ] New AgentFacade methods as needed:
+- [x] New AgentFacade methods as needed:
   - `getStreetLamps(): { x, y, layer, radius }[]` — list lamps the
     placer produced, so C0 + C4 + C5 can target real lamp positions
     instead of guessing.
   - `setNightStrength(s)` if `setTimeOfDay(0)` isn't enough by itself
     to drive nightStrength to 1 (e.g. the day-cycle smoothing might
     settle late — direct control beats waiting for animation).
-- [ ] JSON output `agent-docs/visual-probes/lighting-eval/checklist.json`:
+- [x] JSON output `agent-docs/visual-probes/lighting-eval/checklist.json`:
   one row per assertion with `{ id, description, measured, threshold,
   passed }`. Probe `pass: true` only when EVERY row passes.
-- [ ] Screenshots: `00-midnight.png`, `01-noon.png`, plus one per
+- [x] Screenshots: `00-midnight.png`, `01-noon.png`, plus one per
   layer when bridge-z-order test runs.
-- [ ] Probe runnable in isolation via the existing
+- [x] Probe runnable in isolation via the existing
   `node scripts/visual-probe.mjs lighting-eval` invocation.
 
 ### 26.2 Iterate on lighting until the probe is fully green
@@ -95,3 +95,5 @@ on the user's eyes; the probe gates the code-level invariants.
 - `agent-docs/visual-probes/lighting-eval/checklist.json` shows
   every assertion passed.
 - Build, typecheck, tests stay green (baseline 3).
+
+> 2026-11-17 reconcile: story 26.1's boxes were never ticked although the epic was closed; `scripts/probes/11-lighting-eval.mjs` and its output folder `agent-docs/visual-probes/lighting-eval/` exist, so they are ticked now. The probe was not rerun for this.

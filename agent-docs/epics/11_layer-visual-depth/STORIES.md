@@ -14,16 +14,18 @@ hierarchy *feel* like altitude.
 
 ## Story 11.2 — Own-car ghost outline when occluded
 
-- [ ] When the local player's car XY is inside a higher-layer chunk's polygon AND the player is on a lower layer, draw a translucent silhouette of the car on top of everything so it's never lost.
-- [ ] Other players' cars do NOT get the ghost treatment (it's a local-orientation aid, not gameplay info).
+- [~] (parked, not built) When the local player's car XY is inside a higher-layer chunk's polygon AND the player is on a lower layer, draw a translucent silhouette of the car on top of everything so it's never lost.
+- [~] (parked, not built) Other players' cars do NOT get the ghost treatment (it's a local-orientation aid, not gameplay info).
 
 ## Story 11.3 — GTA1 sprite scale on higher layers
 
-- [ ] Car render scales by `1 + layer * 0.1` (tunable) so cars on bridges look bigger / closer to the camera.
-- [ ] Scaling applies to every car (local + remote), not just the local player.
-- [ ] Drop shadow stays anchored to ground (doesn't scale with the car).
+- [~] (parked, not built) Car render scales by `1 + layer * 0.1` (tunable) so cars on bridges look bigger / closer to the camera.
+- [~] (parked, not built) Scaling applies to every car (local + remote), not just the local player.
+- [~] (parked, not built) Drop shadow stays anchored to ground (doesn't scale with the car).
 
 ## Story 11.4 — Parallax (stretch — skip if it fights ramps)
 
-- [ ] Lower-layer surfaces shift a few pixels relative to camera when the player is on a higher layer, giving a depth cue.
-- [ ] Skip this story if the parallax shift makes ramp continuity look broken — bridge needs to visually line up with its ramps.
+- [~] (parked, not built) Lower-layer surfaces shift a few pixels relative to camera when the player is on a higher layer, giving a depth cue.
+- [~] (parked, not built) Skip this story if the parallax shift makes ramp continuity look broken — bridge needs to visually line up with its ramps.
+
+> 2026-11-17 reconcile: the remaining stories (local-car silhouette under bridges, car scaling by layer, parallax) were never built and nobody is working on them. Marked `[~]` parked so the completion audit shows only real gaps. Reopen as a new epic if wanted.

@@ -17,7 +17,7 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 08 | [editor-quality-of-life](epics/08_editor-quality-of-life/STORIES.md) | High | ✅ Complete (2026-05-21) | 07 |
 | 09 | [editor-depth-legibility](epics/09_editor-depth-legibility/STORIES.md) | Medium | ✅ Complete (2026-05-22) | 08 |
 | 10 | [editor-mariokart-authoring](epics/10_editor-mariokart-authoring/STORIES.md) | Medium | ✅ Complete (2026-05-22) | 09 |
-| 11 | [layer-visual-depth](epics/11_layer-visual-depth/STORIES.md) | Medium | 🔵 In Progress (2026-05-23) | 10 |
+| 11 | [layer-visual-depth](epics/11_layer-visual-depth/STORIES.md) | Medium | ⏸ Parked, partly built (2026-11-17) | 10 |
 | 12 | [chunk-classification](epics/12_chunk-classification/STORIES.md) | Medium | ✅ Complete (2026-05-23) | 11 |
 | 13 | [per-layer-trails](epics/13_per-layer-trails/STORIES.md) | Medium | ✅ Complete (2026-05-23) | 11 |
 | 14 | [2.5d-radical-simplification](epics/14_2.5d-radical-simplification/STORIES.md) | High | ✅ Complete (2026-05-23) | 11, 12, 13 |
@@ -43,7 +43,7 @@ Refactor backlog seeded from `findings/audit-2026-05.md`.
 | 34 | [track-split](epics/34_track-split/STORIES.md) | Medium | 🟡 Partial (2026-06-02 — LightingBake + TerrainFeatures shipped; layer-geometry / lamps / render-state deferred) | — |
 | 35 | [worldrenderer-split](epics/35_worldrenderer-split/STORIES.md) | Medium | 🟡 Partial (2026-06-02 — 3 diagnostic modules shipped; Shadow / Lamp / Ramp renderers deferred) | 34 |
 | 36 | [game-split](epics/36_game-split/STORIES.md) | Medium | 🟡 Partial (2026-06-02 — DayCycleManager + HotkeyManager shipped; TrackLoader + SessionManager deferred as bigger refactors) | 34, 35 |
-| 37 | [editormanager-split](epics/37_editormanager-split/STORIES.md) | Medium | 🔵 In Progress (2026-06-02) | 34, 35, 36 |
+| 37 | [editormanager-split](epics/37_editormanager-split/STORIES.md) | Medium | ⏸ Parked, partly built (2026-11-17) | 34, 35, 36 |
 | 38 | [lighting-regressions](epics/38_lighting-regressions/STORIES.md) | High | 🟡 Partial (2026-06-03 — 38.1/38.2/38.3 shipped, 38.4 deferred to E39 as a chunker-level change) | — |
 | 39 | [chunker-seam-overshoot](epics/39_chunker-seam-overshoot/STORIES.md) | Medium | ✅ Complete (2026-06-03) | 38 |
 | 40 | [unified-seam-geometry](epics/40_unified-seam-geometry/STORIES.md) | High | ✅ Complete (2026-06-03) | 39 |
