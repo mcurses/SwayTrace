@@ -336,6 +336,12 @@ describe('E54.1 room settings REST', () => {
 
 // ---- E56 accounts, upload gate, moderation ----
 
+// Reply shapes read by the report and re-publish tests (S63.9).
+interface UploadReply { id: string; status: string }
+interface TrackRow { id: string; name: string; status: string; reports?: number }
+interface AdminListReply { tracks: TrackRow[] }
+interface ReportReply { ok: boolean; reports: number; alreadyReported: boolean; quarantined?: boolean }
+
 describe('E56 auth + upload gate + moderation', () => {
     function authedJson(H: Record<string, string>, body: any) {
         const base = json(body);
@@ -452,41 +458,41 @@ describe('E56 auth + upload gate + moderation', () => {
 
     it('S63.9 — re-publishing with previousSharedId updates the one published track and sends it back to review', async () => {
         const { H } = await fakeLogin(`repub-${rid()}`);
-        const first = await (await fetch(`${BASE}/tracks`, authedJson(H, VALID_BUNDLE()))).json() as any;
+        const first = await (await fetch(`${BASE}/tracks`, authedJson(H, VALID_BUNDLE()))).json() as UploadReply;
         const { H: adminH } = await fakeLogin('modmax');
         await fetch(`${BASE}/admin/tracks/${first.id}/approve`, { method: 'POST', headers: adminH });
 
         const again = await fetch(`${BASE}/tracks`,
             authedJson(H, { ...VALID_BUNDLE(), name: 'Renamed', previousSharedId: first.id }));
         expect(again.status).toBe(200);
-        const body = await again.json() as any;
+        const body = await again.json() as UploadReply;
         expect(body.id).toBe(first.id);
         expect(body.status).toBe('pending');
 
-        const mine = await (await fetch(`${BASE}/tracks?mine=1`, { headers: H })).json() as any[];
+        const mine = await (await fetch(`${BASE}/tracks?mine=1`, { headers: H })).json() as TrackRow[];
         expect(mine).toHaveLength(1);
         expect(mine[0].name).toBe('Renamed');
         expect(mine[0].status).toBe('pending');
         // Hidden from the community list until approved again; the direct link still works.
-        const pub = await (await fetch(`${BASE}/tracks`)).json() as any[];
+        const pub = await (await fetch(`${BASE}/tracks`)).json() as TrackRow[];
         expect(pub.some((t) => t.id === first.id)).toBe(false);
         expect((await fetch(`${BASE}/tracks/${first.id}`)).status).toBe(200);
     });
 
     it('S63.9 — one report shows on the moderation list, and a repeat says it was reported already', async () => {
         const { H } = await fakeLogin(`reported-${rid()}`);
-        const up = await (await fetch(`${BASE}/tracks`, authedJson(H, VALID_BUNDLE()))).json() as any;
+        const up = await (await fetch(`${BASE}/tracks`, authedJson(H, VALID_BUNDLE()))).json() as UploadReply;
         const { H: adminH } = await fakeLogin('modmax');
         await fetch(`${BASE}/admin/tracks/${up.id}/approve`, { method: 'POST', headers: adminH });
 
         const r = await fakeLogin(`reporter-${rid()}`);
-        const firstReport = await (await fetch(`${BASE}/tracks/${up.id}/report`, { method: 'POST', headers: r.H })).json() as any;
+        const firstReport = await (await fetch(`${BASE}/tracks/${up.id}/report`, { method: 'POST', headers: r.H })).json() as ReportReply;
         expect(firstReport).toMatchObject({ ok: true, reports: 1, alreadyReported: false, quarantined: false });
-        const repeat = await (await fetch(`${BASE}/tracks/${up.id}/report`, { method: 'POST', headers: r.H })).json() as any;
+        const repeat = await (await fetch(`${BASE}/tracks/${up.id}/report`, { method: 'POST', headers: r.H })).json() as ReportReply;
         expect(repeat).toMatchObject({ ok: true, reports: 1, alreadyReported: true });
 
-        const list = await (await fetch(`${BASE}/admin/tracks`, { headers: adminH })).json() as any;
-        expect(list.tracks.find((t: any) => t.id === up.id)?.reports).toBe(1);
+        const list = await (await fetch(`${BASE}/admin/tracks`, { headers: adminH })).json() as AdminListReply;
+        expect(list.tracks.find((t) => t.id === up.id)?.reports).toBe(1);
     });
 
     it('admin page HTML-escapes user-controlled fields (stored-XSS guard)', async () => {

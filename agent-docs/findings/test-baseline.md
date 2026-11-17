@@ -6,12 +6,12 @@ The starting point for this refactor effort. **Only failures NEW relative to thi
 
 | File | Failing tests | Notes |
 |------|---------------|-------|
-| `src/components/Score/tests/Score.test.ts` | 3 | Marked `it.failing` on 2026-11-17 (P135), so `npm test` is green (931/931 as of the epic 62 audit) and CI can gate on it. Test and `Score.update` disagree on the angle convention; owner decides which is right. |
+| `src/components/Score/tests/Score.test.ts` | 3 | Marked `it.failing` on 2026-11-17 (P135), so `npm test` is green (1157/1157 as of the epic 63 audit) and CI can gate on it. Test and `Score.update` disagree on the angle convention; owner decides which is right. |
 
-## Overall (re-run 2026-11-17, after epic 62)
+## Overall (re-run 2026-11-17, after epic 63)
 
-- Test suites: 133 passed (133 total)
-- Tests: 931 passed (931 total); the 3 Score tests above are `it.failing` and count as passed
+- Test suites: 151 passed (151 total)
+- Tests: 1157 passed (1157 total); the 3 Score tests above are `it.failing` and count as passed
 - Typecheck (`tsc --noEmit`): clean
 - Lint: 0 errors, 27 warnings (all unused `eslint-disable` directives)
 - Build: passes (bundle.js 13.1 MiB dev build, three.js vendor chunk 5.51 MiB)
