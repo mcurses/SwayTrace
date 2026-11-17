@@ -74,10 +74,10 @@ A centerline always closes itself, so an "open loop" cannot happen (see NOTES).
 ### S63.4 — Each track has its own storage entry
 
 **ACs:**
-- [ ] Tracks are stored one per key with a small index; an existing single-entry store is
+- [x] Tracks are stored one per key with a small index; an existing single-entry store is
       migrated on first load, the old entry is kept as a backup, and a test starts from the old
       shape.
-- [ ] A failed write of one track leaves the others untouched and is reported, not shown as
+- [x] A failed write of one track leaves the others untouched and is reported, not shown as
       "Saved".
 
 ### S63.5 — Unsaved work survives a closed tab

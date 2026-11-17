@@ -22,7 +22,7 @@ export async function run({ page, outDir }) {
         return {
             build: mm.isBuildMode(),
             track: g.session?.trackName ?? '',
-            stored: JSON.parse(localStorage.getItem('customTracks') || '[]').map((b) => `${b.id}:${b.name}`),
+            stored: Object.keys(localStorage).filter((k) => k.startsWith('customTracks.track.')).map((k) => JSON.parse(localStorage.getItem(k))).map((b) => `${b.id}:${b.name}`),
             focus: document.activeElement?.tagName ?? null,
             focusText: (document.activeElement?.textContent ?? '').trim().slice(0, 30),
         };

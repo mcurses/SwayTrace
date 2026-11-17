@@ -39,3 +39,23 @@
 - Rename and delete ask in Mantine dialogs (`TrackDialogs.tsx`); a test reads the overlay's source to keep
   `prompt(` and `confirm(` out.
 - The playtest journey probe (39) now plays a track by clicking its card picture; it passes 6/6.
+
+## S63.4 — one storage entry per track (2026-11-17)
+
+- Layout: `customTracks.track.<id>` holds one track, `customTracks.index` holds the order
+  (`{version: 2, ids}`), and the old `customTracks` array stays untouched as the backup after migration.
+  Logic is in `src/editor/trackStorage.ts`; `Serializer`'s storage methods call it, so no caller changed.
+- The entries are the truth, the index only gives the order; an entry the index misses is found by
+  scanning keys, an index line without an entry is skipped and never pruned.
+- Migration runs on the first storage call that finds the old array without an index; the index write is
+  the commit point. If it runs out of room, every copied entry is removed again and reading continues
+  from the old array; it is retried on later calls. While it keeps failing, saving is refused (the old
+  array is about to become the backup) and deleting is allowed, because that is how room is freed.
+- Cost to know: the backup roughly doubles the bytes in use. A creator with more than about 2.5 MB of
+  tracks cannot migrate until they delete something. Removing the backup would need a step the creator
+  confirms; none is built.
+- An unreadable entry is left out of the list and kept; before a save under the same id replaces it, its
+  raw value is copied to `customTracks.corrupt-backup.<ts>.track.<id>`.
+- 30 tests in `Serializer.storage.test.ts`, including migration from the old shape, rollback, and a
+  failed write of one track. The editor-keys probe (41) reads the new entries.
+- Built by an opus subagent, checked and committed by the coordinator.
