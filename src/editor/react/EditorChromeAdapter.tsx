@@ -13,6 +13,7 @@
  * and 16.3 (context inspector).
  */
 import { browserAdvancedStorage, loadShowAdvanced, saveShowAdvanced } from './advancedSettings';
+import type { PublishDialogState } from '../trackPublish';
 import React from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
@@ -98,6 +99,8 @@ export interface EditorChromeState {
     trackIssues: TrackIssue[];
     // E63.5 — unsaved work from an earlier session is waiting (null = no question).
     draftPrompt: { trackName: string; savedAt: number } | null;
+    // S63.9 — the publish dialog (null = closed).
+    publishDialog: PublishDialogState | null;
     // E63.7 — the open yes/no question, and the bridge wizard dialog.
     confirmRequest: ConfirmRequest | null;
     bridgeWizard: BridgeWizardInfo | null;
@@ -134,6 +137,7 @@ const INITIAL_STATE: EditorChromeState = {
     exitPrompt: false,
     trackIssues: [],
     draftPrompt: null,
+    publishDialog: null,
     confirmRequest: null,
     bridgeWizard: null,
     showAdvanced: false,
@@ -317,6 +321,10 @@ export class EditorChromeAdapter implements IEditorChrome {
         this.patch({ draftPrompt: info });
     }
 
+    public setPublishDialog(state: PublishDialogState | null): void {
+        this.patch({ publishDialog: state });
+    }
+
     public show(): void {
         this.container.style.display = 'block';
         this.patch({ visible: true });
@@ -326,7 +334,7 @@ export class EditorChromeAdapter implements IEditorChrome {
         this.container.style.display = 'none';
         this.confirmResolver?.(false);
         this.confirmResolver = null;
-        this.patch({ visible: false, exitPrompt: false, draftPrompt: null, confirmRequest: null, bridgeWizard: null });
+        this.patch({ visible: false, exitPrompt: false, draftPrompt: null, publishDialog: null, confirmRequest: null, bridgeWizard: null });
     }
 
     public destroy(): void {

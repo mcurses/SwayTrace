@@ -25,7 +25,7 @@ export type MountDeps = {
     loadTrack(name: string): void;
     toggleEditor(): void;
     // E63.2 — a draft (new track, copy of a built-in) opens unsaved.
-    openEditor(target?: string | { draft: TrackBundle }): void;
+    openEditor(target?: string | { draft: TrackBundle } | { publish: string }): void;
   };
   scores: Array<{ name: string; best: number; current: number; multiplier: number }>;
   hud: {

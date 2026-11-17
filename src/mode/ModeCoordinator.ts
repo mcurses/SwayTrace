@@ -24,7 +24,7 @@ export interface ModeCoordinatorCallbacks {
 
 /** What the editor opens on. A draft (template, copy of a built-in) is not stored until saved. */
 export type EditorOpenRequest =
-  | { kind: "stored"; trackId: string }
+  | { kind: "stored"; trackId: string; /** S63.9 — open the publish dialog once the track is open. */ publish?: boolean }
   | { kind: "draft"; bundle: TrackBundle };
 
 /** The part of the editor the coordinator drives (EditorManager implements it; tests fake it). */
@@ -44,6 +44,8 @@ export interface EditorHandle {
   /** E63.5 — drop the stored draft. */
   clearDraft(): void;
   showMessage(text: string): void;
+  /** S63.9 — open the publish dialog (after the restore question, if one is open). */
+  openPublish(): void;
 }
 
 export interface ModeCoordinatorOptions {
@@ -191,6 +193,7 @@ export class ModeCoordinator {
     }
     this.modeManager.enterBuildMode();
     this.editor.offerDraft();
+    if (request?.kind === "stored" && request.publish) this.editor.openPublish();
   }
 
   /** Exit button (and toggle): leave at once, or ask when unsaved work would be lost. */

@@ -16,10 +16,11 @@ import {IconSearch, IconDownload} from '@tabler/icons-react';
 import TrackData from '../components/Playfield/TrackData';
 import {Integrations} from '../editor/Integrations';
 import {Serializer} from '../editor/Serializer';
-import {publishSharedTrack, listSharedTracksResult, fetchSharedTrack, localIdForShared, SharedTrackListItem} from '../net/TrackSharingClient';
+import {listSharedTracksResult, fetchSharedTrack, localIdForShared, SharedTrackListItem} from '../net/TrackSharingClient';
 import {getTrackThumb, clearThumbnailCache} from './trackThumbnails';
 import {ToolbarActionId, TrackActionId, openNewTrack} from './trackManagerActions';
 import {NewTrackDialog, NewTrackPick} from './components/NewTrackDialog';
+import {ReportTrackDialog} from './components/ReportTrackDialog';
 import {bundleFromBuiltinTrack} from '../editor/trackTemplates';
 import type {TrackBundle} from '../editor/EditorState';
 import TrackManagerToolbar from './components/TrackManagerToolbar';
@@ -34,7 +35,8 @@ interface TrackManagerProps {
     actions: {
         loadTrack: (name: string) => void;
         // E63.2 — a draft opens unsaved (new track, copy of a built-in).
-        openEditor: (target?: string | { draft: TrackBundle }) => void;
+        // S63.9 — `{ publish }` opens the stored track with the publish dialog.
+        openEditor: (target?: string | { draft: TrackBundle } | { publish: string }) => void;
     };
 }
 
@@ -78,6 +80,8 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
     // tracks; 'server' shows the Browse-server panel which auto-fetches
     // on first visit and exposes a Refresh button.
     const [activeTab, setActiveTab] = useState<string>('local');
+    // S63.9 — the community track being reported (null = dialog closed).
+    const [reporting, setReporting] = useState<{ id: string; name: string } | null>(null);
 
 
     // Load tracks data on mount (the menu mounts this tab lazily).
@@ -364,41 +368,15 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
         onClose();
     }
 
-    async function handleShare(target: TrackRow) {
+    /**
+     * S63.9 — Publish opens the track in the editor with the publish dialog,
+     * so both ways to publish share one flow and one wording (sign-in,
+     * saving first, moderation, updating the earlier upload).
+     */
+    function handleShare(target: TrackRow) {
         if (target.type !== 'custom') return;
-
-        try {
-            const bundle = Integrations.getCustomTrackBundle(target.id);
-            if (!bundle) throw new Error('Track bundle not found');
-
-            const result = await publishSharedTrack(bundle);
-            if (!result) {
-                showNotification('error', 'Failed to publish — is the server running?');
-                return;
-            }
-            // E30.4 — server returns {id: '', url: '', reason} on a P090
-            // validation failure. Surface the reason verbatim so the
-            // user sees "centerPath length > 2000" etc.
-            if (result.id === '' && result.reason) {
-                showNotification('error', `Publish rejected: ${result.reason}`);
-                return;
-            }
-
-            const shareUrl = `${location.origin}/?track=${result.id}`;
-            try {
-                await navigator.clipboard.writeText(shareUrl);
-                showNotification('success', `Published! URL copied: ${shareUrl}`);
-            } catch {
-                // Clipboard can fail on insecure origins; still show the URL.
-                showNotification('success', `Published at ${shareUrl}`);
-            }
-            // E30.4 — refresh the Browse-server cache so the newly
-            // published track shows up next time the tab is opened.
-            setCommunity([]);
-        } catch (error) {
-            console.error('Failed to share track:', error);
-            showNotification('error', 'Failed to share track');
-        }
+        actions.openEditor({ publish: target.id });
+        onClose();
     }
 
     /** E63.2 — the chosen start opens in the editor; it is stored only when the creator saves. */
@@ -433,7 +411,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
             case 'edit': handleOpenInEditor(track); break;
             case 'rename': setDialog({kind: 'rename', id: track.id, displayName: track.displayName}); break;
             case 'duplicate': void handleDuplicate(track); break;
-            case 'publish': void handleShare(track); break;
+            case 'publish': handleShare(track); break;
             case 'export': void handleExport(track); break;
             case 'delete': setDialog({kind: 'delete', id: track.id, displayName: track.displayName}); break;
         }
@@ -515,7 +493,22 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                                             {item.createdAt ? new Date(item.createdAt).toLocaleString() : ''}
                                         </Text>
                                     </Stack>
-                                    <Badge size="sm" color="grape">community</Badge>
+                                    <Group gap="xs" wrap="nowrap">
+                                        <Badge size="sm" color="grape">community</Badge>
+                                        <Button
+                                            size="compact-xs"
+                                            variant="subtle"
+                                            color="red"
+                                            data-testid="community-report"
+                                            title="Tell the moderators something is wrong with this track"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setReporting({id: item.id, name: item.name});
+                                            }}
+                                        >
+                                            Report
+                                        </Button>
+                                    </Group>
                                 </Group>
                             </Card>
                         ))}
@@ -577,6 +570,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                 </Tabs.Panel>
             </Tabs>
 
+            <ReportTrackDialog track={reporting} onClose={() => setReporting(null)}/>
             <NewTrackDialog
                 opened={newTrackOpen}
                 builtins={tracks.filter(t => t.type === 'builtin').map(t => ({ id: t.id, displayName: t.displayName }))}

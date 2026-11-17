@@ -114,6 +114,8 @@ export interface IEditorChrome {
     setBridgeWizard(info: { nodeCount: number; defaultLayer: number } | null): void;
     // E63.5 — offer unsaved work from an earlier session (null closes the question).
     setDraftPrompt(info: { trackName: string; savedAt: number } | null): void;
+    // S63.9 — the publish dialog's state (null closes it).
+    setPublishDialog(state: import('./trackPublish').PublishDialogState | null): void;
     show(): void;
     hide(): void;
     destroy(): void;
@@ -150,6 +152,11 @@ export interface EditorUICallbacks {
     onMakeBridge: () => void;
     // E63.5 — answer to the restore question.
     onDraftChoice: (choice: 'restore' | 'discard') => void;
+    // S63.9 — Publish in the action bar, and the publish dialog's buttons.
+    onPublish: () => void;
+    onPublishConfirm: () => void;
+    onPublishSignIn: (provider: string) => void;
+    onPublishClose: () => void;
     onSave: () => void;
     onExport: () => void;
     onImport: (file: File) => void;

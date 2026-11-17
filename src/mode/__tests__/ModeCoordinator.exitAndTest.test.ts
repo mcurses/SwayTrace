@@ -44,8 +44,11 @@ class FakeEditor implements EditorHandle {
     showMessage(text: string): void { this.messages.push(text); }
     offers = 0;
     draftCleared = 0;
-    offerDraft(): void { this.offers++; }
+    offerDraft(): void { this.offers++; this.calls.push('offerDraft'); }
     clearDraft(): void { this.draftCleared++; }
+    calls: string[] = [];
+    publishOpened = 0;
+    openPublish(): void { this.publishOpened++; this.calls.push('publish'); }
 }
 
 describe('leaving the editor and test driving (E63.6)', () => {
@@ -298,6 +301,26 @@ describe('leaving the editor and test driving (E63.6)', () => {
             editor.dirty = true;
             coordinator.exitEditor('stay');
             expect(editor.draftCleared).toBe(0);
+        });
+    });
+
+    describe('open on a track to publish it (S63.9)', () => {
+        it('loads the stored track and opens the publish dialog after the draft offer', () => {
+            coordinator.openEditor({ kind: 'stored', trackId: 'custom_a', publish: true });
+            expect(isBuild()).toBe(true);
+            expect(editor.loads).toEqual(['custom_a']);
+            expect(editor.calls).toEqual(['offerDraft', 'publish']);
+        });
+
+        it('a plain open does not open the publish dialog', () => {
+            coordinator.openEditor({ kind: 'stored', trackId: 'custom_a' });
+            expect(editor.publishOpened).toBe(0);
+        });
+
+        it('while already editing, the open work stays and nothing is published', () => {
+            coordinator.openEditor();
+            coordinator.openEditor({ kind: 'stored', trackId: 'custom_b', publish: true });
+            expect(editor.publishOpened).toBe(0);
         });
     });
 });

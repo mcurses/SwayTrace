@@ -112,11 +112,11 @@ A centerline always closes itself, so an "open loop" cannot happen (see NOTES).
 ### S63.9 — Publishing happens in the editor and is honest about what follows
 
 **ACs:**
-- [ ] Publish is available in the editor; a creator who is not signed in is led through sign-in
+- [x] Publish is available in the editor; a creator who is not signed in is led through sign-in
       and returned to the same track.
-- [ ] After publishing the creator reads that the track waits for moderation; publishing the
+- [x] After publishing the creator reads that the track waits for moderation; publishing the
       same track again updates the published one instead of creating a second.
-- [ ] A community track has a Report action that reaches the moderation list.
+- [x] A community track has a Report action that reaches the moderation list.
 
 ### S63.10 — An editor journey is checked in the browser
 

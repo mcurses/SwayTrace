@@ -165,3 +165,37 @@
   because it belongs to the selection, not to the settings.
 - Not verifiable without a browser: how the bar looks with the switch, and the reload round trip.
 
+## S63.9 — publishing from the editor, with moderation said plainly (2026-11-17)
+
+- What decides "same track" on the server: `POST /tracks` updates in place only when the upload names
+  the earlier server id (`previousSharedId`) and that track belongs to the caller's account; another
+  account's id is refused (403). The client never sent that id, so every publish made a new upload.
+  The server needed no change for this: a test now proves an update keeps the id, leaves one track in
+  "mine", and sends it back to review.
+- The client remembers, per local track, which server id it was published as and by which account
+  (`publishedTracks.v1` in the browser, apart from track storage; `src/editor/publishedLinks.ts`). It
+  sends that id only for the same account. A track downloaded from the server (`shared_<id>`) sends its
+  own id; the server decides whose it is and a refusal says to save an own copy first. The note lives in
+  one browser: publishing the same track from another browser still makes a second upload.
+- Publish sits in the editor's action bar and opens an app dialog (`PublishDialog.tsx`); the steps and
+  words are `PublishController` / `publishDialogText` in `src/editor/trackPublish.ts`. A track that
+  cannot be driven is refused with the `drivableRefusal` reason. An unreachable server is said as such.
+- Unsaved changes: the dialog says "Your unsaved changes are saved first." and the button reads "Save
+  and publish". What is sent is the stored track.
+- Sign-in: the redirect only returns to the site's root, so before leaving the editor saves unsaved
+  changes (the dialog says so) and notes the track (`publishAfterSignIn.v1`, 30 minutes). A page that
+  comes back from sign-in (token or sign-in error in the URL) reopens that track in the editor with the
+  publish dialog; the creator presses Publish once more. Any page load drops the note. The server's
+  return-URL rule is unchanged.
+- After publishing the dialog says the track waits for a moderator before it shows in the community list
+  and that the direct link works now, with the link and a Copy button. A re-publish says the published
+  one is updated and waits for a moderator again. Server refusals are shown as "The server did not
+  accept the track: <reason>".
+- The track manager's "Publish to the server" now opens the editor on that track with the same dialog.
+- Report: each card in "Browse server" has a Report button; an app dialog asks, then says what the
+  server answered (reported, reported before, not signed in with sign-in buttons, own track, gone,
+  refused with the reason, unreachable). The server's report answer gained `alreadyReported` (a repeat
+  from the same account already did not count; now it says so).
+- Not verifiable without a browser and a real Discord app: the round trip through the provider, the
+  editor reopening after it, how the dialogs look, and the clipboard copy.
+

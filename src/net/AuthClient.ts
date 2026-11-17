@@ -86,6 +86,21 @@ export async function fetchMe(): Promise<AccountInfo | null> {
     }
 }
 
+/**
+ * S63.9 — like fetchMe, but tells "not signed in" (reachable, no account)
+ * apart from "the server did not answer".
+ */
+export async function fetchMeResult(): Promise<{ reachable: boolean; account: AccountInfo | null }> {
+    try {
+        const res = await fetch(`${resolveBaseUrl()}/auth/me`, { headers: authHeaders() });
+        if (!res.ok) return { reachable: false, account: null };
+        const body = await res.json() as { account: AccountInfo | null };
+        return { reachable: true, account: body.account ?? null };
+    } catch {
+        return { reachable: false, account: null };
+    }
+}
+
 export function loginUrl(provider: string): string {
     const origin = typeof location !== 'undefined' ? location.origin : '';
     return `${resolveBaseUrl()}/auth/${provider}?return=${encodeURIComponent(origin)}`;

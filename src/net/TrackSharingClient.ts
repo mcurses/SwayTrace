@@ -57,10 +57,22 @@ export async function fetchSharedTrack(serverId: string): Promise<TrackBundle | 
     }
 }
 
+/**
+ * What the server answered to an upload. A refusal has `id: ''`, the
+ * server's `reason`, and (S63.9) the HTTP status, so a 401 can lead to sign-in.
+ */
+export interface PublishResponse {
+    id: string;
+    url: string;
+    status?: string;
+    reason?: string;
+    httpStatus?: number;
+}
+
 export async function publishSharedTrack(
     bundle: TrackBundle,
     options: { previousSharedId?: string } = {},
-): Promise<{ id: string; url: string; status?: string; reason?: string } | null> {
+): Promise<PublishResponse | null> {
     try {
         // E30.2 — stamp the publisher's per-tab sessionId so the
         // server can store + surface author attribution.
@@ -82,7 +94,7 @@ export async function publishSharedTrack(
             // a useful toast instead of a generic failure.
             try {
                 const body = await res.json() as { reason?: string };
-                return { id: '', url: '', reason: body?.reason ?? `HTTP ${res.status}` };
+                return { id: '', url: '', reason: body?.reason ?? `HTTP ${res.status}`, httpStatus: res.status };
             } catch {
                 return null;
             }
@@ -136,23 +148,35 @@ export async function listSharedTracks(options: { mine?: boolean } = {}): Promis
     return result.ok ? result.items : [];
 }
 
+/** S63.9 — what came of a report, one case per server answer. */
+export type ReportOutcome =
+    | { kind: 'reported'; alreadyReported: boolean; quarantined: boolean }
+    | { kind: 'sign-in' }
+    | { kind: 'own-track' }
+    | { kind: 'gone' }
+    | { kind: 'failed'; reason: string }
+    | { kind: 'unreachable' };
+
 /** E56.3 — report a community track (signed-in players only). */
-export async function reportSharedTrack(serverId: string): Promise<{ ok: boolean; reason?: string }> {
+export async function reportSharedTrack(serverId: string): Promise<ReportOutcome> {
+    let res: Response;
     try {
-        const res = await fetch(`${resolveBaseUrl()}/tracks/${encodeURIComponent(serverId)}/report`, {
+        res = await fetch(`${resolveBaseUrl()}/tracks/${encodeURIComponent(serverId)}/report`, {
             method: 'POST',
             headers: authHeaders(),
         });
-        if (!res.ok) {
-            try {
-                const body = await res.json() as { reason?: string };
-                return { ok: false, reason: body?.reason ?? `HTTP ${res.status}` };
-            } catch {
-                return { ok: false, reason: `HTTP ${res.status}` };
-            }
-        }
-        return { ok: true };
     } catch {
-        return { ok: false, reason: 'network error' };
+        return { kind: 'unreachable' };
     }
+    let body: { reason?: string; alreadyReported?: boolean; quarantined?: boolean } = {};
+    try {
+        body = (await res.json()) as typeof body;
+    } catch { /* an answer without a body is judged by its status */ }
+    if (res.ok) {
+        return { kind: 'reported', alreadyReported: body.alreadyReported === true, quarantined: body.quarantined === true };
+    }
+    if (res.status === 401) return { kind: 'sign-in' };
+    if (res.status === 404) return { kind: 'gone' };
+    if (res.status === 400 && /own track/i.test(body.reason ?? '')) return { kind: 'own-track' };
+    return { kind: 'failed', reason: body.reason ?? `HTTP ${res.status}` };
 }

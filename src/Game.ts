@@ -18,6 +18,7 @@ import { RoomController } from "./net/RoomController";
 import { RaceController } from "./race/RaceController";
 import { carForPolicy } from "./race/carPolicy";
 import { bootstrapAuthFromUrl, fetchMe } from "./net/AuthClient";
+import { trackToPublishOnBoot } from "./editor/publishedLinks";
 import type { RoomSummary } from "./net/SessionClient";
 import { VisualEffectsController } from "./render/VisualEffectsController";
 import { PlayerManager } from "./players/PlayerManager";
@@ -652,8 +653,9 @@ class Game {
                 openEditor: (target) => {
                     this.modeCoordinator?.openEditor(
                         typeof target === 'string' ? { kind: 'stored', trackId: target }
-                            : target ? { kind: 'draft', bundle: target.draft }
-                                : undefined,
+                            : target && 'publish' in target ? { kind: 'stored', trackId: target.publish, publish: true }
+                                : target && 'draft' in target ? { kind: 'draft', bundle: target.draft }
+                                    : undefined,
                     );
                 },
             },
@@ -714,6 +716,18 @@ class Game {
 
         // Then load the track
         this.loadTrack(this.session.trackName);
+
+        // S63.9 — back from the sign-in that Publish started: reopen that
+        // track in the editor with the publish dialog. Nothing is published
+        // until the creator presses Publish there.
+        const publishTrackId = trackToPublishOnBoot({
+            getItem: (k) => window.localStorage.getItem(k),
+            setItem: (k, v) => window.localStorage.setItem(k, v),
+            removeItem: (k) => window.localStorage.removeItem(k),
+        }, authBoot, Date.now());
+        if (publishTrackId) {
+            this.modeCoordinator?.openEditor({ kind: 'stored', trackId: publishTrackId, publish: true });
+        }
 
         // P099 — `?time=HHMM` URL pin. Done after loadTrack so the
         // first frame already reflects the requested time-of-day

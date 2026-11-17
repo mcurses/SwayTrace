@@ -23,6 +23,7 @@ import {
     IconUpload,
     IconDeviceFloppy,
     IconDoorExit,
+    IconWorldUpload,
 } from '@tabler/icons-react';
 import { EditorTool, EditorUICallbacks, TOOL_HOTKEYS } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
@@ -37,6 +38,7 @@ import { ModelImportModal, ModelImportSeed } from './ModelImportModal';
 import { ExitEditorDialog } from './ExitEditorDialog';
 import { TrackIssuesList } from './TrackIssuesList';
 import { RestoreDraftDialog } from './RestoreDraftDialog';
+import { PublishDialog } from './PublishDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { BridgeWizardDialog } from './BridgeWizardDialog';
 import { isControlShown } from './advancedSettings';
@@ -154,6 +156,12 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
                 onCancel={props.callbacks.onBridgeWizardCancel}
             />
             <RestoreDraftDialog info={props.state.draftPrompt ?? null} onChoice={props.callbacks.onDraftChoice} />
+            <PublishDialog
+                state={props.state.publishDialog ?? null}
+                onConfirm={props.callbacks.onPublishConfirm}
+                onSignIn={props.callbacks.onPublishSignIn}
+                onClose={props.callbacks.onPublishClose}
+            />
             <ModelImportModal
                 opened={props.state.modelImport.open}
                 seed={props.state.modelImport.seed}
@@ -244,6 +252,16 @@ export function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport, onS
                         Save
                     </Button>
                 </Indicator>
+                <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<IconWorldUpload size={14} />}
+                    onClick={callbacks.onPublish}
+                    data-testid="editor-publish"
+                    title="Share this track with the community (a moderator checks it first)"
+                >
+                    Publish
+                </Button>
                 <Tooltip label="Undo (Cmd+Z)">
                     <ActionIcon
                         variant="default"

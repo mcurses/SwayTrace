@@ -27,6 +27,9 @@ import { Serializer } from '../editor/Serializer';
 import { DraftStorage, EditorDraft, draftForOpening, readDraft } from '../editor/editorDraft';
 import { DraftAutosave } from '../editor/draftAutosave';
 import { isEmptyTrackBundle } from '../editor/bundleContent';
+import { PublishController } from '../editor/trackPublish';
+import { fetchMeResult, fetchProviders, loginUrl } from '../net/AuthClient';
+import { publishSharedTrack } from '../net/TrackSharingClient';
 import { ExitSituation, shouldWarnBeforeUnload } from './editorExit';
 import { Integrations } from '../editor/Integrations';
 import { getGlobalLight, resolveLight, setGlobalLight } from '../editor/lightStore';
@@ -128,6 +131,35 @@ export class EditorManager {
     // E63.5 — draft autosave (timer runs only while the editor is shown) and
     // the draft that is waiting for the creator's answer, if any.
     private pendingDraft: EditorDraft | null = null;
+    // S63.9 — Publish asked while the draft question was open; opens once it is answered.
+    private publishAfterDraft = false;
+    // S63.9 — the publish dialog's flow (sign-in, save first, update the earlier upload).
+    private publisher = new PublishController(
+        {
+            workingBundle: () => this.getWorkingBundle(),
+            needsSave: () => {
+                const working = this.getWorkingBundle();
+                return !!working && (this.computeDirty() || this.config.deps.Serializer.loadFromLocalStorage(working.id) === null);
+            },
+            save: () => {
+                if (!this.saveCurrent()) return null;
+                const saved = this.getWorkingBundle();
+                return saved ? this.config.deps.Serializer.loadFromLocalStorage(saved.id) : null;
+            },
+            storedBundle: (id) => this.config.deps.Serializer.loadFromLocalStorage(id),
+        },
+        {
+            whoAmI: () => fetchMeResult(),
+            providers: () => fetchProviders(),
+            publish: (bundle, options) => publishSharedTrack(bundle, options),
+            storage: browserDraftStorage(),
+            get origin(): string { return window.location.origin; },
+            loginUrl: (provider) => loginUrl(provider),
+            navigate: (url) => window.location.assign(url),
+            now: () => Date.now(),
+        },
+        (state) => this.editorUI?.setPublishDialog(state),
+    );
     private draftAutosave = new DraftAutosave({
         store: browserDraftStorage(),
         getUpdatedAt: () => this.editorState?.updatedAt ?? null,
@@ -369,6 +401,10 @@ export class EditorManager {
             onExit: () => this.config.callbacks?.onRequestExit?.(),
             onExitChoice: (choice) => this.config.callbacks?.onExitChoice?.(choice),
             onDraftChoice: (choice) => this.answerDraftPrompt(choice),
+            onPublish: () => this.openPublish(),
+            onPublishConfirm: () => { void this.publisher.confirmPublish(); },
+            onPublishSignIn: (provider) => this.publisher.signIn(provider),
+            onPublishClose: () => this.publisher.close(),
             onBridgeWizardSubmit: (options) => this.buildBridge(options),
             onBridgeWizardCancel: () => this.closeBridgeWizard(),
             onMakeBridge: () => this.openBridgeWizard(true),
@@ -918,6 +954,8 @@ export class EditorManager {
         this.draftAutosave.stop();
         window.removeEventListener('beforeunload', this.onBeforeUnload);
         this.pendingDraft = null;
+        this.publishAfterDraft = false;
+        this.publisher.close();
         this.bridgeWizardOpen = false;
     }
 
@@ -984,13 +1022,28 @@ export class EditorManager {
         this.editorUI.setDraftPrompt({ trackName: offer.bundle.name, savedAt: offer.savedAt });
     }
 
+    /**
+     * S63.9 — open the publish dialog. When the restore question is still
+     * open, it opens right after that is answered.
+     */
+    public openPublish(): void {
+        if (this.pendingDraft) {
+            this.publishAfterDraft = true;
+            return;
+        }
+        void this.publisher.open();
+    }
+
     private answerDraftPrompt(choice: 'restore' | 'discard'): void {
         const draft = this.pendingDraft;
         this.pendingDraft = null;
         this.editorUI?.setDraftPrompt(null);
+        const publishNext = this.publishAfterDraft;
+        this.publishAfterDraft = false;
         if (!draft) return;
         if (choice === 'discard') {
             this.draftAutosave.clear();
+            if (publishNext) this.openPublish();
             return;
         }
         // The draft becomes the working copy, marked as unsaved.
@@ -999,6 +1052,7 @@ export class EditorManager {
         this.selectedNodeIds = new Set();
         this.selectedHandle = null;
         this.rerenderRequested = true;
+        if (publishNext) this.openPublish();
     }
 
     /** E63.5 — drop the stored draft (after a save, or when the editor is left). Never one that still waits for an answer. */
