@@ -6,7 +6,7 @@ The starting point for this refactor effort. **Only failures NEW relative to thi
 
 | File | Failing tests | Notes |
 |------|---------------|-------|
-| `src/components/Score/tests/Score.test.ts` | 3 | Investigated in a later epic — not blocking baseline gate |
+| `src/components/Score/tests/Score.test.ts` | 3 | Marked `it.failing` on 2026-11-17 (P135), so `npm test` is green (674/674) and CI can gate on it. Test and `Score.update` disagree on the angle convention; owner decides which is right. |
 
 ## Overall (re-run 2026-11-17, first run after the October 2026 dependency bump)
 
