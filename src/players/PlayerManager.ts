@@ -39,7 +39,6 @@ export class PlayerManager {
     private localPlayer: Player | null = null;
     private lapCounter: LapCounter | null = null;
     private currentLapTrace: Array<{x: number, y: number}> = [];
-    private lastCompletedTrace: Array<{x: number, y: number}> | null = null;
 
     // E29.6 — last meta payload received per remote id; probe helper.
     private lastRemoteMeta: Map<string, any> = new Map();
@@ -275,7 +274,12 @@ export class PlayerManager {
 
             // Set best lap from storage if available
             if (this.localPlayer) {
-                const bestMs = this.loadBestMs(track.name || 'unknown', this.localPlayer.id);
+                // Track.name is only set in the Track constructor and goes stale on
+                // every later loadTrack (one Track instance is reused), so the
+                // explicit trackName wins; otherwise the HUD best and the delta
+                // popups showed the FIRST track's best lap after a switch.
+                const bestKey = options?.trackName || track.name || 'unknown';
+                const bestMs = this.loadBestMs(bestKey, this.localPlayer.id);
                 if (bestMs !== null) {
                     this.lapCounter.setBestLap(bestMs);
                 }
@@ -286,7 +290,6 @@ export class PlayerManager {
 
         // Reset lap trace for new track
         this.currentLapTrace = [];
-        this.lastCompletedTrace = null;
     }
 
     updateScoresForUI(): ScoreData[] {
@@ -330,17 +333,15 @@ export class PlayerManager {
                 const prevBestMs = this.loadBestMs(trackName, this.localPlayer.id);
                 
                 if (prevBestMs === null || ms < prevBestMs) {
-                    // Use last completed trace or current trace snapshot
-                    const traceToSave = this.lastCompletedTrace || [...this.currentLapTrace];
-                    const downsampledPath = this.downsample(traceToSave);
+                    // The ghost path must be the lap that just finished. (It used to
+                    // prefer the PREVIOUS lap's trace, so from lap 2 on a new best
+                    // stored last lap's line under this lap's time.)
+                    const downsampledPath = this.downsample(this.currentLapTrace);
                     this.saveBest(trackName, this.localPlayer.id, ms, downsampledPath);
                     
                     // Update lap counter with new best
                     this.lapCounter.setBestLap(ms);
                 }
-                
-                // Store completed trace for potential next lap
-                this.lastCompletedTrace = [...this.currentLapTrace];
             }
             
             // Reset trace for new lap
