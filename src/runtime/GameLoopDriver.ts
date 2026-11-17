@@ -144,6 +144,11 @@ export class GameLoopDriver {
             }
         }
 
+        // E61.4 — tell the UI about every finished lap (time, previous best).
+        if (lapRes?.lapCompleted && lapRes.lastLapMs != null) {
+            g.eventBus?.emit('lap:finished', { lapMs: lapRes.lastLapMs, prevBestMs: lapRes.prevBestLapMs ?? null });
+        }
+
         // Lap completion popup
         if (lapRes?.lapCompleted && lapRes.lastLapMs != null && lapRes.prevBestLapMs != null) {
             const deltaMs = lapRes.lastLapMs - lapRes.prevBestLapMs;

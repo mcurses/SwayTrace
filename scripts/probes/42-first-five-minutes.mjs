@@ -79,6 +79,9 @@ export async function run({ outDir, browser }) {
         pass = check('F1 corner button says Menu', !!badge && badge.includes('Menu'), badge ?? 'missing') && pass;
         await page.screenshot({ path: path.join(subdir, '1-first-visit.png') });
 
+        const goal = await textOf(page, 'lap-goal-prompt');
+        pass = check('F1 a prompt says what to do before the first lap', !!goal && /start line/i.test(goal), goal ?? 'missing') && pass;
+
         const moved = await drivesOn(page);
         pass = check('F1 car drives with the card up', moved) && pass;
         const gone = await pollPage(page, () =>
@@ -146,6 +149,50 @@ export async function run({ outDir, browser }) {
         const cleared = await pollPage(page, () =>
             (document.querySelector('[data-testid="connection-status"]') ? null : true), 40000, undefined, 250);
         pass = check('F3 notice clears when the server is back', !!cleared) && pass;
+        await ctx.close();
+    }
+
+    // ---- F4: what a finished lap looks like (desktop and phone) ----
+    // The lap itself is announced on the game's own event bus here; that
+    // the loop announces real laps is covered by the jest suite.
+    for (const [name, opts] of [
+        ['desktop', { viewport }],
+        ['phone', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }],
+    ]) {
+        const ctx = await browser.newContext(opts);
+        const page = await ctx.newPage();
+        await page.goto('http://localhost:9000', { waitUntil: 'domcontentloaded' });
+        await ready(page);
+        await page.evaluate(() => {
+            try { localStorage.setItem('swaytrace.controlsSeen.v1', '1'); } catch { /* ignore */ }
+        });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await ready(page);
+        await new Promise(r => setTimeout(r, 600));
+        const prompt = await textOf(page, 'lap-goal-prompt');
+        pass = check(`F4 ${name}: prompt before the first lap`, !!prompt, prompt ?? 'missing') && pass;
+        await page.screenshot({ path: path.join(subdir, `4-${name}-prompt.png`) });
+
+        await page.evaluate(() => window.__SWAYTRACE_AGENT__.game.eventBus.emit(
+            'lap:finished', { lapMs: 62250, prevBestMs: 61500 }));
+        const slower = await pollPage(page, () =>
+            document.querySelector('[data-testid="lap-result"]')?.textContent ?? null, 2000);
+        pass = check(`F4 ${name}: a lap shows its time and the gap to the best`,
+            !!slower && slower.includes('1:02.250') && slower.includes('+0.750'), slower ?? 'missing') && pass;
+        await page.screenshot({ path: path.join(subdir, `4-${name}-lap.png`) });
+
+        await page.evaluate(() => window.__SWAYTRACE_AGENT__.game.eventBus.emit(
+            'lap:finished', { lapMs: 60000, prevBestMs: 61500 }));
+        const best = await pollPage(page, () => {
+            const el = document.querySelector('[data-testid="lap-result"]');
+            return el?.getAttribute('data-best') === 'true' ? el.textContent : null;
+        }, 2000);
+        pass = check(`F4 ${name}: a best lap is marked as one`, !!best && /new best lap/i.test(best), best ?? 'missing') && pass;
+        await new Promise(r => setTimeout(r, 700));
+        await page.screenshot({ path: path.join(subdir, `4-${name}-best-lap.png`) });
+        const goneAgain = await pollPage(page, () =>
+            (document.querySelector('[data-testid="lap-result"]') ? null : true), 6000);
+        pass = check(`F4 ${name}: the result leaves on its own`, !!goneAgain) && pass;
         await ctx.close();
     }
 

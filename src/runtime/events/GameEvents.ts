@@ -11,6 +11,8 @@ export interface GameEvents {
   "ui:openMenu": { tab?: string } | void;
   // E61.2 — reopen the controls card (menu button).
   "ui:showControls": void;
+  // E61.4 — the local player finished a timed lap.
+  "lap:finished": { lapMs: number; prevBestMs: number | null };
   "ui:openTrackManager": { trackId?: string; source?: string } | void;
   "ui:closeTrackManager": void;
   "editor:requestPlay": void;

@@ -60,9 +60,9 @@ sequence, bit for bit. It must be green before and after every story.
 ### S61.4 — Solo play has a goal
 
 **ACs:**
-- [ ] Before the first lap on a track, a short prompt says what to do (drive a lap; cross the start line).
-- [ ] Finishing a lap shows the lap time and the difference to the best lap.
-- [ ] A new best lap is celebrated visibly.
+- [x] Before the first lap on a track, a short prompt says what to do (drive a lap; cross the start line).
+- [x] Finishing a lap shows the lap time and the difference to the best lap.
+- [x] A new best lap is celebrated visibly.
 
 ### S61.5 — Multiplayer says what happened
 

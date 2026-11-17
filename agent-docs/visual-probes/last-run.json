@@ -1,17 +1,11 @@
 {
-  "at": "2026-07-07T11:55:26.050Z",
+  "at": "2026-11-17T11:24:22.447Z",
   "results": [
     {
-      "name": "37-accounts-upload",
+      "name": "42-first-five-minutes",
       "pass": true,
-      "message": "5/5 assertions passed",
-      "durationMs": 3618
-    },
-    {
-      "name": "38-main-menu",
-      "pass": true,
-      "message": "6/6 assertions passed",
-      "durationMs": 2771
+      "message": "\n    ok  F1 page title is SwayTrace (SwayTrace)\n    ok  F1 controls card shows on first visit\n    ok  F1 card names the real keys\n    ok  F1 corner button says Menu (Menufree driveEsc)\n    ok  F1 a prompt says what to do before the first lap (Cross the start line to start a lap)\n    ok  F1 car drives with the card up\n    ok  F1 first drive key removes the card\n    ok  F1 card stays away after reload\n    ok  F1 menu Controls button brings the card back\n    ok  F2 there really is no connection\n    ok  F2 car drives with no server\n    ok  F2 the page says it is offline (Offline: you can keep driving solo. Reconnecting… (try 2))\n    ok  F3 connected at the start\n    ok  F3 the connection is down\n    ok  F3 car keeps driving while offline\n    ok  F3 offline notice shows (Offline: you can keep driving solo. Reconnecting…)\n    ok  F3 notice clears when the server is back\n    ok  F4 desktop: prompt before the first lap (Cross the start line to start a lap)\n    ok  F4 desktop: a lap shows its time and the gap to the best (Lap1:02.250+0.750s to best)\n    ok  F4 desktop: a best lap is marked as one (★ New best lap1:00.000-1.500s to best)\n    ok  F4 desktop: the result leaves on its own\n    ok  F4 phone: prompt before the first lap (Cross the start line to start a lap)\n    ok  F4 phone: a lap shows its time and the gap to the best (Lap1:02.250+0.750s to best)\n    ok  F4 phone: a best lap is marked as one (★ New best lap1:00.000-1.500s to best)\n    ok  F4 phone: the result leaves on its own",
+      "durationMs": 16395
     }
   ]
 }

@@ -154,6 +154,26 @@ describe('driving feel is pinned (E61.3 guard rail)', () => {
         expect(Math.hypot(last[0] - 1000, last[1] - 1000)).toBeGreaterThan(2000);
     });
 
+    it('a finished lap is announced to the UI with its time and the previous best (E61.4)', () => {
+        const { game } = fakeGame('default', false);
+        const seen: Array<{ type: string; ev: unknown }> = [];
+        const g = game as unknown as Record<string, unknown>;
+        g.eventBus = { emit: (type: string, ev: unknown) => { seen.push({ type, ev }); } };
+        let laps = 0;
+        (game.playerManager as unknown as { updateLapTiming: () => unknown }).updateLapTiming = () => {
+            laps++;
+            if (laps === 2) return { lapCompleted: true, lastLapMs: 61234, prevBestLapMs: null };
+            if (laps === 4) return { lapCompleted: true, lastLapMs: 60000, prevBestLapMs: 61234 };
+            return { lapCompleted: false, lastLapMs: null, prevBestLapMs: null };
+        };
+        const driver = new GameLoopDriver(game as any);
+        for (let i = 0; i < 5; i++) driver.step(STEP_MS);
+        expect(seen.filter((s) => s.type === 'lap:finished').map((s) => s.ev)).toEqual([
+            { lapMs: 61234, prevBestMs: null },
+            { lapMs: 60000, prevBestMs: 61234 },
+        ]);
+    });
+
     it.each(CARS)('%s drives the same path with no server connection', (name) => {
         const offline = drive(name, false);
         expect(offline.samples).toEqual(golden[name].samples);
