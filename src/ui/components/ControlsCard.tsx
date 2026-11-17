@@ -9,7 +9,7 @@ import {
     shouldShowControlsCard,
 } from '../controlsCard';
 import { uiModeOf } from '../uiMode';
-import { tokens } from '../theme';
+import { DISPLAY_FONT, tokens } from '../theme';
 
 /**
  * E61.2 — the first thing a new visitor sees: how to drive, and where
@@ -101,7 +101,7 @@ export default function ControlsCard({ events, device, storage }: ControlsCardPr
                 pointerEvents: 'auto',
             }}
         >
-            <div style={{ fontFamily: 'Orbitron, sans-serif', fontWeight: 700, fontSize: 16, marginBottom: 10 }}>
+            <div style={{ fontFamily: DISPLAY_FONT, fontWeight: 700, fontSize: 16, marginBottom: 10 }}>
                 How to drive
             </div>
             <div style={{ display: 'grid', rowGap: 8 }}>

@@ -50,3 +50,22 @@
   the model-import dialog use `tokens.panelBg` / `tokens.dialogBg` instead of their copies of the literal.
 - No layout changed. Inner dividers in the editor (`#444` lines) and the touch controls' own look were
   left alone.
+
+## S64.2 — one display font (2026-11-17)
+
+- `src/ui/fonts.ts` names the display font once: Orbitron, falling back to SF Mono / Menlo / Consolas /
+  monospace. It has no imports, so the canvas renderer can use it without pulling in React. `theme.ts`
+  re-exports it and makes it Mantine's headings font.
+- Now in the display font: the best-lap number, the lap prompt and lap result, the race countdown, GO!,
+  race clock and the RESULTS heading (they were plain `monospace`), the first-run card title, the touch
+  buttons, the portrait hint, and the titles of track, community and car cards (Mantine `ff="heading"`).
+  Body text, the standings rows, leaderboard and toasts keep their own font (the editor toast's
+  `monospace` is what probe 44 reads to find toasts).
+- Canvas: the checkpoint time popups were `bold 28px sans-serif` built per popup per frame; they now set
+  `ctx.font = POPUP_FONT`, a string built once at module load from the display font. The race clock's
+  CSS font string is likewise a module constant.
+- **Not bundled.** Orbitron still comes from Google Fonts through the existing `<link>` in
+  `src/index.html`; no copy of the font is in the repo or in `node_modules`. The brief allowed the font
+  only if it was local, so nothing new was added and the link was left as it was; offline the stack
+  falls back to the system monospace. Bundling the OFL font file is an owner decision.
+- A test fails if any file under `src/ui` or `src/render` other than `fonts.ts` names Orbitron.

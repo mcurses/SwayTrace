@@ -41,9 +41,9 @@ colours, borders, radii, pills and fonts live today is in `NOTES.md`.
 ### S64.2 — One display font for HUD and results
 
 **ACs:**
-- [ ] One display-font constant; HUD numbers (best lap, race clock, countdown), lap and race result
+- [x] One display-font constant; HUD numbers (best lap, race clock, countdown), lap and race result
       headings, card titles and the first-run card's title use it; body text keeps the UI font.
-- [ ] Canvas-drawn HUD text (score popups) uses the same constant, with its font string built once,
+- [x] Canvas-drawn HUD text (score popups) uses the same constant, with its font string built once,
       not per frame.
 
 ### S64.3 — Cards can be reached and used with the keyboard

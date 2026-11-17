@@ -10,15 +10,9 @@
  */
 import { Badge, Card, createTheme, MantineColorsTuple } from '@mantine/core';
 
-/**
- * The game's display font, for HUD numbers, result headings and card titles.
- * Orbitron is loaded by `index.html`; the stack falls back to a monospace
- * family when it is not available. Body text stays the UI font.
- */
-export const DISPLAY_FONT = "'Orbitron', 'SF Mono', 'Menlo', 'Consolas', monospace";
+import { DISPLAY_FONT } from './fonts';
 
-/** Mantine's UI font, for hand-styled body text. */
-export const UI_FONT = 'var(--mantine-font-family)';
+export { DISPLAY_FONT, UI_FONT } from './fonts';
 
 /**
  * Mantine's dark palette with a slight blue tint, so Mantine surfaces (menu,

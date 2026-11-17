@@ -62,7 +62,7 @@ export default function GarageSection({ session, carTypes, actions, lockedCar }:
                                 >
                                     <Stack gap={4}>
                                         <Group justify="space-between">
-                                            <Text size="sm" fw={600}>{name}</Text>
+                                            <Text size="sm" fw={600} ff="heading">{name}</Text>
                                             {selected && <Pill tone="good">driving</Pill>}
                                         </Group>
                                         <Text size="xs" c="dimmed">speed</Text>

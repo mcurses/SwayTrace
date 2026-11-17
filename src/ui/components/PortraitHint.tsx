@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { DISPLAY_FONT } from '../fonts';
 
 /**
  * E42.6 — overlays a "rotate to landscape" hint whenever a touch
@@ -57,7 +58,7 @@ export default function PortraitHint({ enabled }: PortraitHintProps) {
                 pointerEvents: 'auto',
                 padding: 24,
                 textAlign: 'center',
-                fontFamily: 'Orbitron, sans-serif',
+                fontFamily: DISPLAY_FONT,
             }}
         >
             <div style={{ fontSize: 48, lineHeight: 1 }}>↻</div>

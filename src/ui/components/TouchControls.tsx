@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { InputController } from '../../InputController';
 import { computeJoystick, applyDeadZone, JoystickOutput } from '../../runtime/touch/joystickMath';
+import { DISPLAY_FONT } from '../fonts';
 
 /**
  * P112 — touch controls overlay for mobile racing.
@@ -223,7 +224,7 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                             alignItems: 'center',
                             justifyContent: 'center',
                             color: '#fff',
-                            fontFamily: 'Orbitron, sans-serif',
+                            fontFamily: DISPLAY_FONT,
                             fontWeight: 700,
                             fontSize: 10,
                             letterSpacing: 0.5,
@@ -248,7 +249,7 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                     background: hbDown ? 'rgba(255,90,90,0.85)' : 'rgba(255,90,90,0.35)',
                     border: '2px solid rgba(255,90,90,0.85)',
                     color: '#fff',
-                    fontFamily: 'Orbitron, sans-serif',
+                    fontFamily: DISPLAY_FONT,
                     fontWeight: 700,
                     fontSize: 16,
                     display: 'flex',

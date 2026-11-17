@@ -487,7 +487,7 @@ export function TrackManagerContent({onClose, currentTrack, actions}: TrackManag
                             >
                                 <Group justify="space-between">
                                     <Stack gap={2}>
-                                        <Text fw={500}>{item.name}</Text>
+                                        <Text fw={600} ff="heading">{item.name}</Text>
                                         <Text size="xs" c="dimmed">
                                             {item.authorName ? `by ${item.authorName} · ` : ''}
                                             {item.createdAt ? new Date(item.createdAt).toLocaleString() : ''}

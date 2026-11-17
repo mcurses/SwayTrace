@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { GameEventBus } from '../../runtime/events/GameEvents';
 import { goalPrompt, lapResult, LapFinished, LapHud, LAP_RESULT_MS } from '../soloGoal';
-import { tokens } from '../theme';
+import { DISPLAY_FONT, tokens } from '../theme';
 
 /** The one thing LapGoal needs from the game's event bus. */
 type LapGoalEvents = Pick<GameEventBus, 'on'>;
@@ -17,7 +17,7 @@ interface LapGoalProps {
     initialResult?: LapFinished | null;
 }
 
-const FONT = "'Orbitron', 'SF Mono', 'Menlo', 'Consolas', monospace";
+const FONT = DISPLAY_FONT;
 
 /**
  * E61.4 — top-centre, below the notices. Before the first lap it says

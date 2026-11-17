@@ -1,4 +1,5 @@
 import React from 'react';
+import { DISPLAY_FONT } from '../fonts';
 
 interface BestLapDisplayProps {
     bestLapMs: number | null;
@@ -30,8 +31,8 @@ function formatDelta(ms: number): string {
  * number reads as a primary HUD element rather than competing with
  * driving info.
  *
- * Orbitron is loaded from Google Fonts in index.html; the stack falls
- * back to a monospace family if the network is unavailable. Tabular
+ * DISPLAY_FONT (src/ui/fonts.ts) falls back to a monospace family if
+ * the display face is unavailable. Tabular
  * numerals keep the digits aligned as the milliseconds tick.
  */
 export default function BestLapDisplay(props: BestLapDisplayProps) {
@@ -50,7 +51,7 @@ export default function BestLapDisplay(props: BestLapDisplayProps) {
             // toxic primary HUD element). Dim grey + low alpha + no
             // shadow → ambient info, doesn't compete with driving.
             color: 'rgba(200, 200, 200, 0.38)',
-            fontFamily: "'Orbitron', 'SF Mono', 'Menlo', 'Consolas', monospace",
+            fontFamily: DISPLAY_FONT,
             fontWeight: 500,
             fontSize: '64px',
             lineHeight: 1,

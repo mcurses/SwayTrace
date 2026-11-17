@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { tokens } from '../theme';
+import { DISPLAY_FONT, tokens } from '../theme';
+
+const CLOCK_FONT = `700 26px ${DISPLAY_FONT}`;
 import { GameEventBus } from '../../runtime/events/GameEvents';
 import type { RaceSnapshot, RacePhase } from '../../server/raceMachine';
 
@@ -76,7 +78,7 @@ export default function RaceHUD({ events, getRaceView, localPlayerId, lockedCar 
     const centerStyle: React.CSSProperties = {
         position: 'fixed', left: '50%', top: '38%', transform: 'translate(-50%, -50%)',
         pointerEvents: 'none', textAlign: 'center', zIndex: 1200,
-        fontFamily: 'monospace', color: '#fff',
+        fontFamily: DISPLAY_FONT, color: '#fff',
         textShadow: '0 2px 12px rgba(0,0,0,0.8)',
     };
 
@@ -104,7 +106,7 @@ export default function RaceHUD({ events, getRaceView, localPlayerId, lockedCar 
                     style={{
                         position: 'fixed', left: '50%', top: 8, transform: 'translateX(-50%)',
                         pointerEvents: 'none', zIndex: 1100,
-                        font: '700 26px monospace',
+                        font: CLOCK_FONT,
                         color: view.msUntilPhaseEnd < 30_000 ? '#ff5555' : '#fff',
                         textShadow: '0 1px 6px rgba(0,0,0,0.8)',
                     }}
@@ -160,7 +162,7 @@ export default function RaceHUD({ events, getRaceView, localPlayerId, lockedCar 
                         boxShadow: tokens.shadow,
                     }}
                 >
-                    <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 10, textAlign: 'center' }}>
+                    <div style={{ fontFamily: DISPLAY_FONT, fontSize: 20, fontWeight: 700, marginBottom: 10, textAlign: 'center' }}>
                         RESULTS{lockedCar ? ` — ${lockedCar}` : ''}
                     </div>
                     {snapshot.standings.length === 0 && (

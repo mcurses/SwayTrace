@@ -41,7 +41,7 @@ export default function TrackCard({ id, displayName, type, isCurrent, thumbnail,
                 {thumbnail ? <Image src={thumbnail} height={120} alt={displayName} /> : <Skeleton height={120} />}
             </Card.Section>
             <Group justify="space-between" wrap="nowrap" mt="xs" gap={4}>
-                <Text size="sm" fw={500} lineClamp={1}>{displayName}</Text>
+                <Text size="sm" fw={600} ff="heading" lineClamp={1}>{displayName}</Text>
                 <Menu position="bottom-end" withinPortal>
                     <Menu.Target>
                         <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Actions for ${displayName}`}

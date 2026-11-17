@@ -5,6 +5,10 @@
  * Extracted in E35.2.
  */
 import Player from '../components/Player/Player';
+import { DISPLAY_FONT } from '../ui/fonts';
+
+/** Built once: the popups draw every frame, the string must not be. */
+const POPUP_FONT = `bold 28px ${DISPLAY_FONT}`;
 
 export interface TimeDeltaPopup {
     playerId: string;
@@ -68,8 +72,7 @@ export class PopupRenderer {
             ctx.scale(scale, scale);
             ctx.globalAlpha = opacity;
 
-            const fontSize = 28;
-            ctx.font = `bold ${fontSize}px sans-serif`;
+            ctx.font = POPUP_FONT;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
 
