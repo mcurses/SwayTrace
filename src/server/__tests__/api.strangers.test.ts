@@ -9,6 +9,8 @@ import { ChildProcess, spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import protobuf from 'protobufjs';
+import WebSocket from 'ws';
 import { makeKeyedFetch } from '../testing/keyedFetch';
 
 const PORT = 3094;
@@ -168,5 +170,112 @@ describe('E60.2 session key', () => {
         expect(room).toMatchObject({ name: 'r', hostSessionId: host, currentTrackId: 't1', participantCount: 2 });
         await keyed(`${BASE}/rooms/${roomId}/leave`, json({ sessionId: host }));
         await keyed(`${BASE}/rooms/${roomId}/leave`, json({ sessionId: guest }));
+    });
+});
+
+describe('E60.3 socket identity and server-checked rooms', () => {
+    const WS = `ws://127.0.0.1:${PORT}/ws`;
+    let PlayerState: protobuf.Type;
+
+    beforeAll(async () => {
+        const root = await protobuf.load(join(__dirname, '..', '..', 'assets', 'player.proto'));
+        PlayerState = root.lookupType('PlayerState');
+    });
+
+    interface Peer { ws: WebSocket; id: string; frames: any[] }
+
+    function closeCodeOf(url: string): Promise<number> {
+        return new Promise((resolve) => {
+            const ws = new WebSocket(url);
+            ws.on('close', (code) => resolve(code));
+            ws.on('error', () => { /* close follows */ });
+        });
+    }
+
+    async function peer(id = sid()): Promise<Peer> {
+        const key = await keyed.keyFor(id);
+        const ws = new WebSocket(`${WS}?session=${id}&key=${encodeURIComponent(key)}`);
+        const p: Peer = { ws, id, frames: [] };
+        ws.on('message', (data, isBinary) => {
+            if (!isBinary) return;
+            p.frames.push(PlayerState.toObject(PlayerState.decode(new Uint8Array(data as Buffer))));
+        });
+        await new Promise<void>((resolve, reject) => { ws.on('open', () => resolve()); ws.on('error', reject); });
+        return p;
+    }
+
+    function send(p: Peer, fields: Record<string, unknown>): void {
+        p.ws.send(PlayerState.encode(PlayerState.create(fields)).finish());
+    }
+
+    const settle = () => new Promise((r) => setTimeout(r, 250));
+
+    it('a socket without a valid session id and key is closed with 1008', async () => {
+        const id = sid();
+        await keyed.keyFor(id);
+        expect(await closeCodeOf(WS)).toBe(1008);
+        expect(await closeCodeOf(`${WS}?session=${id}`)).toBe(1008);
+        expect(await closeCodeOf(`${WS}?session=${id}&key=wrong`)).toBe(1008);
+        expect(await closeCodeOf(`${WS}?session=${sid()}&key=anything`)).toBe(1008);
+    });
+
+    it('the sender id of a frame and of its lap finishes is the socket\'s session, whatever the frame says', async () => {
+        const a = await peer();
+        send(a, {
+            id: 'someone-else', tMs: 5,
+            lapFinishes: [{ playerId: 'someone-else', playerName: 'Fake', trackId: 't1', lapMs: 30000, lapNumber: 1 }],
+        });
+        await settle();
+        expect(a.frames.length).toBe(1);
+        expect(a.frames[0].id).toBe(a.id);
+        expect(a.frames[0].lapFinishes.map((l: any) => l.playerId)).toEqual([a.id]);
+        a.ws.close();
+    });
+
+    it('a frame reaches a room only if the sender is a member of it; no frame reaches every socket', async () => {
+        const host = await peer();
+        const guest = await peer();
+        const outsider = await peer();
+        const created = await keyed(`${BASE}/rooms`, json({ name: 'ws room', hostSessionId: host.id, currentTrackId: 't1' }));
+        const { id: roomId } = await created.json() as { id: string };
+        await keyed(`${BASE}/rooms/${roomId}/join`, json({ sessionId: guest.id }));
+
+        // Members announce the room; the outsider stays in its private session.
+        send(host, { id: host.id, roomId, tMs: 1 });
+        send(guest, { id: guest.id, roomId, tMs: 2 });
+        send(outsider, { id: outsider.id, tMs: 3 });
+        await settle();
+        for (const p of [host, guest, outsider]) p.frames.length = 0;
+
+        // Members see each other.
+        send(host, { id: host.id, roomId, tMs: 10 });
+        await settle();
+        expect(guest.frames.map((f) => f.id)).toEqual([host.id]);
+        expect(outsider.frames).toEqual([]);
+
+        // The outsider names the room without being in it: nobody else gets the frame.
+        send(outsider, { id: host.id, roomId, tMs: 666 });
+        // ...and tries the old "no room at all" broadcast.
+        send(outsider, { id: '', roomId: '', tMs: 667 });
+        // ...and another player's private session.
+        send(outsider, { id: outsider.id, roomId: guest.id, tMs: 668 });
+        await settle();
+        expect(host.frames.filter((f) => f.tMs >= 666)).toEqual([]);
+        expect(guest.frames.filter((f) => f.tMs >= 666)).toEqual([]);
+        // The sender still gets its own echo (time sync depends on it).
+        expect(outsider.frames.map((f) => f.tMs)).toEqual([666, 667, 668]);
+        expect(outsider.frames.every((f) => f.id === outsider.id)).toBe(true);
+
+        // After leaving, the former member is out again.
+        await keyed(`${BASE}/rooms/${roomId}/leave`, json({ sessionId: guest.id }));
+        host.frames.length = 0;
+        send(guest, { id: guest.id, roomId, tMs: 700 });
+        send(host, { id: host.id, roomId, tMs: 701 });
+        await settle();
+        expect(host.frames.map((f) => f.tMs)).toEqual([701]);
+        expect(guest.frames.filter((f) => f.tMs === 701)).toEqual([]);
+
+        await keyed(`${BASE}/rooms/${roomId}/leave`, json({ sessionId: host.id }));
+        for (const p of [host, guest, outsider]) p.ws.close();
     });
 });

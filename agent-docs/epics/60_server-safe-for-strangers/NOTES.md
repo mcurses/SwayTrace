@@ -47,3 +47,15 @@ that the server trusts every caller. This epic is stage 2 of the approved plan.
 - The two 401s the two-player probe logs are the anonymous track auto-publish (sign-in required),
   not session keys; that prompt is a Stage 3 item.
 - Tests of the API use `src/server/testing/keyedFetch.ts`, which claims and sends keys like the client.
+
+## S60.3 as built (2026-11-17)
+
+- The socket URL carries `session` and `key`; anything else is closed with 1008 before the per-IP slot
+  is taken. The client does not open a socket without a key (it asks again with the reconnect backoff).
+- Frame sender id and lap-finish player id are the socket's session. The room is `resolveFrameRoom`
+  (`src/server/frameRouting.ts`): the named room only for members, else the private session.
+- Delivery: the sender's echo, plus room members whose own socket is in that room right now. The
+  "empty room id reaches everyone" path is gone.
+- A refused session id (409 on claim) now drops the stored id and reloads the page once.
+- Still global until S60.5: the lap-finish and pickup queues ride on whichever frame goes out next.
+- Verified: probes 16, 34, 39 pass; 16-bot load test p95 echo 5 ms.

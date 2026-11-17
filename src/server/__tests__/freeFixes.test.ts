@@ -1,3 +1,4 @@
+import { resolveFrameRoom } from '../frameRouting';
 import { describe, expect, it } from '@jest/globals';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -86,5 +87,23 @@ describe('E60.1 debugLogEnabled', () => {
         expect(debugLogEnabled({ NODE_ENV: 'test' })).toBe(true);
         expect(debugLogEnabled({})).toBe(true);
         expect(debugLogEnabled({ SWAYTRACE_DEBUG_LOG: '0' })).toBe(false);
+    });
+});
+
+describe('E60.3 resolveFrameRoom', () => {
+    const members: Record<string, string[]> = { roomA: ['alice', 'bob'] };
+    const isMember = (room: string, session: string) => (members[room] ?? []).includes(session);
+
+    it('gives a member the room it names', () => {
+        expect(resolveFrameRoom('alice', 'roomA', isMember)).toBe('roomA');
+    });
+
+    it('keeps everyone else in their private session', () => {
+        expect(resolveFrameRoom('mallory', 'roomA', isMember)).toBe('mallory');
+        expect(resolveFrameRoom('mallory', 'alice', isMember)).toBe('mallory');
+        expect(resolveFrameRoom('mallory', 'no-such-room', isMember)).toBe('mallory');
+        expect(resolveFrameRoom('mallory', '', isMember)).toBe('mallory');
+        expect(resolveFrameRoom('mallory', undefined, isMember)).toBe('mallory');
+        expect(resolveFrameRoom('alice', 'alice', isMember)).toBe('alice');
     });
 });

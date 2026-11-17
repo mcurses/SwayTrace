@@ -14,7 +14,9 @@ import WebSocket from 'ws';
 
 const PORT = 3096;
 const BASE = `http://127.0.0.1:${PORT}`;
-const WS_URL = `ws://127.0.0.1:${PORT}/ws?session=hardeningtest1234`;
+// E60.3 — a socket needs its session's key; claimed once the server is up.
+const SESSION = 'hardeningtest1234';
+let WS_URL = `ws://127.0.0.1:${PORT}/ws?session=${SESSION}`;
 
 let server: ChildProcess;
 let dataDir: string;
@@ -49,6 +51,8 @@ beforeAll(async () => {
         stdio: 'pipe',
     });
     await waitFor(async () => (await fetch(`${BASE}/healthz`)).ok, 30000);
+    const claim = await (await fetch(`${BASE}/session/${SESSION}/claim`, { method: 'POST' })).json() as { key: string };
+    WS_URL += `&key=${encodeURIComponent(claim.key)}`;
 }, 60000);
 
 afterAll(async () => {

@@ -11,7 +11,7 @@
  * Once per page load the key is confirmed with the server; that also
  * heals a server whose database was reset (the id is simply claimed
  * again). If the server says the id belongs to someone else, the
- * stored id is dropped so the next page load starts with a fresh one.
+ * stored id is dropped and the page reloads once with a fresh one.
  */
 
 import { SESSION_ID_STORAGE_KEY } from './SessionId';
@@ -56,11 +56,22 @@ function writeStored(sessionId: string, key: string): void {
     try { storage()?.setItem(STORAGE_KEY, JSON.stringify({ id: sessionId, key })); } catch { /* memory only */ }
 }
 
+const RELOADED_FLAG = 'swaytrace.sessionKey.reloaded';
+
+/**
+ * The server says this id is someone else's. Forget it and load the page
+ * once more, which starts with a fresh id; the flag stops a reload loop
+ * should that one be refused too.
+ */
 function dropStoredIdentity(): void {
     try {
-        storage()?.removeItem(STORAGE_KEY);
-        storage()?.removeItem(SESSION_ID_STORAGE_KEY);
-    } catch { /* nothing stored */ }
+        const s = storage();
+        s?.removeItem(STORAGE_KEY);
+        s?.removeItem(SESSION_ID_STORAGE_KEY);
+        if (!s || s.getItem(RELOADED_FLAG)) return;
+        s.setItem(RELOADED_FLAG, '1');
+        window.location.reload();
+    } catch { /* nothing stored, or no page to reload */ }
 }
 
 /** The key if this page already has it confirmed; never talks to the server. */
@@ -104,6 +115,7 @@ export function ensureSessionKey(
             const key = typeof body.key === 'string' && body.key ? body.key : stored;
             if (!key) return null;
             if (key !== stored) writeStored(sessionId, key);
+            try { storage()?.removeItem(RELOADED_FLAG); } catch { /* nothing stored */ }
             e.key = key;
             return key;
         } catch {

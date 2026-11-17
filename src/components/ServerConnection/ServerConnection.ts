@@ -105,6 +105,14 @@ export default class ServerConnection {
     }
 
     private openSocketWithKey(key: string | null, resolveFirst?: () => void, rejectFirst?: (e: unknown) => void): void {
+        if (!key) {
+            // E60.3 — the server turns a keyless socket away, so do not
+            // open one. No key means the server could not be asked (try
+            // again with the usual backoff) or it refused this session id.
+            rejectFirst?.(new Error('no session key'));
+            this.scheduleReconnect();
+            return;
+        }
         const socketUrl = this.resolveSocketUrl(key);
         this.ws = new WebSocket(socketUrl);
         this.ws.binaryType = 'arraybuffer';

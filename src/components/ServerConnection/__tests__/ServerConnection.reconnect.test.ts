@@ -175,4 +175,19 @@ describe('ServerConnection auto-reconnect (E52.2)', () => {
         await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
         expect(MockWebSocket.instances.length).toBe(1);
     });
+
+    it('E60.3 — without a key no socket is opened; it asks again with the usual backoff', () => {
+        const cb = makeCallbacks();
+        let key: string | null = null;
+        const conn = new ServerConnection(cb, () => key);
+        conn.connect().catch(() => { /* first attempt has no key */ });
+        expect(MockWebSocket.instances.length).toBe(0);
+        expect(cb.onReconnecting).toHaveBeenCalledTimes(1);
+
+        key = 'now-known';
+        jest.advanceTimersByTime(1300);
+        expect(MockWebSocket.instances.length).toBe(1);
+        expect(MockWebSocket.instances[0].url).toContain('&key=now-known');
+        conn.dispose();
+    });
 });

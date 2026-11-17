@@ -19,6 +19,7 @@ import {
     verifyState, verifyToken,
 } from './src/server/authService';
 import { resolveClientIp } from './src/server/clientIp';
+import { resolveFrameRoom } from './src/server/frameRouting';
 import { parseOriginList, pickReturnOrigin } from './src/server/returnOrigin';
 import { writeFileAtomic } from './src/server/atomicWrite';
 import { LogLimiter } from './src/server/logLimiter';
@@ -219,6 +220,23 @@ app.use(['/rooms', '/leaderboard', '/session', '/tracks', '/auth'], restRateLimi
 app.post('/rooms', restRateLimit(roomCreateLimiter, 'mkroom'));
 
 wss.on('connection', (ws, req) => {
+    // E60.3 — a socket is one session: the id and the key issued for it
+    // (E60.2) come with the connect URL. Anything else is turned away
+    // (1008 = policy violation) before it can send or receive a frame.
+    let session = '';
+    try {
+        const url = new URL(req.url ?? '', 'http://localhost');
+        const sid = url.searchParams.get('session') ?? '';
+        if (SESSION_ID_PATTERN.test(sid) && sessionStore.verifyKey(sid, url.searchParams.get('key'))) {
+            session = sid;
+        }
+    } catch { /* malformed URL — refused below */ }
+    if (!session) {
+        hardeningStats.rejectedConns++;
+        ws.close(1008, 'session key required');
+        return;
+    }
+
     // E58.2 — per-IP connection cap (1013 = "try again later").
     const ip = clientIp(req);
     const ipCount = (wsCountByIp.get(ip) ?? 0) + 1;
@@ -233,16 +251,10 @@ wss.on('connection', (ws, req) => {
     const iv = setInterval(() => { if (ws.readyState === WS.OPEN) ws.ping(); }, 30000);
     seqMap.set(ws, 0);
 
-    // E52.3 — register the sessionId announced in the connect URL.
-    let announcedSessionId = '';
-    try {
-        const url = new URL(req.url ?? '', 'http://localhost');
-        const sid = url.searchParams.get('session') ?? '';
-        if (SESSION_ID_PATTERN.test(sid)) {
-            announcedSessionId = sid;
-            wsBySessionId.set(sid, ws);
-        }
-    } catch { /* ignore malformed URLs */ }
+    // E52.3 — room pushes find this socket by its session. Until its
+    // first frame says otherwise the socket is in its private session.
+    wsBySessionId.set(session, ws);
+    roomIdByWs.set(ws, session);
 
     ws.on('close', () => {
         clearInterval(iv);
@@ -253,8 +265,8 @@ wss.on('connection', (ws, req) => {
         if (n <= 0) wsCountByIp.delete(ip); else wsCountByIp.set(ip, n);
         // Only unmap if this socket is still the current one for the id
         // (a reconnect may have registered a fresh socket already).
-        if (announcedSessionId && wsBySessionId.get(announcedSessionId) === ws) {
-            wsBySessionId.delete(announcedSessionId);
+        if (wsBySessionId.get(session) === ws) {
+            wsBySessionId.delete(session);
         }
     });
 
@@ -291,15 +303,14 @@ wss.on('connection', (ws, req) => {
 
             playerState.tServerMs = tServerMs;
             playerState.seq = seq;
+            // E60.3 — the sender is the socket's session, whatever the frame says.
+            playerState.id = session;
 
-            // E31.2 — remember the sender's current roomId on this WS
-            // so the broadcast loop below can filter by equality. Falls
-            // back to the sender's id (≈ sessionId) so a client that
-            // didn't set a roomId is still in its own private room.
-            const senderRoomId = (typeof playerState.roomId === 'string' && playerState.roomId.length > 0)
-                ? playerState.roomId
-                : (typeof playerState.id === 'string' ? playerState.id : '');
-            if (senderRoomId) roomIdByWs.set(ws, senderRoomId);
+            // E60.3 — the frame asks for a room; it gets it only when this
+            // session is a member. Otherwise it stays in the private session.
+            const senderRoomId = resolveFrameRoom(session, playerState.roomId,
+                (roomId, sid) => roomStore.get(roomId)?.participants.has(sid) === true);
+            roomIdByWs.set(ws, senderRoomId);
 
             // E21.5 — process the client's pickup request (if any) BEFORE
             // attaching the broadcast snapshot, so the new collectibles
@@ -340,7 +351,7 @@ wss.on('connection', (ws, req) => {
             if (incomingLaps.length > 0) {
                 for (const lf of incomingLaps) {
                     pendingLapFinishes.push({
-                        playerId: String(lf.playerId ?? ''),
+                        playerId: session,
                         playerName: String(lf.playerName ?? ''),
                         trackId: String(lf.trackId ?? ''),
                         lapMs: Number(lf.lapMs ?? 0),
@@ -359,7 +370,7 @@ wss.on('connection', (ws, req) => {
                         // phase boundary (countdown→racing, racing→results).
                         machine.tick(Math.floor(perfHooks.now()));
                         const accepted = machine.recordLapFinish({
-                            playerId: String(lf.playerId ?? ''),
+                            playerId: session,
                             playerName: String(lf.playerName ?? ''),
                             carType: String(playerState.carType ?? ''),
                             lapMs: Number(lf.lapMs ?? 0),
@@ -386,17 +397,20 @@ wss.on('connection', (ws, req) => {
             const stampedMessage = PlayerState.create(playerState);
             const stampedBuffer = PlayerState.encode(stampedMessage).finish();
 
-            // E31.2 — broadcast filtered by roomId. Only forward to
-            // peers whose last-known roomId matches the sender's. Temp
-            // sessions (roomId === sessionId, no other client shares
-            // it) get zero forwards, which is the "truly private" we
-            // promised in the design.
-            wss.clients.forEach((client) => {
-                if (client.readyState !== WS.OPEN) return;
-                const peerRoomId = roomIdByWs.get(client) ?? '';
-                if (senderRoomId && peerRoomId && peerRoomId !== senderRoomId) return;
-                client.send(stampedBuffer);
-            });
+            // E60.3 — deliver to the sender (its echo drives time sync) and,
+            // in a real room, to the members whose own socket is in that
+            // room right now. A private session reaches nobody else.
+            if (ws.readyState === WS.OPEN) ws.send(stampedBuffer);
+            const room = senderRoomId === session ? undefined : roomStore.get(senderRoomId);
+            if (room) {
+                for (const memberSid of room.participants) {
+                    if (memberSid === session) continue;
+                    const memberWs = wsBySessionId.get(memberSid);
+                    if (!memberWs || memberWs === ws || memberWs.readyState !== WS.OPEN) continue;
+                    if (roomIdByWs.get(memberWs) !== senderRoomId) continue;
+                    memberWs.send(stampedBuffer);
+                }
+            }
         } catch (error) {
             logErrorLimited('ws-message', 'Error processing message:', error);
         }

@@ -72,11 +72,30 @@ describe('SessionKey (E60.2)', () => {
         expect(fetchMock).toHaveBeenCalledTimes(3);
     });
 
-    it('an id that belongs to someone else is dropped so the next page load gets a fresh one', async () => {
+    it('a refusal right after such a reload does not reload again', async () => {
+        const reload = jest.fn();
+        (globalThis as any).window.location = { reload };
+        store['swaytrace.sessionKey.reloaded'] = '1';
+        fetchMock.mockResolvedValue(answer(409));
+        expect(await ensureSessionKey('http://s', ID, fetchMock)).toBeNull();
+        expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('a successful claim clears the reload marker', async () => {
+        store['swaytrace.sessionKey.reloaded'] = '1';
+        fetchMock.mockResolvedValue(answer(200, { ok: true, key: 'k' }));
+        await ensureSessionKey('http://s', ID, fetchMock);
+        expect(store['swaytrace.sessionKey.reloaded']).toBeUndefined();
+    });
+
+    it('an id that belongs to someone else is dropped and the page reloads once with a fresh one', async () => {
         store[SESSION_ID_STORAGE_KEY] = ID;
         store['swaytrace.sessionKey'] = JSON.stringify({ id: ID, key: 'wrong' });
         fetchMock.mockResolvedValue(answer(409, { error: 'already-claimed' }));
+        const reload = jest.fn();
+        (globalThis as any).window.location = { reload };
         expect(await ensureSessionKey('http://s', ID, fetchMock)).toBeNull();
+        expect(reload).toHaveBeenCalledTimes(1);
         expect(store[SESSION_ID_STORAGE_KEY]).toBeUndefined();
         expect(store['swaytrace.sessionKey']).toBeUndefined();
         expect(await ensureSessionKey('http://s', ID, fetchMock)).toBeNull();

@@ -64,12 +64,12 @@ From the 2026-11 review (`agent-docs/findings/review-2026-11.md`), all confirmed
 ### S60.3 — The socket has one identity; rooms are checked on the server
 
 **ACs:**
-- [ ] A socket without a valid session id + key is closed (1008).
-- [ ] The sender id of every frame and lap finish is the socket's session, whatever the frame
+- [x] A socket without a valid session id + key is closed (1008).
+- [x] The sender id of every frame and lap finish is the socket's session, whatever the frame
   says.
-- [ ] A frame reaches a room only if the socket's session is a member of it; otherwise it
+- [x] A frame reaches a room only if the socket's session is a member of it; otherwise it
   stays private. No frame reaches every socket any more.
-- [ ] Two-client probe (34) and the journey probe (39) still pass.
+- [x] Two-client probe (34) and the journey probe (39) still pass.
 
 ### S60.4 — Rooms follow presence
 
