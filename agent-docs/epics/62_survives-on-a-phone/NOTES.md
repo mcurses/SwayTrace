@@ -143,3 +143,18 @@
   for the 2D scratch layer (four full-screen uploads) and 11.5 MB for the shadow canvas, per frame**; trail
   tiles, road and lighting 0 once cached. Nothing was changed on the strength of this: it is the first
   thing to read on the phone (S62.9), and the likely next fix if the phone confirms it.
+
+## S62.9 as built
+
+- `agent-docs/findings/phone-survival-2026-11.md`: the desktop before/after table, the new per-frame GPU
+  upload numbers, and the iPhone procedure with a table of "if the phone shows X, build Y".
+- `scripts/phone-run-summary.mjs` turns a live-debug log into that report (canvas memory and lighting bake
+  per load, frame times, GPU bytes per frame by kind, lost and restored contexts).
+- The setup in the procedure was rehearsed here: production-mode server on port 3055 with a scratch data
+  folder, page opened over the LAN address in a 390x844 Chrome with `?debug=1&agent=1`, log filled, summary
+  printed. Not rehearsed: Safari Web Inspector against a real iPhone.
+- Desktop frame time and memory at rest are unchanged; the gains are load peaks and GL contexts. Said so in
+  the findings file rather than claiming a speed-up.
+- Found while building the probe's ramp check: the local player could be removed from the player list by
+  the echo of its own pre-switch message (4 of 5 probe runs). Fixed as `P143`.
+

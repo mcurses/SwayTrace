@@ -118,7 +118,7 @@ several frames, and partial trail-tile uploads.
 ### S62.9 — Numbers and the phone procedure
 
 **ACs:**
-- [ ] Desktop before/after numbers (canvas memory at load and at rest, frame time) are recorded
+- [x] Desktop before/after numbers (canvas memory at load and at rest, frame time) are recorded
       in `agent-docs/findings/`.
-- [ ] A short procedure for the real-iPhone run with Safari Web Inspector over USB is written,
+- [x] A short procedure for the real-iPhone run with Safari Web Inspector over USB is written,
       naming what to record.
