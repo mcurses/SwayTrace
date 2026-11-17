@@ -35,6 +35,13 @@ describe('PanelSlot', () => {
         expect(html).toMatch(/pointer-events:\s*auto/);
     });
 
+    // S63.10 — the toast slot must not swallow clicks meant for the canvas.
+    it('passThrough lets clicks through the child wrappers too', () => {
+        const html = render(<PanelSlot anchor="BC" passThrough><span>x</span></PanelSlot>);
+        expect(html).toMatch(/pointer-events:\s*none/);
+        expect(html).not.toMatch(/pointer-events:\s*auto/);
+    });
+
     it.each<[PanelAnchor, RegExp, RegExp]>([
         ['TL', /top:\s*16px/, /left:\s*16px/],
         ['TR', /top:\s*16px/, /right:\s*16px/],

@@ -52,7 +52,9 @@ export function showToast(message: string, kind: ToastKind = 'info', durationMs 
         'box-shadow: 0 2px 8px rgba(0,0,0,0.4)',
         'opacity: 0',
         'transition: opacity 120ms ease-out',
-        'pointer-events: auto',
+        // S63.10 — a toast only informs; clicks pass through to the canvas
+        // (it used to swallow clicks on nodes under the bottom centre).
+        'pointer-events: none',
         'max-width: 480px',
     ].join(';');
     stack.appendChild(el);

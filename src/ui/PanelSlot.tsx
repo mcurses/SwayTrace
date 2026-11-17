@@ -30,6 +30,11 @@ interface PanelSlotProps {
     gap?: number;
     /** Pixels of padding from the screen edge. Default 16. */
     edge?: number;
+    /**
+     * S63.10 — children only show something (toasts): clicks pass through
+     * them to whatever is underneath instead of being caught.
+     */
+    passThrough?: boolean;
     children?: React.ReactNode;
 }
 
@@ -49,7 +54,7 @@ function anchorStyle(anchor: PanelAnchor, edge: number): React.CSSProperties {
     }
 }
 
-export function PanelSlot({ anchor, gap = GAP_DEFAULT, edge = EDGE_DEFAULT, children }: PanelSlotProps) {
+export function PanelSlot({ anchor, gap = GAP_DEFAULT, edge = EDGE_DEFAULT, passThrough = false, children }: PanelSlotProps) {
     const outer: React.CSSProperties = {
         position: 'fixed',
         display: 'flex',
@@ -66,7 +71,7 @@ export function PanelSlot({ anchor, gap = GAP_DEFAULT, edge = EDGE_DEFAULT, chil
     return (
         <div data-panel-slot={anchor} style={outer}>
             {items.map((child, i) => (
-                <div key={i} style={{ pointerEvents: 'auto' }}>
+                <div key={i} style={{ pointerEvents: passThrough ? 'none' : 'auto' }}>
                     {child}
                 </div>
             ))}

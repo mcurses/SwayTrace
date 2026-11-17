@@ -137,7 +137,7 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
                 onTabChange={(id) => props.onSidebarTabChange(id as 'inspector' | 'layers' | 'track' | 'sprites')}
                 topOffset={SIDEBAR_TOP_OFFSET}
             />
-            <PanelSlot anchor="BC">
+            <PanelSlot anchor="BC" passThrough>
                 {/* E32.6 — host for the imperative editor toast stack.
                     toast.ts appends into this div when the slot host is
                     mounted; falls back to document.body otherwise. */}
