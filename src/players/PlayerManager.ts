@@ -154,7 +154,12 @@ export class PlayerManager {
                     remoteId: id,
                     ts: Date.now(),
                 };
-                this.removePlayer(id);
+                // P143 — the server echoes our own messages. One sent just
+                // before a track switch still names the old track; removing
+                // "that player" would remove the local player from the list
+                // (its car and skid marks then stop being drawn). Drop the
+                // stale echo, keep the player.
+                if (id !== this.localPlayer.id) this.removePlayer(id);
                 return;
             }
         }

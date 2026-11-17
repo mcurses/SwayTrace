@@ -33,12 +33,12 @@
         }
       ],
       "lightingBake": {
-        "totalMs": 5.899999976158142,
+        "totalMs": 6.300000011920929,
         "failure": null,
         "passes": [
           {
             "pass": "layer 0",
-            "ms": 0.699999988079071,
+            "ms": 0.5999999940395355,
             "width": 2048,
             "height": 1163
           },
@@ -50,7 +50,7 @@
           },
           {
             "pass": "layer 2",
-            "ms": 0,
+            "ms": 0.19999998807907104,
             "width": 2048,
             "height": 1163
           },
@@ -67,7 +67,7 @@
       ],
       "glContextsStillHeld": 0,
       "builds": 1,
-      "loadMs": 19,
+      "loadMs": 18,
       "previousSurfacesEmptied": true,
       "layers": [
         {
@@ -158,24 +158,24 @@
         }
       ],
       "lightingBake": {
-        "totalMs": 7.0999999940395355,
+        "totalMs": 8.899999976158142,
         "failure": null,
         "passes": [
           {
             "pass": "layer 0",
-            "ms": 0.19999998807907104,
+            "ms": 0.20000001788139343,
             "width": 2047,
             "height": 1668
           },
           {
             "pass": "layer 1",
-            "ms": 2.5,
+            "ms": 2.5999999940395355,
             "width": 2047,
             "height": 1668
           },
           {
             "pass": "ramps",
-            "ms": 0,
+            "ms": 0.09999999403953552,
             "width": 2047,
             "height": 1668
           }
@@ -186,7 +186,7 @@
       ],
       "glContextsStillHeld": 0,
       "builds": 1,
-      "loadMs": 53,
+      "loadMs": 56,
       "previousSurfacesEmptied": true,
       "layers": [
         {
@@ -278,30 +278,30 @@
         }
       ],
       "lightingBake": {
-        "totalMs": 4.699999988079071,
+        "totalMs": 5.300000011920929,
         "failure": null,
         "passes": [
           {
             "pass": "layer 0",
-            "ms": 0.20000001788139343,
+            "ms": 0.19999998807907104,
             "width": 2048,
             "height": 1163
           },
           {
             "pass": "layer 1",
-            "ms": 0.09999999403953552,
+            "ms": 0,
             "width": 2048,
             "height": 1163
           },
           {
             "pass": "layer 2",
-            "ms": 0.09999999403953552,
+            "ms": 0,
             "width": 2048,
             "height": 1163
           },
           {
             "pass": "ramps",
-            "ms": 0,
+            "ms": 0.10000002384185791,
             "width": 2048,
             "height": 1163
           }
@@ -383,21 +383,39 @@
   },
   "rampFrame": {
     "ramps": 4,
-    "error": "the skid marks were not drawn: local player present, 80 stamp(s) still waiting, local player is not in the player list (0 player(s)), build mode false",
-    "removals": [
-      {
-        "id": "jmqxw394bdf26l4z",
-        "local": "jmqxw394bdf26l4z",
-        "socket": "jmqxw394bdf26l4z",
-        "t": 13704,
-        "stack": [
-          "at PlayerManager.onNetworkSnapshot (webpack-internal:///./src/players/PlayerManager.ts:128:22)",
-          "at Object.onRemoteUpdate (webpack-internal:///./src/Game.ts:531:40)",
-          "at NetworkController.processIncoming (webpack-internal:///./src/net/NetworkController.ts:309:24)",
-          "at NetworkController.handleIncoming (webpack-internal:///./src/net/NetworkController.ts:257:14)"
-        ]
-      }
+    "stampsEmitted": 80,
+    "rampLayers": [
+      0,
+      2
     ],
-    "playersAtStart": []
+    "trailOnRamp": true,
+    "trailLayersWithPaint": [
+      0
+    ],
+    "trailTilesByLayer": [
+      "0:4"
+    ],
+    "canvasesCreatedPerFrame": 0,
+    "trailCopy": {
+      "width": 590,
+      "height": 692,
+      "paintedPixels": 64733,
+      "reuseSameSizeIdentical": true,
+      "reuseOtherSizeIdentical": true
+    },
+    "gpuUploadBytesLastFrame": {
+      "trailTile": 0,
+      "scratch": 46080000,
+      "roadSurface": 0,
+      "lighting": 0,
+      "shadow": 11520000,
+      "other": 0
+    },
+    "frameMs": {
+      "median": 0.3,
+      "p95": 5.1,
+      "max": 7.1
+    },
+    "canvas": "1600x900"
   }
 }
