@@ -1844,3 +1844,33 @@ Per-node-layer model is the right abstraction for a racing line passing over its
 - [ ] Keep commit subjects at or under 100 characters. Done = every subject in the next epic's `git log --oneline` is 100 characters or fewer.
 - [ ] Refresh the "Overall" counts in `agent-docs/findings/test-baseline.md` as part of the epic's final story, not afterwards. Done = numbers match a fresh `npm test` at epic close.
 - [ ] Record the owner's real-iPhone numbers in `agent-docs/findings/` using the E62.9 procedure when the run is done (owner's step); until then keep E62 marked "device numbers pending" in PROGRESS.md. (Waits for the owner's run; not something to do in code.)
+
+## 65 more-sign-in-providers — 2026-11-17
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` compiles successfully (webpack 5.112.2); `npm run typecheck` clean. |
+| Tests (no new regressions) | 5 | 162 suites, 1235/1235 pass, 0 skipped (E64: 155 / 1179; +7 suites, +56 tests: Apple, Google, login binding, admins, env file, sign-in list, account section). The known editorDraft timestamp flake failed once and passed on the rerun. The 3 Score tests stay `it.failing`. |
+| No skipped tests / no new TODOs | 5 | No `it.skip`/`xit`/`test.todo`/`describe.skip`. Only TODO in src is the old Player.ts:145. Epic 65 added none. |
+| Code quality (any count, assertions) | 4 | Two new `any` in non-test code: `resolveAccount(req: any)` in server.ts and `init?: any` / `json(): Promise<any>` in the `FetchLike` type in src/server/authService.ts. About 9 new `as` casts in non-test code, all narrowing of parsed JSON or query values to `Record<string, unknown>` (justified), plus `as const` and `server.address() as AddressInfo` in test helpers. No `console.log` added. New auth code is split into small modules (authRoutes, appleSignIn, authService). By this audit's regex (broader than earlier ones, so not comparable): 159 `any`, 391 `as` in non-test src plus server.ts. |
+| Security (no eval/new Function) | 3 | Zero `eval(` / `new Function(`; zero `@ts-ignore`. The auth code logs only through a limited logger fed a fixed message plus `errorSummary` (error name and message, cut at 200 characters); no token, code, secret or id_token is logged, and Apple config warnings carry setting names only. Tracked files hold no real credentials (only obviously made-up test values and a garbage PEM fixture). But the local Discord credentials file was committed in `c9bc818` and `a2b12ea` and sits in local history (untracked since `085fbac`). Nothing was pushed, so it is not exposed, but those two commits must not be pushed as they are, and the credential should be treated as exposed if it ever leaves this machine. Held at 3 until history is cleaned or the secret is rotated. |
+| Docs freshness | 4 | EPICS.md and PROGRESS.md still said In Progress for E65; fixed by this audit. test-baseline.md counts (162 / 1235) already match a fresh run, so the E64 action item was done. STORIES.md for E65: 27 ACs, all checked. New set-up guide at docs/sign-in-setup.md. Older epics still carry unchecked ACs (pre-existing). |
+| Commit hygiene | 3 | One conventional commit per story and a scaffold commit, clean tree at start, subjects all under 100 characters (longest 89 without the hash; the E64 action item is met). But a credentials file was staged and committed twice by mistake and then removed in a later commit, leaving the secret in history. |
+| **Overall average** | **4.1** | No dimension at 2 or below; gate clear, but Security and Commit hygiene share one open item. |
+
+### What went well
+- Four providers now sit behind one route module and one provider list, with the login state bound to the browser that started it and valid for 15 minutes.
+- Apple sign-in checks the id_token and builds its client secret with ES256; the server logs no tokens, codes or secrets.
+- Suite grew from 1179 to 1235 with no failures and no skips; commit subjects now fit under 100 characters; the baseline counts were refreshed in the epic itself.
+- A set-up guide and a host settings file that survives deploys make the providers usable without reading the code.
+
+### What to improve
+- A credentials file was committed twice. Ignore rules for local credential files should exist before the first file is created, and staging should be by name with a check of `git status` before each commit.
+- Two new `any` in server.ts and authService.ts where a small request or response type would do.
+- Older epics still carry unchecked acceptance criteria.
+
+### Action items for next epic
+- [ ] Owner decides how to remove `.discord-app` from local history (`c9bc818`, `a2b12ea`) before anything is pushed, or rotates the Discord secret. Done = `git log --all -- .discord-app` shows nothing, or the secret was rotated and the owner said so. (Waits for the owner.)
+- [ ] Replace `req: any` (server.ts `resolveAccount`) and the `any` in `FetchLike` (src/server/authService.ts) with small types. Done = no `any` added by E65 in non-test code, typecheck clean, suite green.
+- [ ] Before committing, check `git status` and stage by name; keep credential-file patterns in `.gitignore` before such a file is created. Done = no credential file shows up in the next epic's commits.
+- [ ] Record the owner's real-iPhone numbers in `agent-docs/findings/` using the E62.9 procedure when the run is done (owner's step); until then keep E62 marked "device numbers pending" in PROGRESS.md. (Waits for the owner's run; not something to do in code.)

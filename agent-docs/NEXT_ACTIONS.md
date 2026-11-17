@@ -3,9 +3,9 @@
 Overwritten by `/self-rate` at the end of each epic. Read by `/epic-start` Step 1.
 Only contains the latest action items — not a history file.
 
-**Source epic:** 64 visual-consistency — 2026-11-17
+**Source epic:** 65 more-sign-in-providers — 2026-11-17
 
-- [x] Add a typed `fakeKeyEvent` helper for the keyboard tests (keyboardCards.test.tsx, cardActivation tests) and drop the five `as unknown as React.KeyboardEvent` casts. Done = no such cast in those tests, typecheck clean, suite green.
-- [x] Keep commit subjects at or under 100 characters. Done = every subject in the next epic's `git log --oneline` is 100 characters or fewer.
-- [x] Refresh the "Overall" counts in `agent-docs/findings/test-baseline.md` as part of the epic's final story, not afterwards. Done = numbers match a fresh `npm test` at epic close.
+- [ ] Owner decides how to remove `.discord-app` from local history (`c9bc818`, `a2b12ea`) before anything is pushed, or rotates the Discord secret. Done = `git log --all -- .discord-app` shows nothing, or the secret was rotated and the owner said so. (Waits for the owner.)
+- [ ] Replace `req: any` (server.ts `resolveAccount`) and the `any` in `FetchLike` (src/server/authService.ts) with small types. Done = no `any` added by E65 in non-test code, typecheck clean, suite green.
+- [ ] Before committing, check `git status` and stage by name; keep credential-file patterns in `.gitignore` before such a file is created. Done = no credential file shows up in the next epic's commits.
 - [ ] Record the owner's real-iPhone numbers in `agent-docs/findings/` using the E62.9 procedure when the run is done (owner's step); until then keep E62 marked "device numbers pending" in PROGRESS.md. (Waits for the owner's run; not something to do in code.)
