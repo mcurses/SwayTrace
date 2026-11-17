@@ -46,9 +46,9 @@ sequence, bit for bit. It must be green before and after every story.
 ### S61.2 — First-run card with the real controls and a visible Menu button
 
 **ACs:**
-- [ ] A first-time visitor sees a card with the controls for their device (keyboard or touch), generated from the real key bindings.
-- [ ] The card goes away on the first drive input or on dismiss and does not come back on reload; it can be reopened from the menu.
-- [ ] A Menu button is visible in play mode without knowing a key.
+- [x] A first-time visitor sees a card with the controls for their device (keyboard or touch), generated from the real key bindings.
+- [x] The card goes away on the first drive input or on dismiss and does not come back on reload; it can be reopened from the menu.
+- [x] A Menu button is visible in play mode without knowing a key.
 
 ### S61.3 — The game keeps running without a server
 

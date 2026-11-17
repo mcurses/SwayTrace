@@ -5,6 +5,7 @@ import AppUI from './AppUI';
 import MainMenu from './MainMenu';
 import TouchControls from './components/TouchControls';
 import PortraitHint from './components/PortraitHint';
+import ControlsCard from './components/ControlsCard';
 import Session from '../components/Session/Session';
 import { GameEventBus } from '../runtime/events/GameEvents';
 import { isTouchDevice } from '../runtime/MobileEnv';
@@ -85,6 +86,7 @@ function UIRoot(props: MountDeps & {
           onFirstTouch={enterImmersive}
         />
       )}
+      <ControlsCard events={props.events} device={isTouchDevice() ? 'touch' : 'keyboard'} />
       <PortraitHint enabled={isTouchDevice()} />
     </MantineProvider>
   );

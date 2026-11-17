@@ -29,7 +29,7 @@ export default function RoomBadge({ controller, events }: {
     const label = room ? room.name : 'free drive';
     const detail = room
         ? `${room.participantCount}/${room.settings?.maxPlayers ?? '–'} players`
-        : 'press Esc for menu';
+        : 'Esc';
 
     if (mobile) {
         return (
@@ -55,6 +55,8 @@ export default function RoomBadge({ controller, events }: {
             style={{ pointerEvents: 'auto' }}
         >
             <Group gap={6}>
+                <IconMenu2 size={14} />
+                <Text size="xs" fw={600}>Menu</Text>
                 <Badge size="xs" color={room ? 'green' : 'gray'}>{label}</Badge>
                 <Text size="xs" c="dimmed">{detail}</Text>
             </Group>

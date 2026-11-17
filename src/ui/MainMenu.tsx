@@ -82,11 +82,21 @@ export default function MainMenu(props: MountDeps & { lockedCar: string | null }
                         <Tabs.Tab value="play" data-testid="menu-tab-play">Play</Tabs.Tab>
                         <Tabs.Tab value="tracks" data-testid="menu-tab-tracks">Tracks</Tabs.Tab>
                         <Tabs.Tab value="garage" data-testid="menu-tab-garage">Garage</Tabs.Tab>
+                        <Button
+                            size="xs"
+                            variant="default"
+                            ml="auto"
+                            my={6}
+                            mr={mobile ? '1rem' : 8}
+                            data-testid="menu-show-controls"
+                            onClick={() => { close(); events.emit('ui:showControls'); }}
+                        >
+                            Controls
+                        </Button>
                         {!mobile && (
                             <Button
                                 size="xs"
                                 color="blue"
-                                ml="auto"
                                 my={6}
                                 mr="1rem"
                                 data-testid="menu-open-editor"

@@ -9,6 +9,8 @@ export interface GameEvents {
   "ui:toggleEditor": void;
   // E57.1 — open THE menu (optionally at a specific tab).
   "ui:openMenu": { tab?: string } | void;
+  // E61.2 — reopen the controls card (menu button).
+  "ui:showControls": void;
   "ui:openTrackManager": { trackId?: string; source?: string } | void;
   "ui:closeTrackManager": void;
   "editor:requestPlay": void;
