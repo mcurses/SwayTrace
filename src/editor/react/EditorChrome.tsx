@@ -36,6 +36,7 @@ import { TrackSettingsPanel } from './TrackSettingsPanel';
 import { ModelImportModal, ModelImportSeed } from './ModelImportModal';
 import { ExitEditorDialog } from './ExitEditorDialog';
 import { TrackIssuesList } from './TrackIssuesList';
+import { RestoreDraftDialog } from './RestoreDraftDialog';
 
 interface EditorChromeProps {
     state: EditorChromeState;
@@ -139,6 +140,7 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
                 trackName={props.state.track.trackName}
                 onChoice={props.callbacks.onExitChoice}
             />
+            <RestoreDraftDialog info={props.state.draftPrompt ?? null} onChoice={props.callbacks.onDraftChoice} />
             <ModelImportModal
                 opened={props.state.modelImport.open}
                 seed={props.state.modelImport.seed}

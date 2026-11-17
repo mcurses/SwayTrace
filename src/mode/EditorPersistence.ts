@@ -42,6 +42,7 @@ export class EditorPersistence {
                 return false;
             }
             this.s.lastSavedAt = this.s.editorState.updatedAt;
+            this.s.clearDraft();
             this.refreshDirtyIndicator();
             showToast(forked ? `Forked to: ${bundle.name}` : `Saved: ${bundle.name}`, 'success');
             return true;
@@ -85,6 +86,7 @@ export class EditorPersistence {
                 return;
             }
             this.s.lastSavedAt = this.s.editorState?.updatedAt ?? null;
+            this.s.clearDraft();
             this.refreshDirtyIndicator();
             showToast(`Imported: ${bundle.name}`, 'success');
         } catch (error) {

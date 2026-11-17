@@ -108,6 +108,8 @@ export interface IEditorChrome {
     setExitPrompt(open: boolean): void;
     // E63.3 — what is wrong with the track, shown in plain words.
     setTrackIssues(issues: TrackIssue[]): void;
+    // E63.5 — offer unsaved work from an earlier session (null closes the question).
+    setDraftPrompt(info: { trackName: string; savedAt: number } | null): void;
     show(): void;
     hide(): void;
     destroy(): void;
@@ -138,6 +140,8 @@ export interface EditorUICallbacks {
     onTest: () => void;
     onExit: () => void;
     onExitChoice: (choice: 'save' | 'discard' | 'stay') => void;
+    // E63.5 — answer to the restore question.
+    onDraftChoice: (choice: 'restore' | 'discard') => void;
     onSave: () => void;
     onExport: () => void;
     onImport: (file: File) => void;

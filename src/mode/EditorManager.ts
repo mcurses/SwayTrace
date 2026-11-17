@@ -23,6 +23,10 @@ import { finishSpawnFromLine } from '../editor/finishSpawn';
 import { TerrainFeature } from '../editor/EditorState';
 import { computeMountainBlobs, MountainBlob } from '../editor/mountainMetaball';
 import { Serializer } from '../editor/Serializer';
+import { DraftStorage, EditorDraft, draftForOpening, readDraft } from '../editor/editorDraft';
+import { DraftAutosave } from '../editor/draftAutosave';
+import { isEmptyTrackBundle } from '../editor/bundleContent';
+import { ExitSituation, shouldWarnBeforeUnload } from './editorExit';
 import { Integrations } from '../editor/Integrations';
 import { getGlobalLight, resolveLight, setGlobalLight } from '../editor/lightStore';
 import { presetToLayers } from '../editor/backgroundPresets';
@@ -62,6 +66,15 @@ export interface EditorManagerConfig {
         // runtime owner (Game.ts) calls Track.bakeLighting(true) on
         // its currently-loaded Track.
         onRebakeLighting?: () => void;
+    };
+}
+
+/** localStorage as the draft slot sees it; every call may throw and the draft code copes. */
+function browserDraftStorage(): DraftStorage {
+    return {
+        getItem: (k) => window.localStorage.getItem(k),
+        setItem: (k, v) => window.localStorage.setItem(k, v),
+        removeItem: (k) => window.localStorage.removeItem(k),
     };
 }
 
@@ -109,6 +122,27 @@ export class EditorManager {
     // EditorState.updatedAt at the moment of the last successful save.
     // Drives the Save button's dirty asterisk (E14 follow-up UX cleanup).
     private lastSavedAt: number | null = null;
+    // E63.5 — draft autosave (timer runs only while the editor is shown) and
+    // the draft that is waiting for the creator's answer, if any.
+    private pendingDraft: EditorDraft | null = null;
+    private draftAutosave = new DraftAutosave({
+        store: browserDraftStorage(),
+        getUpdatedAt: () => this.editorState?.updatedAt ?? null,
+        getBundle: () => this.getWorkingBundle(),
+        isDirty: () => this.computeDirty(),
+        worthKeeping: (bundle) => shouldWarnBeforeUnload(this.exitSituation(bundle)),
+        isPaused: () => this.pendingDraft !== null,
+        onFailure: () => showToast('Autosave of your unsaved work failed (browser storage is full or blocked). Save the track or export it.', 'warn', 6000),
+        now: () => Date.now(),
+        scheduler: { setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (h) => window.clearInterval(h) },
+    });
+    // E63.5 — closing or reloading the tab with unsaved work asks first.
+    private readonly onBeforeUnload = (e: BeforeUnloadEvent): void => {
+        const bundle = this.getWorkingBundle();
+        if (!bundle || !shouldWarnBeforeUnload(this.exitSituation(bundle))) return;
+        e.preventDefault();
+        e.returnValue = '';
+    };
     // 9.1 — layer panel adapter (vis / lock / opacity / solo per layer).
     private layerPanel: LayerPanelAdapter | null = null;
     // 10.2 — sprite palette adapter + selected decoration + sprite-image cache.
@@ -331,6 +365,7 @@ export class EditorManager {
             },
             onExit: () => this.config.callbacks?.onRequestExit?.(),
             onExitChoice: (choice) => this.config.callbacks?.onExitChoice?.(choice),
+            onDraftChoice: (choice) => this.answerDraftPrompt(choice),
             onSave: () => this.saveCurrent(),
             onExport: () => this.exportCurrent(),
             onImport: (file) => this.importFile(file),
@@ -906,6 +941,8 @@ export class EditorManager {
         }
         this.layerPanel?.setVisibility(true);
         this.spritePalette?.setVisibility(true);
+        this.draftAutosave.start();
+        window.addEventListener('beforeunload', this.onBeforeUnload);
     }
 
     public hide(): void {
@@ -917,6 +954,11 @@ export class EditorManager {
         }
         this.layerPanel?.setVisibility(false);
         this.spritePalette?.setVisibility(false);
+        // Keep unsaved work across a test drive; the way out clears it afterwards.
+        this.draftAutosave.flush();
+        this.draftAutosave.stop();
+        window.removeEventListener('beforeunload', this.onBeforeUnload);
+        this.pendingDraft = null;
     }
 
     public isVisible(): boolean {
@@ -943,12 +985,66 @@ export class EditorManager {
     }
 
     public loadCustomOrEmpty(sessionTrackName: string): void {
+        this.draftAutosave.resetSession();
         this.persistence.loadCustomOrEmpty(sessionTrackName);
     }
 
     /** E63.2 — open a track that is not stored (template, copy of a built-in); unsaved until saved. */
     public loadDraft(bundle: TrackBundle): void {
+        this.draftAutosave.resetSession();
         this.persistence.loadDraft(bundle);
+    }
+
+    private exitSituation(bundle: TrackBundle): ExitSituation {
+        return {
+            dirty: this.computeDirty(),
+            empty: isEmptyTrackBundle(bundle),
+            stored: this.config.deps.Serializer.loadFromLocalStorage(bundle.id) !== null,
+        };
+    }
+
+    /**
+     * E63.5 — right after the editor opened a track: if unsaved work from an
+     * earlier session is waiting for it, ask whether to restore or discard it.
+     */
+    public offerDraft(): void {
+        const working = this.getWorkingBundle();
+        if (!working || !this.editorUI) return;
+        const draft = readDraft(browserDraftStorage());
+        if (!draft) return;
+        const serializer = this.config.deps.Serializer;
+        const offer = draftForOpening({
+            draft,
+            openedId: working.id,
+            openedStored: serializer.loadFromLocalStorage(working.id) !== null,
+            storedOfDraft: serializer.loadFromLocalStorage(draft.trackId),
+        });
+        if (!offer) return;
+        this.pendingDraft = offer;
+        this.editorUI.setDraftPrompt({ trackName: offer.bundle.name, savedAt: offer.savedAt });
+    }
+
+    private answerDraftPrompt(choice: 'restore' | 'discard'): void {
+        const draft = this.pendingDraft;
+        this.pendingDraft = null;
+        this.editorUI?.setDraftPrompt(null);
+        if (!draft) return;
+        if (choice === 'discard') {
+            this.draftAutosave.clear();
+            return;
+        }
+        // The draft becomes the working copy, marked as unsaved.
+        this.persistence.loadDraft(draft.bundle);
+        this.selectedNodeId = null;
+        this.selectedNodeIds = new Set();
+        this.selectedHandle = null;
+        this.rerenderRequested = true;
+    }
+
+    /** E63.5 — drop the stored draft (after a save, or when the editor is left). Never one that still waits for an answer. */
+    public clearDraft(): void {
+        if (this.pendingDraft) return;
+        this.draftAutosave.clear();
     }
 
     public isDirty(): boolean {

@@ -33,3 +33,11 @@ export function planExit(s: ExitSituation, choice?: ExitChoice): ExitStep {
     if (choice === 'discard') return { kind: 'leave', save: false, destination: s.stored ? 'working' : 'before' };
     return { kind: 'ask' };
 }
+
+/**
+ * E63.5 — closing or reloading the tab with the editor open warns exactly
+ * when leaving through Exit would ask: unsaved work that is worth keeping.
+ */
+export function shouldWarnBeforeUnload(s: ExitSituation): boolean {
+    return planExit(s).kind === 'ask';
+}

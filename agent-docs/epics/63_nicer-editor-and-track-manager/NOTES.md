@@ -108,3 +108,25 @@
   asks on Exit.
 - Opening a track while the editor is already open (or during a test drive) keeps the open work and says
   to exit first.
+
+## S63.5 — unsaved work survives a closed tab (2026-11-17)
+
+- While the editor is shown and the track has unsaved changes, a copy is written every 5 seconds, but only
+  if the track changed since the last write. One slot, key `editorDraft.v1` (it does not start with
+  `customTracks`, so track storage never sees it). Code: `src/editor/editorDraft.ts` (slot),
+  `src/editor/draftAutosave.ts` (timer, started when the editor is shown and stopped when it is hidden;
+  nothing runs per frame).
+- An untouched empty track that was never stored is not written (same rule as Exit: nothing worth keeping).
+- A failed write never blocks editing; it shows one toast per editor session.
+- Cleared after a successful Save, after Save and exit, and on every way out that ends the session (Discard
+  and exit, leaving without changes). A test drive keeps it: hiding the editor writes it once more.
+- Opening the editor: the draft is offered when it is for the track being opened and newer than the stored
+  one, or when it is for a never-stored track and the editor opens on a track that is not stored (new
+  track, template). A draft for another stored track is not offered; the slot is single, so autosaving
+  another track replaces it. The question is a Mantine dialog ("Restore unsaved work" / "Discard it"), no
+  Escape or click-outside, and autosave pauses while it is open so the waiting draft is not overwritten.
+  Restore opens the draft as the working copy, marked unsaved.
+- The browser's own leave warning (`beforeunload`) is attached while the editor is shown and removed when
+  it is hidden. The decision `shouldWarnBeforeUnload` is Exit's: it warns exactly when Exit would ask.
+- Not verifiable without a browser: the real leave warning dialog and a reload round trip.
+

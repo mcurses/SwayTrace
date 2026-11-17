@@ -39,6 +39,10 @@ export interface EditorHandle {
   saveCurrent(): boolean;
   toTestBundle(): { bundle: TrackBundle; scaledMapSize: Dimensions; finishSpawn: Spawn | null };
   setExitPrompt(open: boolean): void;
+  /** E63.5 — offer unsaved work from an earlier session for the track just opened. */
+  offerDraft(): void;
+  /** E63.5 — drop the stored draft. */
+  clearDraft(): void;
   showMessage(text: string): void;
 }
 
@@ -186,6 +190,7 @@ export class ModeCoordinator {
       this.editor.loadCustomOrEmpty(request?.trackId ?? trackBefore);
     }
     this.modeManager.enterBuildMode();
+    this.editor.offerDraft();
   }
 
   /** Exit button (and toggle): leave at once, or ask when unsaved work would be lost. */
@@ -263,6 +268,9 @@ export class ModeCoordinator {
     const reload = destination === "working" || session.tested;
     this.session = null;
     this.modeManager.enterPlayMode();
+    // The session is over: saved or discarded work needs no draft. (A test
+    // drive never gets here, so it keeps the draft.)
+    this.editor.clearDraft();
     this.callbacks.onLeaveEditor({ trackId, reload, endTestDrive: session.tested });
   }
 

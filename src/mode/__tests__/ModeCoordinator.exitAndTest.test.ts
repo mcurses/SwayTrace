@@ -42,6 +42,10 @@ class FakeEditor implements EditorHandle {
     }
     setExitPrompt(open: boolean): void { this.exitPrompt = open; }
     showMessage(text: string): void { this.messages.push(text); }
+    offers = 0;
+    draftCleared = 0;
+    offerDraft(): void { this.offers++; }
+    clearDraft(): void { this.draftCleared++; }
 }
 
 describe('leaving the editor and test driving (E63.6)', () => {
@@ -255,6 +259,45 @@ describe('leaving the editor and test driving (E63.6)', () => {
             expect(editor.drafts).toHaveLength(0);
             expect(isBuild()).toBe(true);
             expect(editor.messages.join(' ')).toMatch(/Exit it first/);
+        });
+    });
+    describe('draft handling (E63.5)', () => {
+        it('offers a waiting draft once, when the editor opens', () => {
+            coordinator.openEditor();
+            expect(editor.offers).toBe(1);
+            coordinator.testDrive();
+            coordinator.openEditor(); // back from a test drive: not a new opening
+            expect(editor.offers).toBe(1);
+        });
+
+        it('clears the draft on every way out, and keeps it through a test drive', () => {
+            coordinator.openEditor();
+            editor.dirty = true;
+            coordinator.testDrive();
+            expect(editor.draftCleared).toBe(0);
+            coordinator.openEditor();
+            coordinator.exitEditor('discard');
+            expect(editor.draftCleared).toBe(1);
+
+            coordinator.openEditor();
+            editor.dirty = true;
+            coordinator.exitEditor('save');
+            expect(editor.draftCleared).toBe(2);
+        });
+
+        it('does not clear it when a save failed and the editor stays open', () => {
+            coordinator.openEditor();
+            editor.dirty = true;
+            editor.saveWorks = false;
+            coordinator.exitEditor('save');
+            expect(editor.draftCleared).toBe(0);
+        });
+
+        it('does not clear it when the creator stays', () => {
+            coordinator.openEditor();
+            editor.dirty = true;
+            coordinator.exitEditor('stay');
+            expect(editor.draftCleared).toBe(0);
         });
     });
 });

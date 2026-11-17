@@ -83,9 +83,9 @@ A centerline always closes itself, so an "open loop" cannot happen (see NOTES).
 ### S63.5 — Unsaved work survives a closed tab
 
 **ACs:**
-- [ ] While editing, a draft is written at most every few seconds after a change; opening the
+- [x] While editing, a draft is written at most every few seconds after a change; opening the
       editor on a track with a newer draft offers to restore it or discard it.
-- [ ] Closing or reloading the tab with unsaved changes asks first.
+- [x] Closing or reloading the tab with unsaved changes asks first.
 
 ### S63.6 — Exit and Test are separate from Save
 

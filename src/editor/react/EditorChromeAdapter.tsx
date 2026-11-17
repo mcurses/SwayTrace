@@ -93,6 +93,8 @@ export interface EditorChromeState {
     exitPrompt: boolean;
     // E63.3 — validateTrack's issues for the track in the editor.
     trackIssues: TrackIssue[];
+    // E63.5 — unsaved work from an earlier session is waiting (null = no question).
+    draftPrompt: { trackName: string; savedAt: number } | null;
 }
 
 const INITIAL_STATE: EditorChromeState = {
@@ -123,6 +125,7 @@ const INITIAL_STATE: EditorChromeState = {
     previousNonSpriteTab: 'inspector',
     exitPrompt: false,
     trackIssues: [],
+    draftPrompt: null,
 };
 
 export class EditorChromeAdapter implements IEditorChrome {
@@ -271,6 +274,10 @@ export class EditorChromeAdapter implements IEditorChrome {
         this.patch({ trackIssues: issues });
     }
 
+    public setDraftPrompt(info: { trackName: string; savedAt: number } | null): void {
+        this.patch({ draftPrompt: info });
+    }
+
     public show(): void {
         this.container.style.display = 'block';
         this.patch({ visible: true });
@@ -278,7 +285,7 @@ export class EditorChromeAdapter implements IEditorChrome {
 
     public hide(): void {
         this.container.style.display = 'none';
-        this.patch({ visible: false, exitPrompt: false });
+        this.patch({ visible: false, exitPrompt: false, draftPrompt: null });
     }
 
     public destroy(): void {
