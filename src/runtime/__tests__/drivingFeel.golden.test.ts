@@ -23,12 +23,51 @@ import Player from '../../components/Player/Player';
 import Score from '../../components/Score/Score';
 import { HSLColor } from '../../utils/HSLColor';
 import { GameLoopDriver } from '../GameLoopDriver';
+import { computeSignedArea, getWallHit } from '../../components/Playfield/trackGeometryQueries';
+import type { LayerCollision } from '../../components/Playfield/TrackLayerGeometry';
 
 /** The fake below implements only what the step reads; this names the cast. */
 type LoopGame = ConstructorParameters<typeof GameLoopDriver>[0];
 
 const STEP_MS = 1000 / 120;
 const GOLDEN = join(__dirname, 'drivingFeel.golden.json');
+/** E62.2 — the same script inside walls, recorded with the full-scan collision. */
+const WALLS_GOLDEN = join(__dirname, 'drivingFeel.walls.golden.json');
+
+/** Legacy topology: an outer ring with an island, as `Track.setBounds` derives it. */
+function boxWithIsland(): LayerCollision {
+    const ring = (x0: number, y0: number, x1: number, y1: number, n: number): number[][] => {
+        const pts: number[][] = [];
+        for (let i = 0; i < n; i++) pts.push([x0 + ((x1 - x0) * i) / n, y0]);
+        for (let i = 0; i < n; i++) pts.push([x1, y0 + ((y1 - y0) * i) / n]);
+        for (let i = 0; i < n; i++) pts.push([x1 - ((x1 - x0) * i) / n, y1]);
+        for (let i = 0; i < n; i++) pts.push([x0, y1 - ((y1 - y0) * i) / n]);
+        return pts;
+    };
+    const boundaries = [ring(400, 400, 2600, 2200, 40), ring(1300, 1150, 1900, 1500, 12)];
+    const ringAreas = boundaries.map((b) => computeSignedArea(b));
+    const outerIndex = ringAreas.reduce((m, a, i, all) => (Math.abs(a) > Math.abs(all[m]) ? i : m), 0);
+    return { boundaries, ringAreas, outerIndex, inwardSign: ringAreas.map((a) => (a >= 0 ? 1 : -1)), kind: 'outerWithHoles' };
+}
+
+/** Chunked topology: open wall polylines (even = outer, odd = inner), a curved corridor. */
+function curvedCorridor(): LayerCollision {
+    const arc = (radius: number): number[][] => {
+        const pts: number[][] = [];
+        for (let i = 0; i <= 90; i++) {
+            const a = -Math.PI / 2 + (i / 90) * Math.PI * 1.6;
+            pts.push([1000 + Math.cos(a) * radius, 1700 + Math.sin(a) * radius]);
+        }
+        return pts;
+    };
+    const lead = (y: number): number[][] => [[200, y], [600, y], [1000, y]];
+    return {
+        boundaries: [], ringAreas: [], outerIndex: 0, inwardSign: [], kind: 'ribbons',
+        walls: [lead(900), lead(1100), arc(800), arc(600)],
+    };
+}
+
+const WALL_TRACKS: Record<string, () => LayerCollision> = { boxWithIsland, curvedCorridor };
 
 type Keys = Partial<Record<'ACCELERATE' | 'BRAKE' | 'LEFT' | 'RIGHT' | 'HANDBRAKE', boolean>>;
 
@@ -58,10 +97,11 @@ function loadCarTypes(): void {
 }
 
 /** The smallest game the step needs; `connected` is the only thing a test varies. */
-function fakeGame(carName: string, connected: boolean) {
+function fakeGame(carName: string, connected: boolean, walls: LayerCollision | null = null) {
     const car = new Car(1000, 1000, 0, CarData.getByName(carName));
     const player = new Player('local', 'tester', car, new Score(), 'golden');
     let held: Keys = {};
+    const hits = { count: 0 };
     const game = {
         dayCycle: { tick: () => undefined },
         net: {
@@ -73,7 +113,15 @@ function fakeGame(carName: string, connected: boolean) {
         },
         session: { trackName: 'golden', carType: carName, playerName: 'tester', scores: {} },
         pendingSpawn: null,
-        track: { checkpoints: [], getWallHit: () => null },
+        track: {
+            checkpoints: [],
+            getWallHit: (c: Car) => {
+                if (!walls) return null;
+                const hit = getWallHit(walls, c.position, c.carType.dimensions.length / 2);
+                if (hit) hits.count++;
+                return hit;
+            },
+        },
         playerManager: {
             ensureLocalPlayer: () => player,
             getLocalPlayer: () => player,
@@ -106,11 +154,11 @@ function fakeGame(carName: string, connected: boolean) {
         particleSystem: null,
         worldScale: 1,
     };
-    return { game, player, hold: (k: Keys) => { held = k; } };
+    return { game, player, hits, hold: (k: Keys) => { held = k; } };
 }
 
-function drive(carName: string, connected: boolean): { sha256: string; samples: number[][]; steps: number } {
-    const { game, player, hold } = fakeGame(carName, connected);
+function drive(carName: string, connected: boolean, walls: LayerCollision | null = null): { sha256: string; samples: number[][]; steps: number; wallHits: number } {
+    const { game, player, hold, hits } = fakeGame(carName, connected, walls);
     const driver = new GameLoopDriver(game as unknown as LoopGame);
     const all: number[] = [];
     const samples: number[][] = [];
@@ -128,7 +176,7 @@ function drive(carName: string, connected: boolean): { sha256: string; samples: 
         }
     }
     const sha256 = createHash('sha256').update(Buffer.from(new Float64Array(all).buffer)).digest('hex');
-    return { sha256, samples, steps };
+    return { sha256, samples, steps, wallHits: hits.count };
 }
 
 const CARS = ['default', 'speedy', 'hoonivan'];
@@ -138,7 +186,7 @@ describe('driving feel is pinned (E61.3 guard rail)', () => {
 
     if (process.env.UPDATE_DRIVING_GOLDEN === '1' || !existsSync(GOLDEN)) {
         const out: Record<string, unknown> = {};
-        for (const name of CARS) out[name] = drive(name, true);
+        for (const name of CARS) { const { wallHits: _unused, ...rec } = drive(name, true); void _unused; out[name] = rec; }
         writeFileSync(GOLDEN, JSON.stringify(out, null, 1) + '\n');
     }
     const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
@@ -182,5 +230,30 @@ describe('driving feel is pinned (E61.3 guard rail)', () => {
         const offline = drive(name, false);
         expect(offline.samples).toEqual(golden[name].samples);
         expect(offline.sha256).toBe(golden[name].sha256);
+    });
+
+    // ---- E62.2: the same guard with walls in the way ----
+    describe('with walls', () => {
+        const cases = Object.keys(WALL_TRACKS).flatMap((t) => CARS.map((c) => [t, c] as const));
+        // Recorded once with the full-scan collision. Like the recording above,
+        // it is not regenerated to make a failure pass (owner's word needed).
+        if (process.env.UPDATE_DRIVING_GOLDEN === '1' || !existsSync(WALLS_GOLDEN)) {
+            const out: Record<string, unknown> = {};
+            for (const [t, c] of cases) out[`${t}/${c}`] = drive(c, true, WALL_TRACKS[t]());
+            writeFileSync(WALLS_GOLDEN, JSON.stringify(out, null, 1) + '\n');
+        }
+        const wallsGolden = JSON.parse(readFileSync(WALLS_GOLDEN, 'utf8'));
+
+        it.each(cases)('%s / %s bounces off the walls on the recorded path, bit for bit', (t, c) => {
+            const run = drive(c, true, WALL_TRACKS[t]());
+            const rec = wallsGolden[`${t}/${c}`];
+            expect(run.wallHits).toBe(rec.wallHits);
+            expect(run.samples).toEqual(rec.samples);
+            expect(run.sha256).toBe(rec.sha256);
+        });
+
+        it.each(cases)('%s / %s really hits walls in the recording', (t, c) => {
+            expect(wallsGolden[`${t}/${c}`].wallHits).toBeGreaterThan(20);
+        });
     });
 });
