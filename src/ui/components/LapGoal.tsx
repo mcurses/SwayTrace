@@ -6,8 +6,7 @@ interface LapGoalEvents {
 }
 
 interface LapGoalProps {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    events: LapGoalEvents | { on: (...args: any[]) => () => void };
+    events: LapGoalEvents | { on: (...args: never[]) => () => void };
     lap: LapHud | undefined;
     /** A room race is counting down, running or showing results. */
     racing?: boolean;
