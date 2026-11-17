@@ -33,12 +33,12 @@
         }
       ],
       "lightingBake": {
-        "totalMs": 6.9000000059604645,
+        "totalMs": 7.799999982118607,
         "failure": null,
         "passes": [
           {
             "pass": "layer 0",
-            "ms": 0.5999999940395355,
+            "ms": 0.7000000178813934,
             "width": 2048,
             "height": 1163
           },
@@ -50,13 +50,13 @@
           },
           {
             "pass": "layer 2",
-            "ms": 0.699999988079071,
+            "ms": 0.19999998807907104,
             "width": 2048,
             "height": 1163
           },
           {
             "pass": "ramps",
-            "ms": 0.09999999403953552,
+            "ms": 0,
             "width": 2048,
             "height": 1163
           }
@@ -67,7 +67,7 @@
       ],
       "glContextsStillHeld": 0,
       "builds": 1,
-      "loadMs": 21,
+      "loadMs": 22,
       "previousSurfacesEmptied": true,
       "layers": [
         {
@@ -158,24 +158,24 @@
         }
       ],
       "lightingBake": {
-        "totalMs": 6.700000017881393,
+        "totalMs": 8,
         "failure": null,
         "passes": [
           {
             "pass": "layer 0",
-            "ms": 0.09999999403953552,
+            "ms": 0.29999998211860657,
             "width": 2047,
             "height": 1668
           },
           {
             "pass": "layer 1",
-            "ms": 2.5999999940395355,
+            "ms": 3.0999999940395355,
             "width": 2047,
             "height": 1668
           },
           {
             "pass": "ramps",
-            "ms": 0.10000002384185791,
+            "ms": 0,
             "width": 2047,
             "height": 1668
           }
@@ -186,7 +186,7 @@
       ],
       "glContextsStillHeld": 0,
       "builds": 1,
-      "loadMs": 55,
+      "loadMs": 57,
       "previousSurfacesEmptied": true,
       "layers": [
         {
@@ -278,12 +278,12 @@
         }
       ],
       "lightingBake": {
-        "totalMs": 5.899999976158142,
+        "totalMs": 5.4000000059604645,
         "failure": null,
         "passes": [
           {
             "pass": "layer 0",
-            "ms": 0.19999998807907104,
+            "ms": 0.20000001788139343,
             "width": 2048,
             "height": 1163
           },
@@ -301,7 +301,7 @@
           },
           {
             "pass": "ramps",
-            "ms": 0.09999999403953552,
+            "ms": 0,
             "width": 2048,
             "height": 1163
           }
@@ -312,7 +312,7 @@
       ],
       "glContextsStillHeld": 0,
       "builds": 1,
-      "loadMs": 17,
+      "loadMs": 16,
       "previousSurfacesEmptied": true,
       "layers": [
         {
@@ -380,5 +380,36 @@
   ],
   "boot": {
     "buildsSinceStart": 1
+  },
+  "rampFrame": {
+    "ramps": 4,
+    "stampsEmitted": 80,
+    "rampLayers": [
+      0,
+      2
+    ],
+    "trailOnRamp": true,
+    "trailLayersWithPaint": [
+      0
+    ],
+    "trailTilesByLayer": [
+      "0:4"
+    ],
+    "canvasesCreatedPerFrame": 0,
+    "trailCopy": {
+      "width": 590,
+      "height": 692,
+      "paintedPixels": 64733,
+      "reuseSameSizeIdentical": true,
+      "reuseOtherSizeIdentical": true
+    },
+    "gpuUploadBytesLastFrame": {
+      "trailTile": 0,
+      "scratch": 46080000,
+      "roadSurface": 0,
+      "lighting": 0,
+      "shadow": 11520000,
+      "other": 0
+    }
   }
 }

@@ -62,6 +62,9 @@ interface TexEntry {
     height: number;
 }
 
+/** E62.7 — what a texture upload is, for the per-frame byte counters. */
+export type GLUploadKind = 'trailTile' | 'scratch' | 'roadSurface' | 'lighting' | 'shadow' | 'other';
+
 export class GLCompositor {
     private canvas: HTMLCanvasElement;
     private gl: WebGL2RenderingContext | null = null;
@@ -89,6 +92,10 @@ export class GLCompositor {
     private now: () => number;
     /** S44.4 — per-frame counters for compositeBreakdown. */
     private uploadsThisFrame = 0;
+    /** E62.7 — bytes sent to the GPU since begin(), by what they are. */
+    private uploadBytesThisFrame: Record<GLUploadKind, number> = {
+        trailTile: 0, scratch: 0, roadSurface: 0, lighting: 0, shadow: 0, other: 0,
+    };
 
     constructor(options: { now?: () => number } = {}) {
         this.now = options.now ?? (() => Date.now());
@@ -245,6 +252,11 @@ export class GLCompositor {
         return this.uploadsThisFrame;
     }
 
+    /** E62.7 — the live counter object (reset by begin()); read it, do not keep it. */
+    getUploadBytesThisFrame(): Readonly<Record<GLUploadKind, number>> {
+        return this.uploadBytesThisFrame;
+    }
+
     /**
      * Mark a source canvas changed so the next draw re-uploads it.
      * Cheap to call every time the source is repainted.
@@ -278,6 +290,9 @@ export class GLCompositor {
         gl.activeTexture(gl.TEXTURE0);
         gl.uniform1i(this.uSrc, 0);
         this.uploadsThisFrame = 0;
+        const bytes = this.uploadBytesThisFrame;
+        bytes.trailTile = 0; bytes.scratch = 0; bytes.roadSurface = 0;
+        bytes.lighting = 0; bytes.shadow = 0; bytes.other = 0;
         return true;
     }
 
@@ -291,7 +306,7 @@ export class GLCompositor {
         }
     }
 
-    private ensureTexture(source: TexImageSource & { width: number; height: number }): WebGLTexture | null {
+    private ensureTexture(source: TexImageSource & { width: number; height: number }, kind: GLUploadKind = 'other'): WebGLTexture | null {
         const gl = this.gl;
         if (!gl) return null;
         let entry = this.textures.get(source);
@@ -321,6 +336,7 @@ export class GLCompositor {
             entry.width = source.width;
             entry.height = source.height;
             this.uploadsThisFrame++;
+            this.uploadBytesThisFrame[kind] += source.width * source.height * 4;
         }
         return entry.tex;
     }
@@ -335,11 +351,12 @@ export class GLCompositor {
         screenRect: ScreenRect,
         alpha: number,
         blend: GLBlendMode = 'source-over',
+        kind: GLUploadKind = 'other',
     ): void {
         const gl = this.gl;
         if (!gl || !this.isSupported()) return;
         if (source.width === 0 || source.height === 0 || alpha <= 0) return;
-        if (!this.ensureTexture(source)) return;
+        if (!this.ensureTexture(source, kind)) return;
         this.applyBlend(blend);
         gl.uniform1f(this.uAlpha, alpha);
         gl.uniform1f(this.uUseSolid, 0);

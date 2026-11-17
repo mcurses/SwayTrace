@@ -25,7 +25,7 @@
  * tag changes.
  */
 
-import { GLCompositor, GLBlendMode } from './GLCompositor';
+import { GLCompositor, GLBlendMode, GLUploadKind } from './GLCompositor';
 import type { ScreenRect } from './compositorMath';
 
 export class GLCompositeChain {
@@ -53,6 +53,11 @@ export class GLCompositeChain {
 
     getTextureUploadsThisFrame(): number {
         return this.compositor.getTextureUploadsThisFrame();
+    }
+
+    /** E62.7 — bytes uploaded since begin(), by kind (live object, do not keep). */
+    getUploadBytesThisFrame(): Readonly<Record<GLUploadKind, number>> {
+        return this.compositor.getUploadBytesThisFrame();
     }
 
     markDirty(source: TexImageSource): void {
@@ -113,6 +118,7 @@ export class GLCompositeChain {
             { x: 0, y: 0, w: this.frameW, h: this.frameH },
             1,
             this.scratchBlend,
+            'scratch',
         );
         const t = this.scratch2d;
         const prevA = t.globalAlpha;
@@ -128,10 +134,10 @@ export class GLCompositeChain {
     }
 
     /** Direct textured quad — flushes any pending scratch first. */
-    drawCanvas(source: HTMLCanvasElement, rect: ScreenRect, alpha: number, blend: GLBlendMode = 'source-over'): void {
+    drawCanvas(source: HTMLCanvasElement, rect: ScreenRect, alpha: number, blend: GLBlendMode = 'source-over', kind: GLUploadKind = 'other'): void {
         if (!this.active) return;
         this.flushScratch();
-        this.compositor.drawTexture(source, rect, alpha, blend);
+        this.compositor.drawTexture(source, rect, alpha, blend, kind);
     }
 
     /** Direct solid quad — flushes any pending scratch first. */
@@ -155,7 +161,7 @@ export class GLCompositeChain {
 
     litOverlayDrawLit(litCanvas: HTMLCanvasElement, rect: ScreenRect): void {
         if (!this.active) return;
-        this.compositor.drawTexture(litCanvas, rect, 1, 'source-over');
+        this.compositor.drawTexture(litCanvas, rect, 1, 'source-over', 'lighting');
     }
 
     litOverlayCarve(points: readonly (readonly [number, number])[], alpha: number): void {

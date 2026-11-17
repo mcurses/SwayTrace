@@ -103,6 +103,96 @@ export async function run({ page, outDir }) {
         failures.push('loading the same track twice gave different road pixels');
     }
 
+    // A ramp with skid marks on it, camera parked on the ramp: the picture,
+    // the canvases a frame creates, and the bytes a frame sends to the GPU.
+    report.rampFrame = await page.evaluate(() => {
+        const a = window.__SWAYTRACE_AGENT__;
+        const g = a.game;
+        const ramps = a.getRampDiagnostics();
+        if (ramps.length === 0) return { ramps: 0 };
+        const ramp = ramps[0];
+        const lo = Math.min(ramp.fromLayer, ramp.toLayer);
+        const cx = ramp.polygon.reduce((n, p) => n + p[0], 0) / ramp.polygon.length;
+        const cy = ramp.polygon.reduce((n, p) => n + p[1], 0) / ramp.polygon.length;
+        a.setPaused(true);
+        a.suspendRemoteInterp(true);
+        // Skid marks along both diagonals of the ramp polygon, the way the other trail probes lay them.
+        const diagonal = (from, to, h) => Array.from({ length: 40 }, (_, i) => ({
+            x: ramp.polygon[from][0] + (ramp.polygon[to][0] - ramp.polygon[from][0]) * (i / 39),
+            y: ramp.polygon[from][1] + (ramp.polygon[to][1] - ramp.polygon[from][1]) * (i / 39),
+            layer: lo,
+            stampColor: { h, s: 1, b: 1, a: 0.7 },
+        }));
+        const drive = a.simulateDrive([...diagonal(0, 2, 200), ...diagonal(1, 3, 40)], { forceRender: true });
+        a.pinCameraToWorld(cx, cy, 8);
+        let canvasesCreated = 0;
+        const createElement = document.createElement;
+        document.createElement = function (tag) {
+            if (String(tag).toLowerCase() === 'canvas') canvasesCreated++;
+            return createElement.apply(this, arguments);
+        };
+        const FRAMES = 10;
+        for (let i = 0; i < FRAMES; i++) a.renderOnce();
+        document.createElement = createElement;
+        const xs = ramp.polygon.map((p) => p[0]), ys = ramp.polygon.map((p) => p[1]);
+        const bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
+        // The copy of the trail under the ramp, made into a new canvas and into a
+        // reused one that still holds other content (same size, then another size):
+        // all three must hold the same pixels. (A whole-screen hash is no use here,
+        // the screen differs from run to run.)
+        const trailsLo = [...g.trailsByLayer].find(([layer]) => Number(layer) === lo)?.[1];
+        if (!trailsLo) return { ramps: ramps.length, error: `no trail canvas for layer ${lo}; have ${[...g.trailsByLayer.keys()].map((k) => typeof k + ' ' + k).join(', ')}` };
+        const pixels = (c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        const same = (p, q) => p.length === q.length && p.every((v, k) => v === q[k]);
+        const dirty = (w, h) => {
+            const c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            const x = c.getContext('2d');
+            x.fillStyle = '#f0f'; x.fillRect(0, 0, w, h);
+            return c;
+        };
+        const fresh = trailsLo.extractRegionAsCanvas(bx0, by0, bx1 - bx0, by1 - by0);
+        const freshPixels = pixels(fresh);
+        const reuseSameSize = pixels(trailsLo.extractRegionAsCanvas(bx0, by0, bx1 - bx0, by1 - by0, dirty(fresh.width, fresh.height)));
+        const reuseOtherSize = pixels(trailsLo.extractRegionAsCanvas(bx0, by0, bx1 - bx0, by1 - by0, dirty(fresh.width + 37, fresh.height + 11)));
+        let paintedPixels = 0;
+        for (let k = 3; k < freshPixels.length; k += 4) if (freshPixels[k] > 0) paintedPixels++;
+        const chain = g.worldRenderer?.glChain;
+        const bytes = chain?.getUploadBytesThisFrame ? { ...chain.getUploadBytesThisFrame() } : null;
+        const trailLayersWithPaint = [];
+        for (const [layer, trails] of g.trailsByLayer ?? []) {
+            let painted = false;
+            trails.forEachAllocatedTile((tile, ox, oy) => {
+                const x0 = Math.max(bx0, ox), x1 = Math.min(bx1, ox + tile.width);
+                const y0 = Math.max(by0, oy), y1 = Math.min(by1, oy + tile.height);
+                if (painted || x1 - x0 < 1 || y1 - y0 < 1) return;
+                const d = tile.getContext('2d').getImageData(Math.floor(x0 - ox), Math.floor(y0 - oy), Math.floor(x1 - x0), Math.floor(y1 - y0)).data;
+                for (let k = 3; k < d.length; k += 4) if (d[k] > 0) { painted = true; break; }
+            });
+            if (painted) trailLayersWithPaint.push(layer);
+        }
+        return {
+            ramps: ramps.length,
+            stampsEmitted: drive.stampsEmitted,
+            rampLayers: [ramp.fromLayer, ramp.toLayer],
+            trailOnRamp: trailLayersWithPaint.length > 0,
+            trailLayersWithPaint,
+            trailTilesByLayer: [...(g.trailsByLayer ?? [])].map(([layer, t]) => { let n = 0; t.forEachAllocatedTile(() => { n++; }); return `${layer}:${n}`; }),
+            canvasesCreatedPerFrame: canvasesCreated / FRAMES,
+            trailCopy: { width: fresh.width, height: fresh.height, paintedPixels, reuseSameSizeIdentical: same(freshPixels, reuseSameSize), reuseOtherSizeIdentical: same(freshPixels, reuseOtherSize) },
+            gpuUploadBytesLastFrame: bytes,
+        };
+    });
+    if (report.rampFrame.ramps === 0) failures.push('no ramp on the fixture to check');
+    else if (report.rampFrame.error) failures.push(report.rampFrame.error);
+    else {
+        if (!report.rampFrame.trailOnRamp) failures.push('the skid marks did not land on the ramp');
+        const copy = report.rampFrame.trailCopy;
+        if (copy.paintedPixels === 0) failures.push('the trail copy under the ramp is empty');
+        if (!copy.reuseSameSizeIdentical || !copy.reuseOtherSizeIdentical) failures.push('the reused trail copy differs from a fresh one');
+        if (report.rampFrame.canvasesCreatedPerFrame > 0) failures.push(`a frame with a ramp on screen creates ${report.rampFrame.canvasesCreatedPerFrame} canvas(es)`);
+    }
+
     await writeFile(path.join(subdir, 'report.json'), JSON.stringify(report, null, 2));
     const summary = report.loads.map((l) => `${l.label}: ${l.builds} build(s), ${l.loadMs} ms, ${l.memory?.totalMB ?? '?'} MB, lighting ${l.lighting.length} canvas(es) / ${l.glContextsCreated.length} GL ctx / ${l.glContextsStillHeld} held`).join(' | ');
     return failures.length

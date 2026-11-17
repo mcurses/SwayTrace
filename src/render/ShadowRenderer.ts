@@ -402,6 +402,7 @@ export class ShadowRenderer {
                     { x: 0, y: 0, w: shadowCanvas.width, h: shadowCanvas.height },
                     0.45 * this.s.frameShadowStrength,
                     'multiply',
+                    'shadow',
                 );
             } else {
                 ctx.save();

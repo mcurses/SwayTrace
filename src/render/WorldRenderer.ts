@@ -251,6 +251,8 @@ export class WorldRenderer {
         rampTrailCulled: 0,  // E22.4 — # ramps skipped by viewport cull or max-N cap
         glMs: 0,             // S44.2 — wall-clock inside the GL chain (incl. final blit)
         glTextureUploads: 0, // S44.2 — # texture (re)uploads this frame
+        // E62.7 — bytes uploaded to the GPU this frame, by what they are.
+        glUploadBytes: { trailTile: 0, scratch: 0, roadSurface: 0, lighting: 0, shadow: 0, other: 0 },
         glFrames: 0,         // S44.2 — 1 when the frame used the GL chain
     };
     // S44.2 — GL composite chain (lazy; null until the flag requests

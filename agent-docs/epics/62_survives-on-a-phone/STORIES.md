@@ -107,9 +107,9 @@ are alive at the same moment.
 ### S62.7 — Ramps stop creating a canvas every frame; texture uploads are counted
 
 **ACs:**
-- [ ] Drawing a ramp over a trail reuses one scratch canvas instead of creating one per
+- [x] Drawing a ramp over a trail reuses one scratch canvas instead of creating one per
       ramp per frame; the pixels are the same.
-- [ ] The bytes uploaded to the GPU per frame are counted by kind (trail tile, scratch,
+- [x] The bytes uploaded to the GPU per frame are counted by kind (trail tile, scratch,
       road surface, lighting) and visible in the debug breakdown.
 
 Not built here (decided by device numbers, see S62.9): slicing the lighting bake over

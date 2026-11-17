@@ -124,3 +124,22 @@
   for a WebGL2 context and its canvas.
 - Checked by changing the rule back to two losses: 5 tests fail.
 - Not verifiable here: a real loss on a phone. The procedure in S62.9 says how to read the two events.
+
+## S62.7 as built
+
+- `TiledCanvas.extractRegionAsCanvas(x, y, w, h, into?)` fills a canvas it is given instead of creating one
+  (same size: cleared; other size: resized, which also clears). `RampRenderer` keeps one such canvas for the
+  trail copy under a ramp.
+- Measured in the browser (probe `43-phone-survival`, figure-eight track, camera parked on a ramp with skid
+  marks on it): before, a frame created 2 canvases; now 0. The copy made into a reused canvas that still held
+  other content is pixel-identical to a freshly created one, at the same size and at another size
+  (590x692, 64733 painted pixels).
+- A whole-screen hash was tried first and dropped: the screen picture differs between two runs of the same
+  code, so it proves nothing.
+- `GLCompositor` counts the bytes of every texture upload by kind (`trailTile`, `scratch`, `roadSurface`,
+  `lighting`, `shadow`, `other`), reset at the start of each frame; the composite debug breakdown carries
+  them as `glUploadBytes`.
+- First numbers from that counter, desktop, 2400x1200 canvas, one frame with a ramp on screen: **46 MB
+  for the 2D scratch layer (four full-screen uploads) and 11.5 MB for the shadow canvas, per frame**; trail
+  tiles, road and lighting 0 once cached. Nothing was changed on the strength of this: it is the first
+  thing to read on the phone (S62.9), and the likely next fix if the phone confirms it.

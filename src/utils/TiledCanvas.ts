@@ -221,15 +221,23 @@ export default class TiledCanvas {
         y: number,
         w: number,
         h: number,
+        into?: HTMLCanvasElement,
     ): HTMLCanvasElement | null {
         const outW = Math.max(1, Math.ceil(w));
         const outH = Math.max(1, Math.ceil(h));
         if (outW <= 0 || outH <= 0) return null;
-        const out = document.createElement('canvas');
-        out.width = outW;
-        out.height = outH;
+        // E62.7 — a caller that extracts every frame passes the same
+        // canvas back in. Same size: wipe it. Other size: resize it,
+        // which wipes it too. Either way it starts out like a new one.
+        const out = into ?? document.createElement('canvas');
+        const sameSize = into !== undefined && out.width === outW && out.height === outH;
+        if (!sameSize) {
+            out.width = outW;
+            out.height = outH;
+        }
         const ctx = out.getContext('2d');
         if (!ctx) return null;
+        if (sameSize) ctx.clearRect(0, 0, outW, outH);
         const startTileX = Math.max(0, Math.floor(x / this.tileSize));
         const endTileX = Math.min(this.tilesX - 1, Math.floor((x + w) / this.tileSize));
         const startTileY = Math.max(0, Math.floor(y / this.tileSize));

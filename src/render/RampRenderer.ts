@@ -18,6 +18,9 @@ export class RampRenderer {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     constructor(private wr: any) {}
 
+    /** E62.7 — reused copy target for the trail under a ramp. */
+    private trailRegionScratch: HTMLCanvasElement | null = null;
+
     private get s(): WR {
         return this.wr as unknown as WR;
     }
@@ -237,7 +240,12 @@ export class RampRenderer {
                         const srcW = maxX - minX;
                         const srcH = maxY - minY;
                         if (srcW > 0 && srcH > 0) {
-                            const region = trailsLo.extractRegionAsCanvas(minX, minY, srcW, srcH);
+                            // E62.7 — one scratch canvas for every ramp and frame
+                            // (was a new canvas per ramp per frame). Safe to share:
+                            // setSourceFromCanvas uploads it before the next ramp
+                            // overwrites it.
+                            if (!this.trailRegionScratch) this.trailRegionScratch = document.createElement('canvas');
+                            const region = trailsLo.extractRegionAsCanvas(minX, minY, srcW, srcH, this.trailRegionScratch);
                             if (region) {
                                 const srcRect = { x: minX, y: minY, w: srcW, h: srcH };
                                 const uvs: [number, number][] = [

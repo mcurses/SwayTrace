@@ -171,6 +171,8 @@ export class CompositeRenderer {
             this.s.frameCompStats.rampTrailCulled = 0;
             this.s.frameCompStats.glMs = 0;
             this.s.frameCompStats.glTextureUploads = 0;
+            const ub = this.s.frameCompStats.glUploadBytes;
+            ub.trailTile = 0; ub.scratch = 0; ub.roadSurface = 0; ub.lighting = 0; ub.shadow = 0; ub.other = 0;
             this.s.frameCompStats.glFrames = 0;
             this.s.lastFrameCompPerLayer.length = 0;
         }
@@ -258,6 +260,10 @@ export class CompositeRenderer {
             }
             if (debugOn) {
                 this.s.frameCompStats.glTextureUploads += glChain!.getTextureUploadsThisFrame();
+                const sent = glChain!.getUploadBytesThisFrame();
+                const ub = this.s.frameCompStats.glUploadBytes;
+                ub.trailTile += sent.trailTile; ub.scratch += sent.scratch; ub.roadSurface += sent.roadSurface;
+                ub.lighting += sent.lighting; ub.shadow += sent.shadow; ub.other += sent.other;
                 this.s.frameCompStats.glFrames++;
             }
         };
@@ -450,6 +456,8 @@ export class CompositeRenderer {
                             w: surface.canvas.width, h: surface.canvas.height,
                         }, glCam),
                         alpha,
+                        'source-over',
+                        'roadSurface',
                     );
                 } else {
                     ctx.drawImage(surface.canvas, surface.originX, surface.originY);
@@ -642,6 +650,8 @@ export class CompositeRenderer {
                             tile,
                             worldRectToScreenRect({ x: ox, y: oy, w: tile.width, h: tile.height }, glCam),
                             alpha,
+                            'source-over',
+                            'trailTile',
                         );
                     });
                 } else {
@@ -952,6 +962,7 @@ export class CompositeRenderer {
                     rampTrailCulled: this.s.frameCompStats.rampTrailCulled,
                     glMs: +this.s.frameCompStats.glMs.toFixed(2),
                     glTextureUploads: this.s.frameCompStats.glTextureUploads,
+                    glUploadBytes: { ...this.s.frameCompStats.glUploadBytes },
                     glFrames: this.s.frameCompStats.glFrames,
                     layerIters: this.s.frameCompStats.layerIters,
                     layersCulled: this.s.frameCompStats.layersCulled,
