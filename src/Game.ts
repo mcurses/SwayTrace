@@ -11,7 +11,7 @@ import Camera from "./components/Camera/Camera";
 import Player, { TrailStamp } from "./components/Player/Player";
 import { NetworkController } from "./net/NetworkController";
 import { SessionClient } from "./net/SessionClient";
-import { SessionPoseManager, applySpawnTo } from "./runtime/SessionPoseManager";
+import { SessionPoseManager, applySpawnTo, startLineSpawn } from "./runtime/SessionPoseManager";
 import { TrackLifecycle } from "./runtime/TrackLifecycle";
 import { GameLoopDriver } from "./runtime/GameLoopDriver";
 import { RoomController } from "./net/RoomController";
@@ -966,16 +966,10 @@ class Game {
      * arms a fresh lap.
      */
     private respawnAtStartLine(): void {
-        const start = this.track?.checkpoints?.[0];
+        const spawn = startLineSpawn(this.track?.checkpoints);
         const lp = this.playerManager.getLocalPlayer();
-        if (!start || !lp) return;
-        const dx = start.b.x - start.a.x;
-        const dy = start.b.y - start.a.y;
-        applySpawnTo(lp, {
-            x: (start.a.x + start.b.x) / 2,
-            y: (start.a.y + start.b.y) / 2,
-            angle: Math.atan2(dy, dx) + Math.PI / 2,
-        });
+        if (!spawn || !lp) return;
+        applySpawnTo(lp, { ...spawn, layer: this.trackLifecycle.getStartLayer() });
         this.playerManager.resetLapCounter();
     }
 

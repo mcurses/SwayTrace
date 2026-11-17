@@ -266,6 +266,13 @@ export class ParticleSystem {
         }
     }
 
+    /** Drop every live particle (used when a different track is loaded). */
+    clear(): void {
+        for (const particle of this.particles) particle.active = false;
+        this.activeCount = 0;
+        this.playerParticleCounts.clear();
+    }
+
     update(dtMs: number, carVelNearFn?: (x: number, y: number) => { vx: number, vy: number } | null, viewRect?: ViewRect): void {
         const dtSec = dtMs / 1000;
         const margin = 100; // Cull margin

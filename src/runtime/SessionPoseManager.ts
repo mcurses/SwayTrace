@@ -133,4 +133,33 @@ export function applySpawnTo(player: Player, spawn: { x: number; y: number; angl
     if (typeof spawn.layer === 'number' && typeof (car as { layer?: number }).layer !== 'undefined') {
         (car as { layer: number }).layer = spawn.layer;
     }
+    // A spawn always puts the car on the ground of its layer: a car that
+    // was mid-jump or mid-ramp when the track changed must not keep its
+    // height or its in-between render scale.
+    const c = car as { layer?: number; renderLayer?: number; z?: number; vz?: number };
+    if (typeof c.z === 'number') c.z = 0;
+    if (typeof c.vz === 'number') c.vz = 0;
+    if (typeof c.renderLayer === 'number' && typeof c.layer === 'number') c.renderLayer = c.layer;
+}
+
+type StartLine = { a: { x: number; y: number }; b: { x: number; y: number } };
+
+/**
+ * Spawn pose on a track's start line: the middle of the first checkpoint,
+ * facing across it towards the next checkpoint. Null when the track has no
+ * checkpoints. Shared by the track-load spawn and the race-countdown respawn.
+ */
+export function startLineSpawn(checkpoints: readonly StartLine[] | null | undefined): { x: number; y: number; angle: number } | null {
+    const start = checkpoints?.[0];
+    if (!start) return null;
+    const x = (start.a.x + start.b.x) / 2;
+    const y = (start.a.y + start.b.y) / 2;
+    let angle = Math.atan2(start.b.y - start.a.y, start.b.x - start.a.x) + Math.PI / 2;
+    const next = checkpoints && checkpoints.length > 1 ? checkpoints[1] : null;
+    if (next) {
+        const toNextX = (next.a.x + next.b.x) / 2 - x;
+        const toNextY = (next.a.y + next.b.y) / 2 - y;
+        if (Math.cos(angle) * toNextX + Math.sin(angle) * toNextY < 0) angle += Math.PI;
+    }
+    return { x, y, angle };
 }

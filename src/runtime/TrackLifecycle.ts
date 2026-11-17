@@ -27,7 +27,7 @@ import {
     loadDeepBackgroundForTrack,
     loadBackgroundLayersForTrack,
 } from './trackBundleHelpers';
-import { applySpawnTo } from './SessionPoseManager';
+import { applySpawnTo, startLineSpawn } from './SessionPoseManager';
 import { liveDebug } from '../debug/LiveDebugStream';
 import { collectCanvasMemory } from '../debug/collectCanvasMemory';
 import { computeLayerCanvasRect } from './layerCanvasRect';
@@ -42,7 +42,43 @@ import type { LayerSurface } from '../render/types';
 type G = any;
 
 export class TrackLifecycle {
+    /** Bumped on every loadTrack so async follow-ups of an older load can tell they are stale. */
+    private loadGeneration = 0;
+    /** Layer of the road at the start line of the loaded track (0 for single-layer tracks). */
+    private startLayer = 0;
+
     constructor(private game: Game) {}
+
+    getStartLayer(): number {
+        return this.startLayer;
+    }
+
+    /**
+     * The one place where per-track leftovers are dropped after a track is
+     * loaded: skid trails, particles, and the car's pose. Before this
+     * existed, trails survived a switch between tracks of the same map
+     * size, and only multi-layer custom tracks moved the car, so on every
+     * other track the car stayed where it was on the previous one (often
+     * outside the new walls) with its old layer and jump height.
+     */
+    resetPerTrackState(name: string): void {
+        this.g.trailsByLayer.clear();
+        this.g.trailsOverdrawCounter = 0;
+        this.g.particleSystem?.clear();
+
+        const startSpawn = startLineSpawn(this.g.track?.checkpoints);
+        if (!startSpawn) {
+            this.g.pendingSpawn = null;
+            return;
+        }
+        const restored = this.g.pose?.poseForLoadedTrack(name) ?? null;
+        const spawn = restored ?? { ...startSpawn, layer: this.startLayer };
+        // pendingSpawn covers the first load, when the local player does
+        // not exist yet (it is created once the socket id is known).
+        this.g.pendingSpawn = spawn;
+        const lp = this.g.playerManager.getLocalPlayer() as import('../components/Player/Player').default | null;
+        if (lp) applySpawnTo(lp, spawn);
+    }
 
     private get g(): G {
         return this.game as unknown as G;
@@ -97,6 +133,7 @@ export class TrackLifecycle {
     }
 
     loadTrack(name: string, options: { skipStateUpdate?: boolean } = {}): void {
+        const generation = ++this.loadGeneration;
         try {
             if (!options.skipStateUpdate) {
                 this.g.state.updateTrack(name);
@@ -107,6 +144,9 @@ export class TrackLifecycle {
                 void (async () => {
                     try {
                         const publishable = await this.publishCurrentTrackIfLocal();
+                        // A newer loadTrack ran while we were publishing: its own
+                        // follow-up owns the room's track now.
+                        if (generation !== this.loadGeneration) return;
                         if (publishable && publishable !== name) {
                             this.loadTrack(publishable);
                             return;
@@ -135,7 +175,9 @@ export class TrackLifecycle {
             });
 
             this.g.decorations = loadDecorationsForTrack(name);
+            this.startLayer = 0;
             this.applyExtraRegions(name);
+            this.resetPerTrackState(name);
             // E21.2 — seed the collectible list once the centerline is available.
             if (COLLECTIBLES_ENABLED) {
                 this.g.collectibleController.setCenterline(this.g.track.getCenterlineForSpawn());
@@ -345,22 +387,9 @@ export class TrackLifecycle {
                     trackName: name,
                 });
 
-                // Teleport the local car onto the start checkpoint.
-                const start = ckpts[0];
-                if (start) {
-                    const dx = start.b.x - start.a.x;
-                    const dy = start.b.y - start.a.y;
-                    const startSpawn: { x: number; y: number; angle: number; layer?: number } = {
-                        x: (start.a.x + start.b.x) / 2,
-                        y: (start.a.y + start.b.y) / 2,
-                        angle: Math.atan2(dy, dx) + Math.PI / 2,
-                    };
-                    const restored = this.g.pose.poseForLoadedTrack(this.g.session.trackName);
-                    const spawn = restored ?? startSpawn;
-                    this.g.pendingSpawn = spawn;
-                    const lp = this.g.playerManager.getLocalPlayer() as import('../components/Player/Player').default | null;
-                    if (lp) applySpawnTo(lp, spawn);
-                }
+                // The car is placed by resetPerTrackState (called by loadTrack
+                // right after this); it needs the road's layer at the start line.
+                this.startLayer = sampleAnnotations[0]?.layer ?? 0;
             }
         }
 
