@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import {
     signValue, verifySigned, makeToken, verifyToken,
-    buildState, verifyState, parseCookies,
+    issueLoginState, checkLoginState, parseCookies,
     buildDiscordAuthUrl, exchangeDiscordCode, exchangeGithubCode,
 } from '../authService';
 
@@ -22,12 +22,16 @@ describe('authService (E56.1)', () => {
         expect(verifyToken(t + 'x', SECRET)).toBeNull();
     });
 
-    it('OAuth state round-trips origin + nonce and rejects tampering', () => {
-        const s = buildState('http://localhost:9000', SECRET);
-        const parsed = verifyState(s, SECRET);
-        expect(parsed?.returnOrigin).toBe('http://localhost:9000');
-        expect(parsed?.nonce).toHaveLength(16);
-        expect(verifyState(s.slice(0, -2) + 'zz', SECRET)).toBeNull();
+    it('OAuth state round-trips provider, origin, time and nonce, and rejects tampering (E65.2)', () => {
+        const { state, nonce } = issueLoginState({ provider: 'discord', returnOrigin: 'http://localhost:9000', issuedAt: 1000 }, SECRET);
+        const parsed = checkLoginState(state, SECRET, { provider: 'discord', now: 2000, cookieNonce: nonce });
+        expect(parsed).toEqual({ provider: 'discord', returnOrigin: 'http://localhost:9000', issuedAt: 1000, nonce });
+        expect(nonce.length).toBeGreaterThanOrEqual(22);
+        expect(checkLoginState(state.slice(0, -2) + 'zz', SECRET, { provider: 'discord', now: 2000, cookieNonce: nonce })).toBeNull();
+        expect(checkLoginState(state, SECRET, { provider: 'github', now: 2000, cookieNonce: nonce })).toBeNull();
+        expect(checkLoginState(state, SECRET, { provider: 'discord', now: 2000, cookieNonce: undefined })).toBeNull();
+        expect(checkLoginState(state, SECRET, { provider: 'discord', now: 1000 + 15 * 60_000 + 1, cookieNonce: nonce })).toBeNull();
+        expect(checkLoginState(state, SECRET, { provider: 'discord', now: 1000 - 61_000, cookieNonce: nonce })).toBeNull();
     });
 
     it('parseCookies handles the usual shapes', () => {

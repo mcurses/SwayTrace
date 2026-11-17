@@ -38,3 +38,27 @@
 - The routes are typed (`Request`/`Response`), no `any`. One edge differs in theory: a query parameter
   given twice (`?state=a&state=b`) used to be joined into "a,b" and is now read as empty; both were and
   are refused.
+
+## S65.2 — a login can only be finished in the browser that started it (2026-11-17)
+
+- **The hole that was there.** The `state` was signed but bound to nothing, so its nonce was never
+  checked. Anyone could fetch a valid state from `/auth/discord`, finish the login with their own code,
+  and send a victim the return link: the victim would be signed into the attacker's account (login CSRF),
+  and could then publish tracks under it. States also never expired.
+- **Now.** Starting a login sets `swaytrace_login_<provider>` (HttpOnly, `Path=/auth/<provider>`,
+  15 minutes) holding a 128-bit random nonce; the signed state carries the same nonce plus the provider
+  and the issue time. The return route needs all four to agree (signature, provider, age at most
+  15 minutes with one minute of clock skew, cookie equal to the nonce, compared in constant time) and
+  clears the cookie on every return, good or bad. A refused state answers 400 before any provider call.
+- The cookie is `SameSite=Lax` (plus `Secure` in production) for providers that come back with a GET.
+  Apple comes back with a cross-site POST, where a Lax cookie is not sent; its cookie will be
+  `SameSite=None; Secure` (S65.4). That weakens nothing: the cookie only carries the nonce, which is
+  useless without the matching signed state, and it is HttpOnly and scoped to `/auth/apple`.
+- Two logins started in the same browser for the same provider: the second replaces the first cookie, so
+  only the last one can finish. Acceptable.
+- `Set-Cookie` lines are now appended instead of set, so the nonce clear and the account cookie travel
+  in the same response.
+- A failed exchange logs only the error's kind and message (`errorSummary`), never the error object,
+  which could carry a request or response.
+- Tests: `src/server/__tests__/authLoginBinding.test.ts` mounts the routes with
+  `src/server/testing/authHarness.ts` (tmp account database, scripted provider replies, a clock).

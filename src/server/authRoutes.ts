@@ -10,9 +10,9 @@
 import type { Express, Request, Response } from 'express';
 import type { AccountRow, AccountStore } from './accountStore';
 import {
-    AUTH_COOKIE_NAME, buildDiscordAuthUrl, buildGithubAuthUrl, buildState,
-    exchangeDiscordCode, exchangeGithubCode, makeToken, parseCookies,
-    verifyState, verifyToken, type FetchLike, type OAuthProviderConfig,
+    AUTH_COOKIE_NAME, LOGIN_COOKIE_PREFIX, LOGIN_STATE_MAX_AGE_MS, buildDiscordAuthUrl, buildGithubAuthUrl,
+    checkLoginState, exchangeDiscordCode, exchangeGithubCode, issueLoginState, makeToken, parseCookies,
+    verifyToken, type FetchLike, type LoginState, type OAuthIdentity, type OAuthProviderConfig,
 } from './authService';
 import { pickReturnOrigin } from './returnOrigin';
 
@@ -46,6 +46,15 @@ function credsFrom(env: AuthEnv, idKey: string, secretKey: string): ProviderCred
     const clientId = env[idKey];
     const clientSecret = env[secretKey];
     return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
+/**
+ * What an error may put in the log: its kind and message, never the
+ * request or response it may carry (tokens, codes and secrets stay out).
+ */
+export function errorSummary(err: unknown): string {
+    if (err instanceof Error) return `${err.name}: ${err.message}`.slice(0, 200);
+    return typeof err;
 }
 
 function queryString(req: Request, key: string): string {
@@ -86,7 +95,7 @@ export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRout
     }
 
     function setAuthCookie(res: Response, token: string): void {
-        res.setHeader('Set-Cookie',
+        res.append('Set-Cookie',
             `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${isProd ? '; Secure' : ''}; Max-Age=2592000`);
     }
 
@@ -95,6 +104,43 @@ export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRout
     // redirect, so an arbitrary `?return=` must not be honoured.
     function returnOriginFor(req: Request): string {
         return pickReturnOrigin(queryString(req, 'return'), publicBaseUrl(req), deps.allowedReturnOrigins);
+    }
+
+    /**
+     * E65.2 — the nonce cookie of a login in progress. Lax for providers
+     * that come back with a top-level GET; a provider that comes back with
+     * a cross-site POST (Apple) needs SameSite=None, which browsers only
+     * accept together with Secure.
+     */
+    function loginCookie(provider: string, value: string, maxAgeSec: number, crossSitePost: boolean): string {
+        const site = crossSitePost ? 'SameSite=None; Secure' : `SameSite=Lax${isProd ? '; Secure' : ''}`;
+        return `${LOGIN_COOKIE_PREFIX}${provider}=${value}; Path=/auth/${provider}; HttpOnly; ${site}; Max-Age=${maxAgeSec}`;
+    }
+
+    /** Starts a login: signed state for the provider's URL, nonce cookie for this browser. */
+    function beginLogin(req: Request, res: Response, provider: string, opts: { crossSitePost?: boolean; nameHint?: string } = {}): { state: string; nonce: string } {
+        const issued = issueLoginState({
+            provider, returnOrigin: returnOriginFor(req), issuedAt: deps.now(),
+            ...(opts.nameHint ? { nameHint: opts.nameHint } : {}),
+        }, secret);
+        res.append('Set-Cookie', loginCookie(provider, issued.nonce, Math.floor(LOGIN_STATE_MAX_AGE_MS / 1000), !!opts.crossSitePost));
+        return issued;
+    }
+
+    /**
+     * The checked state of a returning login, or null after answering 400.
+     * The nonce cookie is cleared either way: it serves one return only.
+     */
+    function finishLoginState(req: Request, res: Response, provider: string, rawState: string, opts: { crossSitePost?: boolean } = {}): (LoginState & { returnOrigin: string }) | null {
+        const cookieNonce = parseCookies(req.headers?.cookie)[`${LOGIN_COOKIE_PREFIX}${provider}`];
+        res.append('Set-Cookie', loginCookie(provider, '', 0, !!opts.crossSitePost));
+        const state = checkLoginState(rawState, secret, { provider, now: deps.now(), cookieNonce });
+        if (!state) {
+            res.status(400).json({ error: 'bad state' });
+            return null;
+        }
+        // E60.1 — re-check the origin the state carries against today's list.
+        return { ...state, returnOrigin: pickReturnOrigin(state.returnOrigin, publicBaseUrl(req), deps.allowedReturnOrigins) };
     }
 
     /** Shared post-login: cookie + redirect back to the app with the bearer token. */
@@ -108,6 +154,44 @@ export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRout
         res.redirect(`${returnOrigin}/?authToken=${encodeURIComponent(token)}`);
     }
 
+    interface CodeFlowProvider {
+        id: string;
+        creds: ProviderCreds | null;
+        authUrl(cfg: OAuthProviderConfig, state: string): string;
+        exchange(fetchImpl: FetchLike, cfg: OAuthProviderConfig, code: string): Promise<OAuthIdentity | null>;
+    }
+
+    /** Providers whose return is a plain GET with `code` and `state` (Discord, GitHub). */
+    function registerCodeFlow(p: CodeFlowProvider): void {
+        const configFor = (req: Request): OAuthProviderConfig | null =>
+            p.creds ? { ...p.creds, redirectUri: `${publicBaseUrl(req)}/auth/${p.id}/callback` } : null;
+
+        app.get(`/auth/${p.id}`, (req: Request, res: Response) => {
+            const cfg = configFor(req);
+            if (!cfg) { res.status(503).json({ error: `${p.id} auth not configured` }); return; }
+            const { state } = beginLogin(req, res, p.id);
+            res.redirect(p.authUrl(cfg, state));
+        });
+
+        app.get(`/auth/${p.id}/callback`, async (req: Request, res: Response) => {
+            const cfg = configFor(req);
+            if (!cfg) { res.status(503).json({ error: `${p.id} auth not configured` }); return; }
+            const state = finishLoginState(req, res, p.id, queryString(req, 'state'));
+            if (!state) return;
+            const { returnOrigin } = state;
+            try {
+                const identity = await p.exchange(deps.fetch, cfg, queryString(req, 'code'));
+                if (!identity) { res.redirect(`${returnOrigin}/?authError=exchange-failed`); return; }
+                const account = accountStore.upsertOAuthAccount(
+                    p.id, identity.providerUserId, identity.displayName, identity.avatarUrl, deps.now());
+                completeLogin(res, returnOrigin, account);
+            } catch (err) {
+                deps.logError('auth-callback', `${p.id} login failed`, errorSummary(err));
+                if (!res.headersSent) res.redirect(`${returnOrigin}/?authError=exchange-failed`);
+            }
+        });
+    }
+
     app.get('/auth/providers', (_req: Request, res: Response) => {
         const providers: string[] = [];
         if (discord) providers.push('discord');
@@ -116,63 +200,8 @@ export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRout
         res.json({ providers });
     });
 
-    app.get('/auth/discord', (req: Request, res: Response) => {
-        if (!discord) { res.status(503).json({ error: 'discord auth not configured' }); return; }
-        const origin = returnOriginFor(req);
-        const state = buildState(origin, secret);
-        res.redirect(buildDiscordAuthUrl(
-            { ...discord, redirectUri: `${publicBaseUrl(req)}/auth/discord/callback` }, state));
-    });
-
-    app.get('/auth/discord/callback', async (req: Request, res: Response) => {
-        if (!discord) { res.status(503).json({ error: 'discord auth not configured' }); return; }
-        const state = verifyState(queryString(req, 'state'), secret);
-        if (!state) { res.status(400).json({ error: 'bad state' }); return; }
-        // E60.1 — the state is signed, but states issued before the return
-        // allowlist existed may still be around: re-check the origin.
-        const returnOrigin = pickReturnOrigin(state.returnOrigin, publicBaseUrl(req), deps.allowedReturnOrigins);
-        try {
-            const identity = await exchangeDiscordCode(deps.fetch,
-                { ...discord, redirectUri: `${publicBaseUrl(req)}/auth/discord/callback` },
-                queryString(req, 'code'));
-            if (!identity) { res.redirect(`${returnOrigin}/?authError=exchange-failed`); return; }
-            const account = accountStore.upsertOAuthAccount(
-                'discord', identity.providerUserId, identity.displayName, identity.avatarUrl, deps.now());
-            completeLogin(res, returnOrigin, account);
-        } catch (err) {
-            deps.logError('auth-callback', 'discord login failed', err);
-            if (!res.headersSent) res.redirect(`${returnOrigin}/?authError=exchange-failed`);
-        }
-    });
-
-    app.get('/auth/github', (req: Request, res: Response) => {
-        if (!github) { res.status(503).json({ error: 'github auth not configured' }); return; }
-        const origin = returnOriginFor(req);
-        const state = buildState(origin, secret);
-        res.redirect(buildGithubAuthUrl(
-            { ...github, redirectUri: `${publicBaseUrl(req)}/auth/github/callback` }, state));
-    });
-
-    app.get('/auth/github/callback', async (req: Request, res: Response) => {
-        if (!github) { res.status(503).json({ error: 'github auth not configured' }); return; }
-        const state = verifyState(queryString(req, 'state'), secret);
-        if (!state) { res.status(400).json({ error: 'bad state' }); return; }
-        // E60.1 — the state is signed, but states issued before the return
-        // allowlist existed may still be around: re-check the origin.
-        const returnOrigin = pickReturnOrigin(state.returnOrigin, publicBaseUrl(req), deps.allowedReturnOrigins);
-        try {
-            const identity = await exchangeGithubCode(deps.fetch,
-                { ...github, redirectUri: `${publicBaseUrl(req)}/auth/github/callback` },
-                queryString(req, 'code'));
-            if (!identity) { res.redirect(`${returnOrigin}/?authError=exchange-failed`); return; }
-            const account = accountStore.upsertOAuthAccount(
-                'github', identity.providerUserId, identity.displayName, identity.avatarUrl, deps.now());
-            completeLogin(res, returnOrigin, account);
-        } catch (err) {
-            deps.logError('auth-callback', 'github login failed', err);
-            if (!res.headersSent) res.redirect(`${returnOrigin}/?authError=exchange-failed`);
-        }
-    });
+    registerCodeFlow({ id: 'discord', creds: discord, authUrl: buildDiscordAuthUrl, exchange: exchangeDiscordCode });
+    registerCodeFlow({ id: 'github', creds: github, authUrl: buildGithubAuthUrl, exchange: exchangeGithubCode });
 
     // Dev/test-only fake provider — exercises the WHOLE pipeline without
     // real OAuth credentials. Hard-off in production.

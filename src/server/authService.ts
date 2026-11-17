@@ -54,30 +54,71 @@ export function verifyToken(token: string, secret: string): string | null {
 }
 
 // --- OAuth state (CSRF + return origin) ---
+//
+// E65.2 — the signed `state` names the provider, the time it was issued
+// and a random nonce. The same nonce goes into a short-lived HttpOnly
+// cookie in the browser that starts the login, and the return route
+// accepts the state only together with that cookie. So a state fetched
+// by one browser cannot finish a login in another (login CSRF), cannot
+// be replayed on another provider's return, and expires.
 
-export interface OAuthState {
+export const LOGIN_STATE_MAX_AGE_MS = 15 * 60_000;
+/** Clock skew tolerated for a state that looks issued in the future. */
+const LOGIN_STATE_SKEW_MS = 60_000;
+export const LOGIN_COOKIE_PREFIX = 'swaytrace_login_';
+
+export interface LoginState {
+    provider: string;
     nonce: string;
     returnOrigin: string;
+    issuedAt: number;
+    /** Apple only: the player's in-game name, a fallback display name. */
+    nameHint?: string;
 }
 
-export function buildState(returnOrigin: string, secret: string): string {
-    const payload = Buffer.from(JSON.stringify({
-        nonce: randomBytes(8).toString('hex'),
-        returnOrigin,
-    })).toString('base64url');
-    return signValue(payload, secret);
+export function issueLoginState(
+    fields: { provider: string; returnOrigin: string; issuedAt: number; nameHint?: string },
+    secret: string,
+): { state: string; nonce: string } {
+    const nonce = randomBytes(16).toString('base64url');
+    const body: LoginState = { ...fields, nonce };
+    if (!fields.nameHint) delete body.nameHint;
+    const payload = Buffer.from(JSON.stringify(body)).toString('base64url');
+    return { state: signValue(payload, secret), nonce };
 }
 
-export function verifyState(state: string, secret: string): OAuthState | null {
+function sameText(a: string, b: string): boolean {
+    const x = Buffer.from(a);
+    const y = Buffer.from(b);
+    return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/** The state if it is genuine, for `provider`, fresh, and matches the browser's nonce cookie. */
+export function checkLoginState(
+    state: string,
+    secret: string,
+    expected: { provider: string; now: number; cookieNonce: string | undefined },
+): LoginState | null {
     const payload = verifySigned(state, secret);
-    if (!payload) return null;
+    if (!payload || !expected.cookieNonce) return null;
+    let obj: Partial<Record<keyof LoginState, unknown>>;
     try {
-        const obj = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-        if (typeof obj.nonce !== 'string' || typeof obj.returnOrigin !== 'string') return null;
-        return obj as OAuthState;
+        obj = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     } catch {
         return null;
     }
+    if (typeof obj !== 'object' || obj === null) return null;
+    const { provider, nonce, returnOrigin, issuedAt, nameHint } = obj;
+    if (typeof provider !== 'string' || typeof nonce !== 'string' || typeof returnOrigin !== 'string') return null;
+    if (typeof issuedAt !== 'number' || !Number.isFinite(issuedAt)) return null;
+    if (provider !== expected.provider) return null;
+    const age = expected.now - issuedAt;
+    if (age > LOGIN_STATE_MAX_AGE_MS || age < -LOGIN_STATE_SKEW_MS) return null;
+    if (!sameText(nonce, expected.cookieNonce)) return null;
+    return {
+        provider, nonce, returnOrigin, issuedAt,
+        ...(typeof nameHint === 'string' && nameHint ? { nameHint } : {}),
+    };
 }
 
 // --- cookies ---

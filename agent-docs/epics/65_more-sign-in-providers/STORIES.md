@@ -48,12 +48,12 @@ Pure code move (no behaviour change): the auth routes and helpers leave `server.
 ### S65.2 — A login can only be finished in the browser that started it
 
 **ACs:**
-- [ ] Starting a sign-in sets a short-lived, HttpOnly cookie holding the login's nonce, scoped to that
+- [x] Starting a sign-in sets a short-lived, HttpOnly cookie holding the login's nonce, scoped to that
       provider's `/auth/<provider>` path; the return route accepts the state only when the cookie matches
       the nonce in the signed state, then clears the cookie.
-- [ ] The signed state names the provider and the time it was issued; a state for another provider or
+- [x] The signed state names the provider and the time it was issued; a state for another provider or
       older than 15 minutes is refused.
-- [ ] Tests: a valid round trip signs in; a missing cookie, a wrong cookie, a state for another provider,
+- [x] Tests: a valid round trip signs in; a missing cookie, a wrong cookie, a state for another provider,
       an expired state and a tampered state are each refused with 400 and no account is created.
 
 ### S65.3 — Google sign-in
