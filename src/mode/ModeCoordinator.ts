@@ -4,6 +4,8 @@ import { Mode, ModeManager } from "./ModeManager";
 import { GameEventBus } from "../runtime/events/GameEvents";
 import GameState from "../runtime/state/GameState";
 import { TrackBundle } from "../editor/EditorState";
+import { isEmptyTrackBundle } from "../editor/bundleContent";
+import { Serializer } from "../editor/Serializer";
 
 export interface ModeCoordinatorCallbacks {
   onEditorExport: (payload: { bundle: TrackBundle; scaledMapSize: Dimensions; finishSpawn: { x: number; y: number; angle: number } | null }) => void;
@@ -16,6 +18,8 @@ export interface ModeCoordinatorOptions {
   state: GameState;
   editorConfig: EditorManagerConfig;
   callbacks: ModeCoordinatorCallbacks;
+  /** Is a track with this id already saved in the browser? (injectable for tests) */
+  isTrackStored?: (trackId: string) => boolean;
 }
 
 export class ModeCoordinator {
@@ -103,6 +107,10 @@ export class ModeCoordinator {
     this.callbacks.onModeChanged?.(Mode.Build);
   }
 
+  private isStored(trackId: string): boolean {
+    return (this.options.isTrackStored ?? ((id: string) => Serializer.loadFromLocalStorage(id) !== null))(trackId);
+  }
+
   private enterPlayModeInternal(): void {
     if (!this.editorManager) {
       return;
@@ -117,8 +125,14 @@ export class ModeCoordinator {
       }
 
       const { bundle, scaledMapSize } = this.editorManager.toBundleAndNormalize();
-      const finishSpawn = this.editorManager.getFinishSpawn();
-      this.callbacks.onEditorExport({ bundle, scaledMapSize, finishSpawn });
+      // Opened the editor and left again without making anything: go back
+      // to the track that was being driven. This used to save an empty
+      // "New Track" and load it on every such round trip.
+      const isUntouchedDraft = isEmptyTrackBundle(bundle) && !this.isStored(bundle.id);
+      if (!isUntouchedDraft) {
+        const finishSpawn = this.editorManager.getFinishSpawn();
+        this.callbacks.onEditorExport({ bundle, scaledMapSize, finishSpawn });
+      }
     } catch (error) {
       this.eventBus.emit("runtime:error", { message: "Failed to export from editor", error });
       console.error('Failed to export from editor:', error);

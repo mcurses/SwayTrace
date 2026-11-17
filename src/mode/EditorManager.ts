@@ -14,7 +14,7 @@ import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
 import { LayerPanelAdapter, DEFAULT_LAYER_STATE } from '../editor/react/LayerPanelReact';
 import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/depthLookup';
 import { TrackRegion } from '../editor/EditorState';
-import { applyBridgeWizard, BridgeWizardOptions } from '../editor/bridgeWizard';
+import { applyBridgeWizard, BridgeWizardOptions, parseBridgeWizardInput, defaultBridgeTargetLayer, BRIDGE_MIN_LAYER, BRIDGE_MAX_LAYER } from '../editor/bridgeWizard';
 import { SpritePaletteAdapter, SpriteEntry } from '../editor/react/SpritePaletteReact';
 import { computeBrushStamps, stampsToDecorations, BrushSettings } from '../editor/brushTool';
 import { EditorTool, MountainSettings, IEditorChrome, IEditorChromeCtor } from '../editor/editorChromeTypes';
@@ -489,7 +489,7 @@ export class EditorManager {
         if (document.getElementById('editor-bridge-wizard')) return;
 
         const usedLayers = this.usedLayers();
-        const defaultTarget = (Math.max(...usedLayers) || 0) + 1;
+        const defaultTarget = defaultBridgeTargetLayer(usedLayers);
 
         const overlay = document.createElement('div');
         overlay.id = 'editor-bridge-wizard';
@@ -511,7 +511,7 @@ export class EditorManager {
         modal.innerHTML = `
             <h3 style="margin: 0 0 12px 0; color: #ffcf66;">Bridge Wizard (${selected.size} nodes)</h3>
             <label style="display:block;margin-bottom:8px;">Target layer
-                <input id="bw-layer" type="number" min="1" max="5" value="${defaultTarget}" style="margin-left:8px;width:60px;">
+                <input id="bw-layer" type="number" min="${BRIDGE_MIN_LAYER}" max="${BRIDGE_MAX_LAYER}" step="1" value="${defaultTarget}" style="margin-left:8px;width:60px;">
             </label>
             <label style="display:block;margin-bottom:8px;">Kind
                 <select id="bw-kind" style="margin-left:8px;">
@@ -525,6 +525,7 @@ export class EditorManager {
             <label style="display:block;margin-bottom:12px;">
                 <input id="bw-rails" type="checkbox"> Add side rails
             </label>
+            <div id="bw-error" role="alert" style="display:none;margin-bottom:12px;color:#ff8a80;"></div>
             <div style="display:flex;justify-content:flex-end;gap:8px;">
                 <button id="bw-cancel" style="padding:4px 12px;">Cancel</button>
                 <button id="bw-ok" style="padding:4px 12px;background:#3478f6;color:white;border:none;border-radius:3px;">Build bridge</button>
@@ -545,9 +546,20 @@ export class EditorManager {
             document.removeEventListener('keydown', onKey, true);
         };
         const confirm = () => {
-            const targetLayer = parseInt((document.getElementById('bw-layer') as HTMLInputElement).value, 10);
+            const layerInput = document.getElementById('bw-layer') as HTMLInputElement;
+            const parsed = parseBridgeWizardInput(
+                layerInput.value,
+                (document.getElementById('bw-launch') as HTMLInputElement).value,
+            );
+            if ('error' in parsed) {
+                // Keep the dialog open and say what is wrong; nothing is applied.
+                const errorEl = document.getElementById('bw-error');
+                if (errorEl) { errorEl.textContent = parsed.error; errorEl.style.display = 'block'; }
+                layerInput.focus();
+                return;
+            }
+            const { targetLayer, launchZVelocity } = parsed;
             const kind = (document.getElementById('bw-kind') as HTMLSelectElement).value as 'portal' | 'ramp';
-            const launchZVelocity = parseFloat((document.getElementById('bw-launch') as HTMLInputElement).value);
             const addRails = (document.getElementById('bw-rails') as HTMLInputElement).checked;
             const opts: BridgeWizardOptions = { targetLayer, kind, launchZVelocity, addRails };
             applyBridgeWizard(this.editorState!, selected, opts);

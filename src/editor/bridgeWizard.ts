@@ -9,6 +9,39 @@ export interface BridgeWizardOptions {
     railSpacing?: number; // editor units between rail stamps
 }
 
+export const BRIDGE_MIN_LAYER = 1;
+export const BRIDGE_MAX_LAYER = 5;
+export const BRIDGE_MAX_LAUNCH = 2000;
+
+export type BridgeWizardInput =
+    | { ok: true; targetLayer: number; launchZVelocity: number }
+    | { ok: false; error: string };
+
+/**
+ * Check what was typed into the bridge wizard before it reaches the track.
+ * An empty or non-numeric layer used to be written to the nodes as NaN.
+ */
+export function parseBridgeWizardInput(layerRaw: string, launchRaw: string): BridgeWizardInput {
+    const layerText = layerRaw.trim();
+    const layer = Number(layerText);
+    if (layerText === '' || !Number.isInteger(layer) || layer < BRIDGE_MIN_LAYER || layer > BRIDGE_MAX_LAYER) {
+        return { ok: false, error: `Target layer must be a whole number from ${BRIDGE_MIN_LAYER} to ${BRIDGE_MAX_LAYER}.` };
+    }
+    const launchText = launchRaw.trim();
+    const launch = launchText === '' ? 0 : Number(launchText);
+    if (!Number.isFinite(launch) || launch < 0 || launch > BRIDGE_MAX_LAUNCH) {
+        return { ok: false, error: `Launch Z velocity must be a number from 0 to ${BRIDGE_MAX_LAUNCH}.` };
+    }
+    return { ok: true, targetLayer: layer, launchZVelocity: launch };
+}
+
+/** The layer the wizard suggests: one above the highest used, within range. */
+export function defaultBridgeTargetLayer(usedLayers: number[]): number {
+    const highest = usedLayers.length ? Math.max(...usedLayers) : 0;
+    const next = (Number.isFinite(highest) ? highest : 0) + 1;
+    return Math.min(BRIDGE_MAX_LAYER, Math.max(BRIDGE_MIN_LAYER, next));
+}
+
 /**
  * 10.1 — promote a multi-selection to a bridge stretch.
  *

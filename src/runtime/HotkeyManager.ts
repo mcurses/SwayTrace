@@ -12,7 +12,8 @@
  * KeyT → open Track Manager
  * KeyN → create-track-from-best-lap
  * KeyG → toggle best-lap ghost
- * KeyP → toggle build/play mode (handled via handleKeyP)
+ * KeyP → open the editor from play mode (in the editor P is the pen tool;
+ *        the editor's Play button leads back)
  */
 import { InputController } from '../InputController';
 import { MountedUI } from '../ui/mount';
@@ -27,6 +28,8 @@ export interface HotkeyManagerDeps {
     onToggleCheckpoints: () => void;
     /** Toggles build/play mode (calls modeCoordinator.toggle()). */
     onTogglePlayMode: () => void;
+    /** True while the editor is open (its own hotkeys own the keyboard). */
+    isBuildMode: () => boolean;
     /** Creates a synthetic track from the local best-lap path. */
     onCreateTrackFromBestLap: () => void;
     /** Returns the ghost controller (lazy, may be null until track loads). */
@@ -60,7 +63,12 @@ export class HotkeyManager {
         this.deps.input.handleKey('KeyT', () => {
             this.deps.events.emit('ui:openTrackManager' as any, { source: 'keyboard' } as any);
         });
-        this.deps.input.handleKeyP(() => this.deps.onTogglePlayMode());
+        // In the editor P is the pen tool. It used to ALSO leave the editor,
+        // so picking the pen threw the creator back into the game.
+        this.deps.input.handleKeyP(() => {
+            if (this.deps.isBuildMode()) return;
+            this.deps.onTogglePlayMode();
+        });
         this.deps.input.handleKey('KeyN', () => this.deps.onCreateTrackFromBestLap());
         // E23.2 — best-lap ghost toggle; persists to localStorage so the
         // choice survives reloads (default ON unless ?noghost=1 in URL).

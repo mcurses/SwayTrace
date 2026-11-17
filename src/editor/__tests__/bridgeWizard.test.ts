@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { applyBridgeWizard } from '../bridgeWizard';
+import { applyBridgeWizard, parseBridgeWizardInput, defaultBridgeTargetLayer } from '../bridgeWizard';
 import { EditorState, BezierNode } from '../EditorState';
 
 function node(id: string, x: number, y: number, layer = 0): BezierNode {
@@ -69,5 +69,27 @@ describe('applyBridgeWizard', () => {
         const result = applyBridgeWizard(state, new Set(['a', 'b']), { targetLayer: 1, kind: 'portal' });
         expect(result.newDecorationIds).toEqual([]);
         expect(state.decorations).toEqual([]);
+    });
+});
+
+describe('bridge wizard input', () => {
+    it('accepts a whole layer in range and an empty launch as 0', () => {
+        expect(parseBridgeWizardInput('2', '')).toEqual({ ok: true, targetLayer: 2, launchZVelocity: 0 });
+        expect(parseBridgeWizardInput(' 5 ', '350')).toEqual({ ok: true, targetLayer: 5, launchZVelocity: 350 });
+    });
+
+    it.each(['', 'abc', '1.5', '0', '6', '-1', 'NaN'])('refuses layer "%s"', (raw) => {
+        const result = parseBridgeWizardInput(raw, '0');
+        expect(result.ok).toBe(false);
+    });
+
+    it.each(['-5', '2001', 'fast'])('refuses launch velocity "%s"', (raw) => {
+        expect(parseBridgeWizardInput('2', raw).ok).toBe(false);
+    });
+
+    it('suggests the next layer, never outside the allowed range', () => {
+        expect(defaultBridgeTargetLayer([0, 1])).toBe(2);
+        expect(defaultBridgeTargetLayer([])).toBe(1);
+        expect(defaultBridgeTargetLayer([0, 5])).toBe(5);
     });
 });

@@ -677,6 +677,7 @@ class Game {
             events: this.eventBus,
             onToggleCheckpoints: () => { this.showCheckpoints = !this.showCheckpoints; },
             onTogglePlayMode: () => { this.modeCoordinator?.toggle(); },
+            isBuildMode: () => this.modeCoordinator?.getModeManager()?.isBuildMode() ?? false,
             onCreateTrackFromBestLap: () => this.createTrackFromBestLap(),
             getGhostController: () => this.ghostController,
         }).bind();

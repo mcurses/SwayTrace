@@ -8,6 +8,7 @@
  * Pure code move (E37.4); behaviour unchanged. `this.field` calls route
  * to `this.s.field` (typed-`any` back-ref to EditorManager).
  */
+import { editorOwnsTab, EDITOR_DIALOG_SELECTOR } from './editorTabKey';
 import { EDITOR_TO_WORLD_SCALE } from '../config/Scale';
 import { nodesInRect, toggleSelection } from '../editor/selection';
 import { layersPresentAtX } from '../editor/depthLookup';
@@ -230,7 +231,11 @@ export class EditorInputHandlers {
                 } else if ((e.key === 'b' || e.key === 'B') && noCmd) {
                     this.s.openBridgeWizard();
                     e.preventDefault();
-                } else if (e.key === 'Tab') {
+                } else if (e.key === 'Tab' && editorOwnsTab({
+                    shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey,
+                    activeTag: document.activeElement?.tagName ?? null,
+                    dialogOpen: document.querySelector(EDITOR_DIALOG_SELECTOR) !== null,
+                })) {
                     this.s.previewMode = !this.s.previewMode;
                     e.preventDefault();
                 } else if ((e.key === '[' || e.key === ']') && this.s.editorState) {
