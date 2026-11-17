@@ -29,7 +29,7 @@ npm run lint
 | `↑` / `↓` | Accelerate / brake |
 | `←` / `→` | Steer |
 | `Space` | Handbrake (drift) |
-| `W` or `Shift+→` | Boost (when charge available) |
+| (no key) | Boost fires on its own whenever there is charge |
 
 ## Global hotkeys (in-game)
 
@@ -65,8 +65,8 @@ Runtime equivalents (toggle from DevTools): `window.__SWAYTRACE_DEBUG__`,
 ### Driving
 - **Drift physics** — `Space` lowers grip, raises turn rate. Drift score
   multiplies your frame score; longer drifts = bigger multiplier.
-- **Boost** — `W` / `Shift+→` spends boost charge for a velocity impulse
-  + visible glow. Charge regenerates via drift or idle.
+- **Boost** — fires on its own whenever there is charge (higher top speed
+  + visible glow). Charge regenerates via drift or idle.
 - **2.5D layers + ramps** — tracks are stacks of layers connected by
   ramp polygons. The car's `renderLayer` lerps smoothly across a ramp so
   the scale interpolates between the two layers' parallax factors.

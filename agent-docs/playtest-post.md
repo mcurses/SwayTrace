@@ -13,7 +13,7 @@ list. Tune the voice to the forum. Live URL: **https://cars.puhoy.net**
 > countdown, best lap over N minutes wins). Build your own tracks in the
 > editor and publish them.
 >
-> 👉 https://cars.puhoy.net — arrow keys / WASD, or touch on mobile.
+> 👉 https://cars.puhoy.net — arrow keys to drive, Space to drift, or touch on mobile.
 > Feedback very welcome, it's an early playtest.
 
 ## Long version (for a dedicated thread)
@@ -24,7 +24,7 @@ list. Tune the voice to the forum. Live URL: **https://cars.puhoy.net**
 > at the "please break it" stage.
 >
 > **You're driving in one second** — open the page, no account, no menu
-> to click through. Arrow keys or WASD (touch controls on mobile).
+> to click through. Arrow keys to drive, Space to drift (touch controls on mobile).
 >
 > **Race your friends.** Press Esc for the menu → Play → Host. Copy the
 > invite link, send it, they're in. Hit Start and everyone gets a
@@ -51,7 +51,7 @@ list. Tune the voice to the forum. Live URL: **https://cars.puhoy.net**
 
 ## How to play (quick reference — pin in the thread)
 
-- **Drive:** arrow keys or WASD. Handbrake to drift.
+- **Drive:** arrow keys. Space is the handbrake: hold it in a corner to drift.
 - **Menu:** Esc (desktop) or the ☰ button (mobile).
 - **Race a friend:** menu → Play → Host → Copy invite link → send it →
   Start race.

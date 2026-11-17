@@ -40,8 +40,8 @@ sequence, bit for bit. It must be green before and after every story.
 ### S61.1 — Name, language and written controls match the game
 
 **ACs:**
-- [ ] Page title is "SwayTrace" and the document language is `en`.
-- [ ] README and the forum post describe the controls the code actually has.
+- [x] Page title is "SwayTrace" and the document language is `en`.
+- [x] README and the forum post describe the controls the code actually has.
 
 ### S61.2 — First-run card with the real controls and a visible Menu button
 

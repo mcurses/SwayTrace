@@ -63,7 +63,7 @@ export default function PortraitHint({ enabled }: PortraitHintProps) {
             <div style={{ fontSize: 48, lineHeight: 1 }}>↻</div>
             <div style={{ fontSize: 22, fontWeight: 600 }}>Rotate your device</div>
             <div style={{ fontSize: 14, opacity: 0.7, maxWidth: 320 }}>
-                Prism Overdrive plays best in landscape. Turn your phone
+                SwayTrace plays best in landscape. Turn your phone
                 sideways to drive.
             </div>
             <button
