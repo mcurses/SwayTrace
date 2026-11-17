@@ -1718,3 +1718,35 @@ Per-node-layer model is the right abstraction for a racing line passing over its
 - [ ] Replace `req: any`/`res: any` in the E60 server.ts handlers (session claim, session read, debug-log, return origin) with express types, and remove the two `fetch as any`.
 - [ ] Run probes 34 (two-client) and 39 (journey) against the final E60 head and record the result in the test baseline.
 - [ ] Reconcile or close the unchecked ACs in epics 04, 06, 11, 26, 37 so the completion audit is signal rather than noise.
+
+## 61 first-five-minutes — 2026-11-17
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` compiles, `tsc --noEmit` clean, lint 0 errors / 27 warnings (same as baseline). |
+| Tests (no new regressions) | 5 | 123 suites / 867 tests pass, 0 failing (E60 was 803; +64). The 3 known Score tests are `it.failing`, unchanged. New: failureReason, sessionMessages, soloGoal, touchControlsRest, driving-feel golden test. |
+| No skipped tests / no new TODOs | 4 | No `it.skip`/`xit`/`test.todo`. Only TODO in src is the old Player.ts:145. |
+| Code quality (any count, assertions) | 3 | Non-test src: 135 `any` (133 at E60), 395 `as` (356 at E60, count method differs slightly). E61 added a cluster of `(props as any)` / `props.events as any` in src/ui/AppUI.tsx (lines 44-54, 66-67, 90-91 region), `t: any` in src/ui/TrackManagerOverlay.tsx:194, and `game as any` in src/runtime/__tests__/drivingFeel.golden.test.ts:111,169. A lint exemption was removed in LapGoal, but the cast moved to the caller. |
+| Security (no eval/new Function) | 5 | Zero `eval(` / `new Function(`; zero `@ts-ignore` / `@ts-nocheck`. |
+| Docs freshness | 4 | EPICS.md and PROGRESS.md still said "In Progress" for E61; marked complete by this audit. STORIES.md 16/16 ACs checked. Older epics still have unchecked ACs (pre-existing; 04, 06 are deferred/not started). |
+| Commit hygiene | 4 | One conventional commit per story plus a scaffold commit and two small chore follow-ups; clean tree at start. Subjects are very long; many probe screenshots re-committed in every story commit (diff noise). |
+| **Overall average** | **4.3** | No dimension at 2 or below; gate clear. |
+
+### What went well
+- Every story landed as its own commit with tests; suite grew 803 to 867 with zero failures.
+- The offline change (game no longer waits for the socket) is pinned by a bit-for-bit golden test of the car path, so driving feel is protected.
+- Failure messages are a pure, tested mapping (failureReason, sessionMessages) instead of ad-hoc strings.
+- No console.log in hot paths, no new TODOs, skips or eval.
+
+### What to improve
+- src/ui/AppUI.tsx reaches into `props` through `as any` many times (roomController, getRaceView, localPlayerId, events); the props type is missing those fields.
+- LapGoal's `events` prop is a loose union that forces `as LapGoalEvents` inside the component and `as any` at the call site.
+- `lap:finished` is emitted only if `lastLapMs != null`; there is no test for a lap that finishes while the socket is down at the GameLoopDriver level beyond the golden test.
+- Probe screenshots are rewritten in each story commit, bloating history.
+
+### Action items for next epic
+- [ ] Type the props of `AppUI` in src/ui/AppUI.tsx so `roomController`, `getRaceView`, `localPlayerId` and `events` are declared fields; remove every `(props as any)` and `props.events as any` there. Done = no `as any` left in AppUI.tsx, typecheck clean.
+- [ ] Give `LapGoal` (src/ui/components/LapGoal.tsx) a plain `events: { on(type: 'lap:finished', ...) }` prop matching the real event bus type, dropping the union and the inner cast.
+- [ ] Replace `(t: any)` at src/ui/TrackManagerOverlay.tsx:194 with the track type, and `game as any` in src/runtime/__tests__/drivingFeel.golden.test.ts:111,169 with a typed test stub.
+- [ ] Add a GameLoopDriver test that a finished lap emits `lap:finished` with the previous best while `net.connected` is false.
+- [ ] Commit probe screenshots only when the probe's result changed, or keep them out of per-story commits.
