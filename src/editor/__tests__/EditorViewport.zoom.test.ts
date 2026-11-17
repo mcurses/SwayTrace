@@ -67,4 +67,26 @@ describe('EditorViewport.fitToView', () => {
         expect(br.x).toBeLessThanOrEqual(760);
         expect(br.y).toBeLessThanOrEqual(560);
     });
+
+    // S63.10 — the track is framed in the space the editor's panels leave free.
+    it('keeps the bounds inside the space the panels leave free', () => {
+        const vp = new EditorViewport(makeCanvas());
+        const insets = { top: 100, right: 250, bottom: 20, left: 60 };
+        vp.fitToView({ minX: 0, minY: 0, maxX: 1000, maxY: 1000 }, 0, insets);
+        const tl = vp.worldToScreen(0, 0);
+        const br = vp.worldToScreen(1000, 1000);
+        expect(tl.x).toBeGreaterThanOrEqual(60 - 1e-6);
+        expect(tl.y).toBeGreaterThanOrEqual(100 - 1e-6);
+        expect(br.x).toBeLessThanOrEqual(800 - 250 + 1e-6);
+        expect(br.y).toBeLessThanOrEqual(600 - 20 + 1e-6);
+    });
+
+    it('ignores the panels when they would leave too little room', () => {
+        const withInsets = new EditorViewport(makeCanvas());
+        const plain = new EditorViewport(makeCanvas());
+        const bounds = { minX: 0, minY: 0, maxX: 1000, maxY: 1000 };
+        withInsets.fitToView(bounds, 0, { top: 0, right: 700, bottom: 0, left: 0 });
+        plain.fitToView(bounds, 0);
+        expect(withInsets.getTransform()).toEqual(plain.getTransform());
+    });
 });

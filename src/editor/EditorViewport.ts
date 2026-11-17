@@ -197,23 +197,46 @@ export class EditorViewport {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
 
-    public fitToView(bounds: { minX: number; minY: number; maxX: number; maxY: number }, padding: number = 50): void {
+    /**
+     * Fit `bounds` into the canvas. `insets` (S63.10) is the screen space the
+     * editor's panels cover on each side; the bounds are fitted into what is
+     * left. When the panels would leave too little room (a small screen), the
+     * whole canvas is used instead.
+     */
+    public fitToView(
+        bounds: { minX: number; minY: number; maxX: number; maxY: number },
+        padding: number = 50,
+        insets: { top: number; right: number; bottom: number; left: number } = { top: 0, right: 0, bottom: 0, left: 0 },
+    ): void {
         const boundsWidth = bounds.maxX - bounds.minX;
         const boundsHeight = bounds.maxY - bounds.minY;
-        
+
         if (boundsWidth === 0 || boundsHeight === 0) return;
-        
-        const scaleX = (this.canvas.width - padding * 2) / boundsWidth;
-        const scaleY = (this.canvas.height - padding * 2) / boundsHeight;
+
+        let area = {
+            left: insets.left,
+            top: insets.top,
+            width: this.canvas.width - insets.left - insets.right,
+            height: this.canvas.height - insets.top - insets.bottom,
+        };
+        if (area.width < EditorViewport.MIN_FIT_AREA || area.height < EditorViewport.MIN_FIT_AREA) {
+            area = { left: 0, top: 0, width: this.canvas.width, height: this.canvas.height };
+        }
+
+        const scaleX = (area.width - padding * 2) / boundsWidth;
+        const scaleY = (area.height - padding * 2) / boundsHeight;
         const scale = Math.min(scaleX, scaleY, 2); // Cap max zoom
-        
+
         const centerX = (bounds.minX + bounds.maxX) / 2;
         const centerY = (bounds.minY + bounds.maxY) / 2;
-        
+
         this.transform.scale = scale;
-        this.transform.x = this.canvas.width / 2 - centerX * scale;
-        this.transform.y = this.canvas.height / 2 - centerY * scale;
+        this.transform.x = area.left + area.width / 2 - centerX * scale;
+        this.transform.y = area.top + area.height / 2 - centerY * scale;
     }
+
+    /** Smallest free width/height (px) the panels may leave before a fit ignores them. */
+    public static readonly MIN_FIT_AREA = 240;
 
     public destroy(): void {
         if (this.animationId) {

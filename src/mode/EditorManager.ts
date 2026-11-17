@@ -37,6 +37,14 @@ import { presetToLayers } from '../editor/backgroundPresets';
 import { Dimensions } from '../utils/Utils';
 import { EDITOR_GRID_SIZE, EDITOR_TO_WORLD_SCALE } from '../config/Scale';
 
+/**
+ * S63.10 — screen space the editor's panels cover (px): the action bar on
+ * top, the tool palette on the left, the sidebar on the right. A fit (F, a
+ * newly opened template or copy, a restored draft) frames the track in the
+ * space that is left.
+ */
+export const EDITOR_PANEL_INSETS = { top: 120, right: 330, bottom: 20, left: 80 } as const;
+
 export interface EditorManagerDeps {
     EditorState: typeof EditorState;
     EditorViewport: typeof EditorViewport;
@@ -707,7 +715,11 @@ export class EditorManager {
         // 10% padding around the centerline bbox.
         const padX = (maxX - minX) * 0.1 + 50;
         const padY = (maxY - minY) * 0.1 + 50;
-        this.editorViewport.fitToView({ minX: minX - padX, minY: minY - padY, maxX: maxX + padX, maxY: maxY + padY }, 0);
+        this.editorViewport.fitToView(
+            { minX: minX - padX, minY: minY - padY, maxX: maxX + padX, maxY: maxY + padY },
+            0,
+            EDITOR_PANEL_INSETS,
+        );
     }
 
     // E19.1 — push resolved light state into the chrome. `usingGlobal`
@@ -991,6 +1003,8 @@ export class EditorManager {
     public loadDraft(bundle: TrackBundle): void {
         this.draftAutosave.resetSession();
         this.persistence.loadDraft(bundle);
+        // S63.10 — frame the new track; it used to open partly off-screen.
+        this.fitViewToContent();
     }
 
     private exitSituation(bundle: TrackBundle): ExitSituation {
@@ -1048,6 +1062,7 @@ export class EditorManager {
         }
         // The draft becomes the working copy, marked as unsaved.
         this.persistence.loadDraft(draft.bundle);
+        this.fitViewToContent();
         this.selectedNodeId = null;
         this.selectedNodeIds = new Set();
         this.selectedHandle = null;
