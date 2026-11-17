@@ -27,6 +27,8 @@ import type { ModelImportSeed } from './ModelImportModal';
 import { BackgroundLayer } from '../EditorState';
 import type { TrackIssue } from '../trackValidation';
 import { EditorChrome } from './EditorChrome';
+import type { ConfirmRequest } from '../confirmCopy';
+import type { BridgeWizardInfo } from './BridgeWizardDialog';
 import { computeSidebarTabAfterToolChange } from './sidebarTabPolicy';
 
 export interface NodePanelSummary {
@@ -95,6 +97,9 @@ export interface EditorChromeState {
     trackIssues: TrackIssue[];
     // E63.5 — unsaved work from an earlier session is waiting (null = no question).
     draftPrompt: { trackName: string; savedAt: number } | null;
+    // E63.7 — the open yes/no question, and the bridge wizard dialog.
+    confirmRequest: ConfirmRequest | null;
+    bridgeWizard: BridgeWizardInfo | null;
 }
 
 const INITIAL_STATE: EditorChromeState = {
@@ -126,6 +131,8 @@ const INITIAL_STATE: EditorChromeState = {
     exitPrompt: false,
     trackIssues: [],
     draftPrompt: null,
+    confirmRequest: null,
+    bridgeWizard: null,
 };
 
 export class EditorChromeAdapter implements IEditorChrome {
@@ -133,6 +140,7 @@ export class EditorChromeAdapter implements IEditorChrome {
     private root: Root;
     private callbacks: EditorUICallbacks;
     private state: EditorChromeState = { ...INITIAL_STATE };
+    private confirmResolver: ((yes: boolean) => void) | null = null;
 
     constructor(callbacks: EditorUICallbacks) {
         this.callbacks = callbacks;
@@ -161,6 +169,7 @@ export class EditorChromeAdapter implements IEditorChrome {
                     onSidebarTabChange={(id) => this.setSidebarTab(id)}
                     onOpenModelImport={(seed) => this.patch({ modelImport: { open: true, seed } })}
                     onCloseModelImport={() => this.patch({ modelImport: { open: false, seed: null } })}
+                    onConfirmAnswer={(yes) => this.answerConfirm(yes)}
                 />
             </MantineProvider>
         );
@@ -274,6 +283,26 @@ export class EditorChromeAdapter implements IEditorChrome {
         this.patch({ trackIssues: issues });
     }
 
+    /** E63.7 — one question at a time; a new one answers the open one with no. */
+    public askConfirm(request: ConfirmRequest): Promise<boolean> {
+        this.confirmResolver?.(false);
+        return new Promise<boolean>((resolve) => {
+            this.confirmResolver = resolve;
+            this.patch({ confirmRequest: request });
+        });
+    }
+
+    private answerConfirm(yes: boolean): void {
+        const resolve = this.confirmResolver;
+        this.confirmResolver = null;
+        this.patch({ confirmRequest: null });
+        resolve?.(yes);
+    }
+
+    public setBridgeWizard(info: BridgeWizardInfo | null): void {
+        this.patch({ bridgeWizard: info });
+    }
+
     public setDraftPrompt(info: { trackName: string; savedAt: number } | null): void {
         this.patch({ draftPrompt: info });
     }
@@ -285,7 +314,9 @@ export class EditorChromeAdapter implements IEditorChrome {
 
     public hide(): void {
         this.container.style.display = 'none';
-        this.patch({ visible: false, exitPrompt: false, draftPrompt: null });
+        this.confirmResolver?.(false);
+        this.confirmResolver = null;
+        this.patch({ visible: false, exitPrompt: false, draftPrompt: null, confirmRequest: null, bridgeWizard: null });
     }
 
     public destroy(): void {

@@ -35,6 +35,33 @@ export function parseBridgeWizardInput(layerRaw: string, launchRaw: string): Bri
     return { ok: true, targetLayer: layer, launchZVelocity: launch };
 }
 
+export type BridgeOptionsResult =
+    | { ok: true; options: BridgeWizardOptions }
+    | { ok: false; error: string };
+
+/** E63.7 — what the wizard dialog sends on "Build bridge": the checked input as wizard options. */
+export function buildBridgeOptions(
+    layerRaw: string,
+    launchRaw: string,
+    kind: 'portal' | 'ramp',
+    addRails: boolean,
+): BridgeOptionsResult {
+    const parsed = parseBridgeWizardInput(layerRaw, launchRaw);
+    if ('error' in parsed) return { ok: false, error: parsed.error };
+    return {
+        ok: true,
+        options: { targetLayer: parsed.targetLayer, kind, launchZVelocity: parsed.launchZVelocity, addRails },
+    };
+}
+
+export type BridgeWizardGate = { open: true } | { open: false; message: string };
+
+/** The wizard acts on selected nodes; with fewer than two it says what to select instead of opening. */
+export function bridgeWizardGate(selectedCount: number): BridgeWizardGate {
+    if (selectedCount >= 2) return { open: true };
+    return { open: false, message: 'Bridge wizard: select 2+ nodes first (drag a marquee with the Select tool, or Cmd+A).' };
+}
+
 /** The layer the wizard suggests: one above the highest used, within range. */
 export function defaultBridgeTargetLayer(usedLayers: number[]): number {
     const highest = usedLayers.length ? Math.max(...usedLayers) : 0;

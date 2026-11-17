@@ -37,6 +37,8 @@ import { ModelImportModal, ModelImportSeed } from './ModelImportModal';
 import { ExitEditorDialog } from './ExitEditorDialog';
 import { TrackIssuesList } from './TrackIssuesList';
 import { RestoreDraftDialog } from './RestoreDraftDialog';
+import { ConfirmDialog } from './ConfirmDialog';
+import { BridgeWizardDialog } from './BridgeWizardDialog';
 
 interface EditorChromeProps {
     state: EditorChromeState;
@@ -47,6 +49,8 @@ interface EditorChromeProps {
     // E45.4 — model import dialog open/close (state lives in the adapter).
     onOpenModelImport: (seed: ModelImportSeed | null) => void;
     onCloseModelImport: () => void;
+    // E63.7 — answer to the open confirm dialog (state lives in the adapter).
+    onConfirmAnswer: (yes: boolean) => void;
 }
 
 // Clear height for the ActionBar in TC — Sidebar's `topOffset` should
@@ -119,7 +123,7 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
             </PanelSlot>
             <PanelSlot anchor="TC">
                 <ActionBar {...props} />
-                <TrackIssuesList issues={props.state.trackIssues ?? []} />
+                <TrackIssuesList issues={props.state.trackIssues ?? []} onMakeBridge={props.callbacks.onMakeBridge} />
             </PanelSlot>
             <Sidebar
                 side="right"
@@ -139,6 +143,12 @@ export function EditorChrome(props: EditorChromeProps): React.ReactElement | nul
                 opened={props.state.exitPrompt}
                 trackName={props.state.track.trackName}
                 onChoice={props.callbacks.onExitChoice}
+            />
+            <ConfirmDialog request={props.state.confirmRequest ?? null} onAnswer={props.onConfirmAnswer} />
+            <BridgeWizardDialog
+                info={props.state.bridgeWizard ?? null}
+                onSubmit={props.callbacks.onBridgeWizardSubmit}
+                onCancel={props.callbacks.onBridgeWizardCancel}
             />
             <RestoreDraftDialog info={props.state.draftPrompt ?? null} onChoice={props.callbacks.onDraftChoice} />
             <ModelImportModal

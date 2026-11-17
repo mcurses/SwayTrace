@@ -98,9 +98,9 @@ A centerline always closes itself, so an "open loop" cannot happen (see NOTES).
 ### S63.7 — Bridges can be found, and the editor asks in its own dialogs
 
 **ACs:**
-- [ ] The bridge wizard and the editor's confirmations (import over current track, delete many
+- [x] The bridge wizard and the editor's confirmations (import over current track, delete many
       nodes or mountains, discard manual bounds) are dialogs of the app.
-- [ ] A hint appears when a centerline crosses itself: "make this a bridge", leading to the
+- [x] A hint appears when a centerline crosses itself: "make this a bridge", leading to the
       wizard.
 
 ### S63.8 — Advanced track settings are behind a toggle

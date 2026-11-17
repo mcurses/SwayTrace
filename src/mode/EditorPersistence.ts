@@ -11,6 +11,7 @@ import { EditorState, TrackBundle } from '../editor/EditorState';
 import { BoundsGenerator } from '../editor/BoundsGenerator';
 import { Integrations } from '../editor/Integrations';
 import { TrackIssuesCache } from '../editor/trackIssuesGate';
+import { importOverPrompt } from '../editor/confirmCopy';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type EM = any;
@@ -67,7 +68,7 @@ export class EditorPersistence {
 
     async importFile(file: File): Promise<void> {
         if (this.s.editorState && (this.s.editorState.centerPath.length > 0 || (this.s.editorState.decorations?.length ?? 0) > 0)) {
-            if (!window.confirm(`Import "${file.name}"?\n\nThis replaces the current track in the editor. You can undo with Cmd+Z.`)) {
+            if (!(await this.s.askConfirm(importOverPrompt(file.name)))) {
                 return;
             }
         }

@@ -130,3 +130,24 @@
   it is hidden. The decision `shouldWarnBeforeUnload` is Exit's: it warns exactly when Exit would ask.
 - Not verifiable without a browser: the real leave warning dialog and a reload round trip.
 
+## S63.7 — the editor asks in its own dialogs (2026-11-17)
+
+- No `confirm(`, `prompt(` or `alert(` is left in `src/mode` or `src/editor/react`; a test reads every source
+  file there and fails if one comes back. The storage-full alert in `trackStorage.ts` stays as it was.
+- One confirm dialog (`ConfirmDialog.tsx`) is asked through the chrome adapter: `askConfirm(request)` gives
+  a promise that is true on the confirm button and false on Cancel, Escape, the close button, or when the
+  editor is hidden. The wording of the four questions (import over the current track, delete more than 5
+  nodes, delete more than 5 mountains, discard manual bounds on Rebuild) is in `src/editor/confirmCopy.ts`.
+  With no chrome the answer is no. The delete key is handled at once and the deletion runs after "yes".
+- The bridge wizard is a Mantine dialog (`BridgeWizardDialog.tsx`) with the same fields (ids `bw-layer`,
+  `bw-kind`, `bw-launch`, `bw-rails`, `bw-error` kept) and the same check, `parseBridgeWizardInput`, now
+  reached through `buildBridgeOptions`. A wrong entry keeps the dialog open and says why. Enter builds,
+  Escape cancels.
+- The self-crossing entry in the issue list has a "Make this a bridge" button. The wizard needs 2 or more
+  selected nodes and nothing selects them automatically (which piece of a crossing is the bridge is the
+  creator's choice, and finding the crossing's nodes would mean changing `trackValidation`). So the button
+  switches to the Select tool and says "select 2+ nodes first (drag a marquee...)" when the selection is
+  too small, and the hint under the button says what to select. With 2 or more selected nodes it opens the
+  wizard.
+- Not verifiable without a browser: how the dialogs look and focus, and the Enter/Escape feel.
+

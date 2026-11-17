@@ -15,6 +15,7 @@ import { layersPresentAtX } from '../editor/depthLookup';
 import { computeBrushStamps, stampsToDecorations } from '../editor/brushTool';
 import { applyBridgeWizard } from '../editor/bridgeWizard';
 import { showToast } from '../editor/toast';
+import { deleteManyPrompt, needsDeleteConfirmation } from '../editor/confirmCopy';
 import type { TerrainFeature } from '../editor/EditorState';
 import { featureFootprintRadius } from '../editor/terrainFeatureUtil';
 import { pointInModelFeature } from '../editor/modelFeature';
@@ -118,22 +119,27 @@ export class EditorInputHandlers {
             // E15/15.5 — selected mountains: Delete removes all of them.
             if ((e.key === 'Delete' || e.key === 'Backspace') && this.s.isVisible() && !this.s.isTextInputFocused() && this.s.selectedTerrainFeatureIds.size > 0 && this.s.editorState) {
                 const ids = [...this.s.selectedTerrainFeatureIds];
-                if (ids.length > 5 && !window.confirm(`Delete ${ids.length} mountains?\n\nCan be undone with Cmd+Z.`)) {
-                    e.preventDefault();
-                    return;
-                }
-                for (const id of ids) this.s.editorState.removeTerrainFeature(id);
-                this.s.selectedTerrainFeatureId = null;
-                this.s.selectedTerrainFeatureIds = new Set();
-                this.s.editorState.markDirty();
-                this.s.commitHistory('delete-mountain');
-                this.s.rerenderRequested = true;
-                this.s.updateMountainEditUI();
-                showToast(
-                    ids.length === 1 ? 'Mountain deleted (Cmd+Z to undo)' : `Deleted ${ids.length} mountains (Cmd+Z to undo)`,
-                    'info', 1500,
-                );
+                const deleteMountains = (): void => {
+                    if (!this.s.editorState) return;
+                    for (const id of ids) this.s.editorState.removeTerrainFeature(id);
+                    this.s.selectedTerrainFeatureId = null;
+                    this.s.selectedTerrainFeatureIds = new Set();
+                    this.s.editorState.markDirty();
+                    this.s.commitHistory('delete-mountain');
+                    this.s.rerenderRequested = true;
+                    this.s.updateMountainEditUI();
+                    showToast(
+                        ids.length === 1 ? 'Mountain deleted (Cmd+Z to undo)' : `Deleted ${ids.length} mountains (Cmd+Z to undo)`,
+                        'info', 1500,
+                    );
+                };
                 e.preventDefault();
+                if (needsDeleteConfirmation(ids.length)) {
+                    // E63.7 — the app's own dialog; the keypress is already handled.
+                    void this.s.askConfirm(deleteManyPrompt('mountains', ids.length)).then((yes: boolean) => { if (yes) deleteMountains(); });
+                } else {
+                    deleteMountains();
+                }
                 return;
             }
             // Handle node deletion (single OR multi). Skip while a text
@@ -144,25 +150,30 @@ export class EditorInputHandlers {
                         ? [...this.s.selectedNodeIds]
                         : (this.s.selectedNodeId ? [this.s.selectedNodeId] : []);
                     if (targets.length > 0) {
-                        if (targets.length > 5 && !window.confirm(`Delete ${targets.length} nodes?\n\nCan be undone with Cmd+Z.`)) {
-                            e.preventDefault();
-                            return;
-                        }
-                        for (const id of targets) {
-                            this.s.editorPath.removeNode(id);
-                            this.s.editorState.removeNode(id);
-                        }
-                        this.s.selectedNodeId = null;
-                        this.s.selectedNodeIds = new Set();
-                        this.s.selectedHandle = null;
-                        this.s.editorState.markDirty();
-                        this.s.editorUI.updateNodeSelection(null, this.s.editorState.centerPath);
-                        this.s.refreshSeamOverrideUI();
-                        this.s.commitHistory('delete');
-                        if (targets.length > 1) {
-                            showToast(`Deleted ${targets.length} nodes (Cmd+Z to undo)`, 'info');
-                        }
+                        const deleteNodes = (): void => {
+                            if (!this.s.editorPath || !this.s.editorState || !this.s.editorUI) return;
+                            for (const id of targets) {
+                                this.s.editorPath.removeNode(id);
+                                this.s.editorState.removeNode(id);
+                            }
+                            this.s.selectedNodeId = null;
+                            this.s.selectedNodeIds = new Set();
+                            this.s.selectedHandle = null;
+                            this.s.editorState.markDirty();
+                            this.s.editorUI.updateNodeSelection(null, this.s.editorState.centerPath);
+                            this.s.refreshSeamOverrideUI();
+                            this.s.commitHistory('delete');
+                            if (targets.length > 1) {
+                                showToast(`Deleted ${targets.length} nodes (Cmd+Z to undo)`, 'info');
+                            }
+                        };
                         e.preventDefault();
+                        if (needsDeleteConfirmation(targets.length)) {
+                            // E63.7 — the app's own dialog; the keypress is already handled.
+                            void this.s.askConfirm(deleteManyPrompt('nodes', targets.length)).then((yes: boolean) => { if (yes) deleteNodes(); });
+                        } else {
+                            deleteNodes();
+                        }
                     }
                 }
             }

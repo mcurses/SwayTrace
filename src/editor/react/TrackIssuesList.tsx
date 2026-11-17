@@ -1,9 +1,9 @@
 import React from 'react';
-import { Paper, Stack, Text } from '@mantine/core';
+import { Button, Paper, Stack, Text } from '@mantine/core';
 import type { TrackIssue } from '../trackValidation';
 
 /** E63.3 — what is wrong with the track, in plain words, under the action bar. */
-export function TrackIssuesList(props: { issues: TrackIssue[] }): React.ReactElement | null {
+export function TrackIssuesList(props: { issues: TrackIssue[]; onMakeBridge?: () => void }): React.ReactElement | null {
     if (props.issues.length === 0) return null;
     return (
         <Paper
@@ -17,9 +17,27 @@ export function TrackIssuesList(props: { issues: TrackIssue[] }): React.ReactEle
         >
             <Stack gap={4}>
                 {props.issues.map(issue => (
-                    <Text key={issue.code} size="xs" c={issue.severity === 'blocker' ? 'red.4' : 'yellow.4'}>
-                        {issue.message}
-                    </Text>
+                    <Stack key={issue.code} gap={2}>
+                        <Text size="xs" c={issue.severity === 'blocker' ? 'red.4' : 'yellow.4'}>
+                            {issue.message}
+                        </Text>
+                        {issue.code === 'self-crossing' && props.onMakeBridge && (
+                            <>
+                                <Button
+                                    size="compact-xs"
+                                    variant="light"
+                                    onClick={props.onMakeBridge}
+                                    data-testid="make-bridge"
+                                    style={{ alignSelf: 'flex-start' }}
+                                >
+                                    Make this a bridge
+                                </Button>
+                                <Text size="xs" c="dimmed">
+                                    Select the nodes of the piece that should go over (Select tool, drag a box around them), then click.
+                                </Text>
+                            </>
+                        )}
+                    </Stack>
                 ))}
             </Stack>
         </Paper>

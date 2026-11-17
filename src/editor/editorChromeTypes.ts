@@ -108,6 +108,10 @@ export interface IEditorChrome {
     setExitPrompt(open: boolean): void;
     // E63.3 — what is wrong with the track, shown in plain words.
     setTrackIssues(issues: TrackIssue[]): void;
+    // E63.7 — ask a yes/no question in the app's own dialog; resolves false when dismissed.
+    askConfirm(request: import('./confirmCopy').ConfirmRequest): Promise<boolean>;
+    // E63.7 — open (info) or close (null) the bridge wizard dialog.
+    setBridgeWizard(info: { nodeCount: number; defaultLayer: number } | null): void;
     // E63.5 — offer unsaved work from an earlier session (null closes the question).
     setDraftPrompt(info: { trackName: string; savedAt: number } | null): void;
     show(): void;
@@ -140,6 +144,10 @@ export interface EditorUICallbacks {
     onTest: () => void;
     onExit: () => void;
     onExitChoice: (choice: 'save' | 'discard' | 'stay') => void;
+    // E63.7 — bridge wizard dialog: Build bridge, Cancel, and the "Make this a bridge" button on the issues list.
+    onBridgeWizardSubmit: (options: import('./bridgeWizard').BridgeWizardOptions) => void;
+    onBridgeWizardCancel: () => void;
+    onMakeBridge: () => void;
     // E63.5 — answer to the restore question.
     onDraftChoice: (choice: 'restore' | 'discard') => void;
     onSave: () => void;

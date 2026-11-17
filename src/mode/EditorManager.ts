@@ -14,7 +14,8 @@ import { layerFill, layerStroke, layerSwatch } from '../editor/layerPalette';
 import { LayerPanelAdapter, DEFAULT_LAYER_STATE } from '../editor/react/LayerPanelReact';
 import { readDepthAt, formatDepthReadout, layersPresentAtX } from '../editor/depthLookup';
 import { TrackRegion } from '../editor/EditorState';
-import { applyBridgeWizard, BridgeWizardOptions, parseBridgeWizardInput, defaultBridgeTargetLayer, BRIDGE_MIN_LAYER, BRIDGE_MAX_LAYER } from '../editor/bridgeWizard';
+import { applyBridgeWizard, BridgeWizardOptions, bridgeWizardGate, defaultBridgeTargetLayer } from '../editor/bridgeWizard';
+import { ConfirmRequest, rebuildPrompt } from '../editor/confirmCopy';
 import { SpritePaletteAdapter, SpriteEntry } from '../editor/react/SpritePaletteReact';
 import { computeBrushStamps, stampsToDecorations, BrushSettings } from '../editor/brushTool';
 import { EditorTool, MountainSettings, IEditorChrome, IEditorChromeCtor } from '../editor/editorChromeTypes';
@@ -95,6 +96,8 @@ export class EditorManager {
     // (first / most-recently-clicked) for back-compat with single-select
     // UI paths; the Set is the authoritative collection for group ops.
     private selectedNodeIds: Set<string> = new Set();
+    // E63.7 — the bridge wizard dialog is open.
+    private bridgeWizardOpen = false;
     private marqueeDrag: { fromWorld: { x: number; y: number }; toWorld: { x: number; y: number }; additive: boolean } | null = null;
     private groupDragLastWorld: { x: number; y: number } | null = null;
     private selectedHandle: { nodeId: string; handle: 'in' | 'out' } | null = null;
@@ -366,10 +369,13 @@ export class EditorManager {
             onExit: () => this.config.callbacks?.onRequestExit?.(),
             onExitChoice: (choice) => this.config.callbacks?.onExitChoice?.(choice),
             onDraftChoice: (choice) => this.answerDraftPrompt(choice),
+            onBridgeWizardSubmit: (options) => this.buildBridge(options),
+            onBridgeWizardCancel: () => this.closeBridgeWizard(),
+            onMakeBridge: () => this.openBridgeWizard(true),
             onSave: () => this.saveCurrent(),
             onExport: () => this.exportCurrent(),
             onImport: (file) => this.importFile(file),
-            onRebuildFromCenterline: () => this.rebuildFromCenterline(),
+            onRebuildFromCenterline: () => { void this.rebuildFromCenterline(); },
             onRebakeLighting: () => this.config.callbacks?.onRebakeLighting?.(),
             onUndo: () => this.restoreFromHistory(this.history.undo()),
             onRedo: () => this.restoreFromHistory(this.history.redo()),
@@ -517,106 +523,59 @@ export class EditorManager {
         }
     }
 
-    private openBridgeWizard(): void {
-        if (!this.editorState) return;
-        const selected = this.selectedNodeIds.size > 0
-            ? this.selectedNodeIds
+    /** The nodes the bridge wizard would act on: the multi-selection, or the single selected node. */
+    private bridgeSelection(): Set<string> {
+        return this.selectedNodeIds.size > 0
+            ? new Set(this.selectedNodeIds)
             : (this.selectedNodeId ? new Set([this.selectedNodeId]) : new Set<string>());
-        if (selected.size < 2) {
-            showToast('Bridge wizard: select 2+ nodes first (drag a marquee, or Cmd+A).', 'warn');
+    }
+
+    /**
+     * Open the bridge wizard (key B, or "Make this a bridge" on the
+     * self-crossing hint). It acts on the selected nodes, so with fewer than two
+     * it says what to select. From the hint it also switches to the Select tool,
+     * which is the tool that draws the selection box.
+     */
+    private openBridgeWizard(fromHint = false): void {
+        if (!this.editorState || !this.editorUI || this.bridgeWizardOpen) return;
+        const selected = this.bridgeSelection();
+        const gate = bridgeWizardGate(selected.size);
+        if ('message' in gate) {
+            if (fromHint) this.activateTool('select');
+            showToast(gate.message, 'warn', 5000);
             return;
         }
-        // Modal already open? Guard.
-        if (document.getElementById('editor-bridge-wizard')) return;
+        this.bridgeWizardOpen = true;
+        this.editorUI.setBridgeWizard({
+            nodeCount: selected.size,
+            defaultLayer: defaultBridgeTargetLayer(this.usedLayers()),
+        });
+    }
 
-        const usedLayers = this.usedLayers();
-        const defaultTarget = defaultBridgeTargetLayer(usedLayers);
+    private closeBridgeWizard(): void {
+        this.bridgeWizardOpen = false;
+        this.editorUI?.setBridgeWizard(null);
+    }
 
-        const overlay = document.createElement('div');
-        overlay.id = 'editor-bridge-wizard';
-        overlay.style.cssText = [
-            'position: fixed', 'top: 0', 'left: 0', 'right: 0', 'bottom: 0',
-            'background: rgba(0,0,0,0.4)',
-            'display: flex', 'align-items: center', 'justify-content: center',
-            'z-index: 2000',
-        ].join(';');
+    /** "Build bridge" in the wizard dialog; the input was already checked. */
+    private buildBridge(opts: BridgeWizardOptions): void {
+        const selected = this.bridgeSelection();
+        if (!this.editorState || selected.size < 2) {
+            this.closeBridgeWizard();
+            showToast('No bridge built: fewer than 2 nodes are selected now. Select them again and retry.', 'warn', 5000);
+            return;
+        }
+        applyBridgeWizard(this.editorState, selected, opts);
+        this.commitHistory('bridge-wizard');
+        this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState.centerPath);
+        this.refreshSeamOverrideUI();
+        this.closeBridgeWizard();
+        showToast(`Bridge built (${selected.size} nodes → layer ${opts.targetLayer}${opts.addRails ? ', rails' : ''})`, 'success');
+    }
 
-        const modal = document.createElement('div');
-        modal.style.cssText = [
-            'background: rgba(28,28,28,0.98)',
-            'border: 1px solid rgba(255,255,255,0.2)',
-            'border-radius: 8px', 'padding: 16px', 'min-width: 280px',
-            'color: #e0e0e0', 'font-family: monospace', 'font-size: 12px',
-        ].join(';');
-
-        modal.innerHTML = `
-            <h3 style="margin: 0 0 12px 0; color: #ffcf66;">Bridge Wizard (${selected.size} nodes)</h3>
-            <label style="display:block;margin-bottom:8px;">Target layer
-                <input id="bw-layer" type="number" min="${BRIDGE_MIN_LAYER}" max="${BRIDGE_MAX_LAYER}" step="1" value="${defaultTarget}" style="margin-left:8px;width:60px;">
-            </label>
-            <label style="display:block;margin-bottom:8px;">Kind
-                <select id="bw-kind" style="margin-left:8px;">
-                    <option value="portal">portal</option>
-                    <option value="ramp">ramp (launches car)</option>
-                </select>
-            </label>
-            <label style="display:block;margin-bottom:8px;">Launch Z velocity
-                <input id="bw-launch" type="number" min="0" max="2000" value="0" step="50" style="margin-left:8px;width:80px;">
-            </label>
-            <label style="display:block;margin-bottom:12px;">
-                <input id="bw-rails" type="checkbox"> Add side rails
-            </label>
-            <div id="bw-error" role="alert" style="display:none;margin-bottom:12px;color:#ff8a80;"></div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;">
-                <button id="bw-cancel" style="padding:4px 12px;">Cancel</button>
-                <button id="bw-ok" style="padding:4px 12px;background:#3478f6;color:white;border:none;border-radius:3px;">Build bridge</button>
-            </div>
-        `;
-        overlay.appendChild(modal);
-        document.body.appendChild(overlay);
-
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') { e.preventDefault(); close(); }
-            else if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName !== 'BUTTON') {
-                e.preventDefault();
-                confirm();
-            }
-        };
-        const close = () => {
-            overlay.remove();
-            document.removeEventListener('keydown', onKey, true);
-        };
-        const confirm = () => {
-            const layerInput = document.getElementById('bw-layer') as HTMLInputElement;
-            const parsed = parseBridgeWizardInput(
-                layerInput.value,
-                (document.getElementById('bw-launch') as HTMLInputElement).value,
-            );
-            if ('error' in parsed) {
-                // Keep the dialog open and say what is wrong; nothing is applied.
-                const errorEl = document.getElementById('bw-error');
-                if (errorEl) { errorEl.textContent = parsed.error; errorEl.style.display = 'block'; }
-                layerInput.focus();
-                return;
-            }
-            const { targetLayer, launchZVelocity } = parsed;
-            const kind = (document.getElementById('bw-kind') as HTMLSelectElement).value as 'portal' | 'ramp';
-            const addRails = (document.getElementById('bw-rails') as HTMLInputElement).checked;
-            const opts: BridgeWizardOptions = { targetLayer, kind, launchZVelocity, addRails };
-            applyBridgeWizard(this.editorState!, selected, opts);
-            this.commitHistory('bridge-wizard');
-            this.editorUI?.updateNodeSelection(this.selectedNodeId, this.editorState!.centerPath);
-            this.refreshSeamOverrideUI();
-            close();
-            showToast(`Bridge built (${selected.size} nodes → layer ${targetLayer}${addRails ? ', rails' : ''})`, 'success');
-        };
-        document.getElementById('bw-cancel')!.addEventListener('click', close);
-        document.getElementById('bw-ok')!.addEventListener('click', confirm);
-        // Click outside the modal closes; Escape closes; Enter confirms.
-        overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-        document.addEventListener('keydown', onKey, true);
-        // Focus the first input so Enter / Escape route to the modal.
-        window.setTimeout(() => (document.getElementById('bw-layer') as HTMLInputElement | null)?.focus(), 0);
+    /** E63.7 — ask in the app's own dialog. No chrome means no answer, and no answer is no. */
+    public askConfirm(request: ConfirmRequest): Promise<boolean> {
+        return this.editorUI ? this.editorUI.askConfirm(request) : Promise.resolve(false);
     }
 
     /** True if a drawn stroke needs the host (Game) to rerender chunks/layer canvases. */
@@ -959,6 +918,7 @@ export class EditorManager {
         this.draftAutosave.stop();
         window.removeEventListener('beforeunload', this.onBeforeUnload);
         this.pendingDraft = null;
+        this.bridgeWizardOpen = false;
     }
 
     public isVisible(): boolean {
@@ -1107,12 +1067,13 @@ export class EditorManager {
         }
     }
 
-    public rebuildFromCenterline(): void {
+    public async rebuildFromCenterline(): Promise<void> {
         if (!this.editorState) return;
         const hasManualBounds = (this.editorState.manualBounds?.length ?? 0) > 0;
-        if (hasManualBounds && !window.confirm('Discard manual bounds and rebuild from centerline?\n\nThis can be undone with Cmd+Z.')) {
+        if (hasManualBounds && !(await this.askConfirm(rebuildPrompt()))) {
             return;
         }
+        if (!this.editorState) return;
         // Snapshot BEFORE clearing so Cmd+Z restores the manual bounds.
         this.commitHistory('rebuild-pre');
         this.editorState.clearManualBounds();
