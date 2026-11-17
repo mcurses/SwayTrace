@@ -12,9 +12,9 @@ module.exports = {
                 NODE_ENV: 'production',
                 PORT: 3001,
                 // E56 — OAuth + admin. Fill these on the host (do NOT
-                // commit real secrets); the server warns + falls back to
-                // a per-boot auth secret if SWAYTRACE_AUTH_SECRET is
-                // unset (logins then reset on every restart).
+                // commit real secrets). E60.6 — with NODE_ENV=production
+                // the server REFUSES TO START without
+                // SWAYTRACE_AUTH_SECRET (openssl rand -hex 32).
                 // SWAYTRACE_AUTH_SECRET: '<64+ random hex>',
                 // DISCORD_CLIENT_ID: '<from the Discord developer portal>',
                 // DISCORD_CLIENT_SECRET: '<from the Discord developer portal>',

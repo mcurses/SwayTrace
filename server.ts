@@ -22,6 +22,7 @@ import { resolveClientIp } from './src/server/clientIp';
 import { resolveFrameRoom } from './src/server/frameRouting';
 import { PresenceTracker } from './src/server/presence';
 import { LapBounds } from './src/server/lapBounds';
+import { resolveAuthSecret } from './src/server/authSecret';
 import { RoomChannels } from './src/server/roomChannels';
 import { parseOriginList, pickReturnOrigin } from './src/server/returnOrigin';
 import { writeFileAtomic } from './src/server/atomicWrite';
@@ -1208,11 +1209,17 @@ app.post('/rooms/:id/track', (req: any, res: any) => {
 const accountStore = new AccountStore(path.join(SWAYTRACE_DATA_DIR, 'accounts.db'));
 const IS_PROD = process.env.NODE_ENV === 'production';
 const FAKE_AUTH_ENABLED = process.env.DEV_FAKE_AUTH === '1' && !IS_PROD;
-const AUTH_SECRET: string = process.env.SWAYTRACE_AUTH_SECRET
-    || require('node:crypto').randomBytes(32).toString('hex');
-if (!process.env.SWAYTRACE_AUTH_SECRET) {
+// E60.6 — a public server must not run on a made-up secret: refuse to start.
+const authSecret = resolveAuthSecret(process.env, () => require('node:crypto').randomBytes(32).toString('hex'));
+if (authSecret.ok !== true) {
+    console.error(`[auth] refusing to start in production: ${authSecret.reason}. `
+        + 'Set SWAYTRACE_AUTH_SECRET to at least 32 random characters (e.g. `openssl rand -hex 32`).');
+    process.exit(1);
+}
+if (authSecret.generated) {
     console.warn('[auth] SWAYTRACE_AUTH_SECRET not set — using a per-boot secret (logins survive only until restart)');
 }
+const AUTH_SECRET: string = authSecret.secret;
 // Admin allowlist: provider user ids (Discord snowflakes; fake names in dev).
 const ADMIN_PROVIDER_IDS = (process.env.ADMIN_DISCORD_IDS || '')
     .split(',').map((s: string) => s.trim()).filter(Boolean);

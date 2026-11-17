@@ -85,3 +85,21 @@ that the server trusts every caller. This epic is stage 2 of the approved plan.
   above 1 s for centre lines longer than 60 000 px. On ordinary tracks it still stops only sub-second laps.
   A tighter bound would need either a per-track reference lap or the server replaying the ghost; both are
   the "full server authority" work the plan defers.
+
+## S60.6 as built (2026-11-17)
+
+- `resolveAuthSecret` (`src/server/authSecret.ts`): with `NODE_ENV=production` the server exits with code 1
+  when `SWAYTRACE_AUTH_SECRET` is missing, blank or shorter than 32 characters. Tested against the real process.
+- `scripts/deploy/backup.sh` copies each database with sqlite's online backup through
+  `scripts/deploy/backup-db.js` (better-sqlite3 `backup()`, the mechanism behind the shell's `.backup`),
+  switches the copy to a single plain file, runs an integrity check, then tars. Chosen over the `sqlite3`
+  command because the host is not known to have it; node and the app's modules are always there.
+- `agent-docs/DEPLOY.md`: pm2-logrotate setup, the session key in proxy access logs, the new env vars.
+  Log rotation is documented, not installed: that is a step on the host.
+- Not done: copying backups to another machine; expiry for account tokens.
+
+## Final proof (2026-11-17)
+
+jest 114 suites / 803 tests green, typecheck clean, lint 0 errors, build OK. Bot load test (16 bots, 8 s)
+PASS with no rejected connections. Browser probes host-and-join (16), two clients (34) and the playtest
+journey (39) pass.

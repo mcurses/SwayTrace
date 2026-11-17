@@ -22,7 +22,10 @@ export them in the pm2 environment). **Never commit real secrets.**
 |-----|-----------|-------|
 | `PORT` | always | 3001 on the live box (nginx upstream) |
 | `NODE_ENV=production` | always | hard-disables `DEV_FAKE_AUTH`, serves `dist/` |
-| `SWAYTRACE_AUTH_SECRET` | accounts (E56) | 64+ random hex. If unset the server warns and uses a per-boot secret — logins reset on every restart |
+| `SWAYTRACE_AUTH_SECRET` | **always in production** | 64 random hex (`openssl rand -hex 32`). With `NODE_ENV=production` the server **refuses to start** when it is missing or shorter than 32 characters (E60.6). Outside production it warns and uses a per-boot secret |
+| `SWAYTRACE_PRESENCE_GRACE_MS` / `SWAYTRACE_PRESENCE_SWEEP_MS` | room presence (E60.4) | default 45000 / 5000: a room member without a live connection for the grace period leaves the room |
+| `SWAYTRACE_ALLOWED_RETURN_ORIGINS` | login from another origin (E60.1) | comma-separated origins the login may return to besides the server's own |
+| `SWAYTRACE_DEBUG_LOG` | diagnostics (E60.1) | `1` turns the debug-log endpoint on in production; off by default |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Discord login | from the Discord developer portal (see below) |
 | `ADMIN_DISCORD_IDS` | moderation | comma-separated Discord user ids that get `/admin` |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub login (optional) | second provider |
@@ -49,16 +52,25 @@ All server state is under `SWAYTRACE_DATA_DIR` (`~/.swaytrace`):
 `sessions.db` (sessions + best laps), `rooms.db` (E54), `accounts.db`
 (E56), and `tracks/` (shared track json).
 
-`scripts/deploy/backup.sh` tarballs all of it (timestamped, keeps 14).
+`scripts/deploy/backup.sh` packs all of it into a timestamped tarball
+(keeps 14). The databases are live WAL databases, so each one is copied
+with sqlite's online backup (`scripts/deploy/backup-db.js`, the same
+mechanism as the sqlite3 shell's `.backup`) and checked before it goes
+into the tarball: one complete file per database, no `-wal`/`-shm`
+files (E60.6). It needs `node` and the app's `node_modules`, so run it
+from the deployed checkout. The backups stay on the same machine; copying
+them elsewhere is not set up.
 Cron it:
 
 ```cron
 0 4 * * *  /home/max/code/swaytrace/scripts/deploy/backup.sh >> ~/swaytrace-backup.log 2>&1
 ```
 
-Restore: `pm2 stop swaytrace` → `tar -xzf <backup> -C ~/.swaytrace` →
-`pm2 start swaytrace`. (Drill run 2026-07-07 against a scratch dir: all
-four artifacts round-trip.)
+Restore: `pm2 stop swaytrace` → remove any `*.db-wal` / `*.db-shm`
+left in `~/.swaytrace` (they belong to the old databases) →
+`tar -xzf <backup> -C ~/.swaytrace` → `pm2 start swaytrace`. A jest
+drill (`opsBasics.test.ts`) backs up a database that is open and
+mid-write and reads every row back from the tarball.
 
 ## Health & liveness
 
@@ -76,6 +88,27 @@ pm2 writes `logs/swaytrace.out.log` + `logs/swaytrace.err.log` (also
 `~/.pm2/logs`). `pm2 logs swaytrace` to tail. Malformed frames /
 rate-limit drops are counted in `/healthz.hardening`, not logged per
 event (E58.2), so a flood doesn't fill the disk.
+
+**Rotation (E60.6).** pm2 does not rotate on its own; without this the
+two log files grow until the disk is full. One-time setup on the host:
+
+```bash
+pm2 install pm2-logrotate
+pm2 set pm2-logrotate:max_size 10M     # rotate a file at 10 MB
+pm2 set pm2-logrotate:retain 14        # keep 14 rotated files per log
+pm2 set pm2-logrotate:compress true
+pm2 set pm2-logrotate:rotateInterval '0 0 * * *'   # and once a day
+pm2 save
+```
+
+Check with `pm2 conf pm2-logrotate`. It covers `logs/swaytrace.*.log`
+and `~/.pm2/logs`.
+
+**Session keys in access logs.** The game socket carries the session
+key in its URL (`/ws?session=…&key=…`), so the proxy's access log
+records it. On the nginx side either leave the query string out of the
+log format for `/ws` or turn `access_log off` for that location; treat
+existing access logs as sensitive.
 
 ## Abuse hardening (E58.2) — live defaults
 

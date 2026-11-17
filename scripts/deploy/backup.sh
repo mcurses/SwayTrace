@@ -8,6 +8,7 @@
 #
 # Restore: stop the app, untar into $DATA_DIR, start the app.
 #   pm2 stop swaytrace
+#   rm -f "$DATA_DIR"/*.db-wal "$DATA_DIR"/*.db-shm
 #   tar -xzf swaytrace-YYYYmmdd-HHMMSS.tar.gz -C "$DATA_DIR"
 #   pm2 start swaytrace
 
@@ -27,11 +28,26 @@ fi
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="$BACKUP_DIR/swaytrace-$STAMP.tar.gz"
 
-# WAL databases: copy first so a concurrent write doesn't tear the
-# tarball. sqlite's -wal/-shm siblings are included by the glob.
-tar -czf "$OUT" -C "$DATA_DIR" \
-    $(cd "$DATA_DIR" && ls sessions.db* rooms.db* accounts.db* 2>/dev/null || true) \
-    $( [ -d "$DATA_DIR/tracks" ] && echo tracks || true )
+# E60.6 — the databases are live WAL databases. Each one is copied with
+# sqlite's online backup (backup-db.js) into a staging dir, so the
+# tarball holds one complete, checked file per database and no -wal/-shm
+# siblings. A failed copy fails the whole backup (set -e) and leaves no
+# tarball behind.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/swaytrace-backup.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+
+for db in sessions.db rooms.db accounts.db; do
+    if [ -f "$DATA_DIR/$db" ]; then
+        node "$SCRIPT_DIR/backup-db.js" "$DATA_DIR/$db" "$STAGE/$db"
+    fi
+done
+if [ -d "$DATA_DIR/tracks" ]; then
+    cp -R "$DATA_DIR/tracks" "$STAGE/tracks"
+fi
+
+tar -czf "$OUT.partial" -C "$STAGE" .
+mv "$OUT.partial" "$OUT"
 
 echo "backup: wrote $OUT ($(du -h "$OUT" | cut -f1))"
 

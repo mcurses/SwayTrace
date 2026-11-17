@@ -91,7 +91,7 @@ From the 2026-11 review (`agent-docs/findings/review-2026-11.md`), all confirmed
 ### S60.6 — Ops basics and proof
 
 **ACs:**
-- [ ] In production the server refuses to start without `SWAYTRACE_AUTH_SECRET`.
-- [ ] The backup takes a consistent sqlite copy (`.backup`), not a tar of live WAL files.
-- [ ] Logs rotate (documented pm2-logrotate setup in `DEPLOY.md`).
-- [ ] The bot load test (`scripts/loadtest/bots.mjs`) runs against the new rules.
+- [x] In production the server refuses to start without `SWAYTRACE_AUTH_SECRET`.
+- [x] The backup takes a consistent sqlite copy (`.backup`), not a tar of live WAL files.
+- [x] Logs rotate (documented pm2-logrotate setup in `DEPLOY.md`).
+- [x] The bot load test (`scripts/loadtest/bots.mjs`) runs against the new rules.
