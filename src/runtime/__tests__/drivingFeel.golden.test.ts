@@ -42,7 +42,6 @@ const SCRIPT: Array<[number, Keys]> = [
 
 function loadCarTypes(): void {
     const raw = JSON.parse(readFileSync(join(__dirname, '..', '..', 'assets', 'cars.json'), 'utf8'));
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     CarData.types = raw.types.map((t: any) => ({
         name: t.name,
         turnRate: t.turnRate,
@@ -109,7 +108,6 @@ function fakeGame(carName: string, connected: boolean) {
 
 function drive(carName: string, connected: boolean): { sha256: string; samples: number[][]; steps: number } {
     const { game, player, hold } = fakeGame(carName, connected);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const driver = new GameLoopDriver(game as any);
     const all: number[] = [];
     const samples: number[][] = [];
