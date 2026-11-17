@@ -8,7 +8,7 @@ import { join } from 'path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MantineProvider } from '@mantine/core';
 import { appTheme, tokens } from '../theme';
-import { cardActivation } from '../cardActivation';
+import { cardActivation, type CardKeyEvent } from '../cardActivation';
 import TrackCard from '../components/TrackCard';
 import CommunityCard from '../components/CommunityCard';
 import CarCard from '../components/CarCard';
@@ -26,9 +26,14 @@ function tagOf(html: string, testid: string): string {
     return html.slice(start, html.indexOf('>', at) + 1);
 }
 
-function key(k: string, sameTarget = true) {
-    const el = {};
-    return { key: k, target: el, currentTarget: sameTarget ? el : {}, preventDefault: jest.fn() };
+/**
+ * A typed stand-in for a key press. `fromInnerControl` makes the key come
+ * from a child (the card's menu, a Report button) instead of the card itself.
+ */
+function fakeKeyEvent(k: string, opts: { fromInnerControl?: boolean } = {}): CardKeyEvent & { preventDefault: jest.Mock<() => void> } {
+    const card = new EventTarget();
+    const target = opts.fromInnerControl ? new EventTarget() : card;
+    return { key: k, target, currentTarget: card, preventDefault: jest.fn<() => void>() };
 }
 
 describe('cardActivation (E64.3)', () => {
@@ -40,12 +45,12 @@ describe('cardActivation (E64.3)', () => {
     it('Enter and Space run the action; other keys and keys from inner controls do not', () => {
         const run = jest.fn();
         const p = cardActivation('x', run);
-        const enter = key('Enter');
-        p.onKeyDown(enter as unknown as React.KeyboardEvent<HTMLElement>);
+        const enter = fakeKeyEvent('Enter');
+        p.onKeyDown(enter);
         expect(enter.preventDefault).toHaveBeenCalled();
-        p.onKeyDown(key(' ') as unknown as React.KeyboardEvent<HTMLElement>);
-        p.onKeyDown(key('a') as unknown as React.KeyboardEvent<HTMLElement>);
-        p.onKeyDown(key('Enter', false) as unknown as React.KeyboardEvent<HTMLElement>);
+        p.onKeyDown(fakeKeyEvent(' '));
+        p.onKeyDown(fakeKeyEvent('a'));
+        p.onKeyDown(fakeKeyEvent('Enter', { fromInnerControl: true }));
         expect(run).toHaveBeenCalledTimes(2);
     });
 
@@ -53,7 +58,7 @@ describe('cardActivation (E64.3)', () => {
         const p = cardActivation('x', noop, { disabled: true });
         expect(p).toMatchObject({ tabIndex: -1, 'aria-disabled': true });
         const run = jest.fn();
-        cardActivation('x', run, { disabled: true }).onKeyDown(key('Enter') as unknown as React.KeyboardEvent<HTMLElement>);
+        cardActivation('x', run, { disabled: true }).onKeyDown(fakeKeyEvent('Enter'));
         expect(run).not.toHaveBeenCalled();
     });
 });

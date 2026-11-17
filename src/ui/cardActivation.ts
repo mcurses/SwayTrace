@@ -1,5 +1,15 @@
-import type React from 'react';
 import { tokens } from './theme';
+
+/**
+ * The part of a keyboard event the card handler reads. A real
+ * `React.KeyboardEvent` satisfies it, and tests can build one without casts.
+ */
+export interface CardKeyEvent {
+    key: string;
+    target: EventTarget;
+    currentTarget: EventTarget;
+    preventDefault(): void;
+}
 
 export interface CardActivationProps {
     role: 'button';
@@ -7,7 +17,7 @@ export interface CardActivationProps {
     'aria-label': string;
     'aria-disabled'?: true;
     className: string;
-    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => void;
+    onKeyDown: (e: CardKeyEvent) => void;
 }
 
 /**
