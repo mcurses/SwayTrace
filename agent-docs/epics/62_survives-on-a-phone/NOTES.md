@@ -15,3 +15,12 @@
 ## Open owner decisions (not decided here)
 
 - Lap timing on simulation time instead of the wall clock.
+
+## S62.1 as built
+
+- `GameLoop.frame`: when a frame ran `maxSteps` steps and at least one whole step is still owed, the owed
+  whole steps are dropped (`accMs %= fixedStepMs`). The step itself is untouched; the driving golden test
+  calls the step directly and is unaffected.
+- Consequence to know: a single long hitch (over 66 ms) used to be caught up over the next frames by running
+  extra steps; now that time is dropped, so the game is briefly slower than real time instead of
+  fast-forwarding. Lap times are wall-clock, so a hitch costs lap time either way.

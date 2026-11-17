@@ -55,6 +55,15 @@ export class GameLoop {
             steps++;
         }
 
+        // E62.1 — the cap was hit and whole steps are still owed: the device
+        // cannot keep up. Drop the owed steps instead of carrying them, or
+        // every later frame runs at the cap and the game never catches up.
+        // The game runs slower than real time for that spell; it does not
+        // fast-forward afterwards.
+        if (steps >= this.config.maxSteps && this.accMs >= this.config.fixedStepMs) {
+            this.accMs %= this.config.fixedStepMs;
+        }
+
         this.config.onFrame(now);
         
         if (this.animationId !== null) {

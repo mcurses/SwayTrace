@@ -43,6 +43,11 @@ added that drives into walls, made with the old collision code; it must match bi
 
 ## Stories
 
+### S62.2) a second recording is
+added that drives into walls, made with the old collision code; it must match bit for bit after.
+
+## Stories
+
 ### S62.1 — A slow spell does not leave a backlog
 
 **ACs:**
