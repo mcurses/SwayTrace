@@ -46,6 +46,8 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
     const [joy, setJoy] = useState<JoystickState>(INITIAL_JOY);
     const [hbDown, setHbDown] = useState(false);
     const firedFirstTouch = useRef(false);
+    /** E61.6 — after the first steer the resting stick fades and drops its label. */
+    const [usedOnce, setUsedOnce] = useState(false);
 
     // Push analog values whenever any input changes.
     useEffect(() => {
@@ -87,6 +89,7 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
         e.preventDefault();
         (e.target as Element).setPointerCapture?.(e.pointerId);
         fireFirstTouch();
+        setUsedOnce(true);
         setJoy({
             active: true,
             pointerId: e.pointerId,
@@ -186,6 +189,49 @@ export default function TouchControls({ inputController, onFirstTouch }: TouchCo
                         }}
                     />
                 </>
+            )}
+
+            {/* E61.6 — at rest the stick is drawn where the thumb lands, so a
+                first-time player sees that the right side steers. Visual
+                only: touches still go to the zone above, which anchors the
+                live stick wherever the thumb comes down. */}
+            {!joy.active && (
+                <div
+                    data-testid="joy-rest"
+                    aria-hidden="true"
+                    style={{
+                        position: 'absolute',
+                        right: 'calc(env(safe-area-inset-right, 0px) + 36px)',
+                        bottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)',
+                        width: JOYSTICK_RADIUS * 2, height: JOYSTICK_RADIUS * 2,
+                        borderRadius: '50%',
+                        background: 'rgba(255,255,255,0.06)',
+                        border: '2px dashed rgba(255,255,255,0.30)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        pointerEvents: 'none',
+                        opacity: usedOnce ? 0.55 : 1,
+                    }}
+                >
+                    <div
+                        style={{
+                            width: STICK_RADIUS * 2, height: STICK_RADIUS * 2,
+                            borderRadius: '50%',
+                            background: 'rgba(255,255,255,0.30)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: '#fff',
+                            fontFamily: 'Orbitron, sans-serif',
+                            fontWeight: 700,
+                            fontSize: 10,
+                            letterSpacing: 0.5,
+                        }}
+                    >
+                        {usedOnce ? '' : 'Steer'}
+                    </div>
+                </div>
             )}
 
             {/* P112 — left-side: single big red HANDBRAKE button. */}

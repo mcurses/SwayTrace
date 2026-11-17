@@ -40,3 +40,10 @@
 - **Not done here:** an inline sign-in button inside the question (the text points to the Garage tab); that
   belongs with the editor's publish flow in the editor epic.
 - Probe 42 section F5 covers all four in a browser; screenshots `5-*.png`.
+
+## S61.6 as built
+
+- `TouchControls.tsx` draws a dashed resting stick labelled "Steer" bottom-right while no touch is active. It is
+  visual only (`pointer-events: none`): the steering zone, the floating anchor and the analog values are
+  unchanged, so input mapping is untouched. After the first steer it fades and drops the label.
+- Probe 42 check F6 (phone view); jest `touchControlsRest.test.tsx`.

@@ -75,4 +75,4 @@ sequence, bit for bit. It must be green before and after every story.
 ### S61.6 — Touch steering is visible before the first touch
 
 **ACs:**
-- [ ] On a touch device the steering control is drawn at rest before any touch.
+- [x] On a touch device the steering control is drawn at rest before any touch.

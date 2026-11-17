@@ -13,6 +13,7 @@
  *        hosting on an unshared track asks first, the invite copy is
  *        confirmed (or the link is offered), and an unreachable server
  *        is not shown as an empty list
+ *   F6 — on a phone the steering stick is drawn before the first touch
  *
  * Screenshots land in agent-docs/visual-probes/first-five-minutes/.
  */
@@ -176,6 +177,16 @@ export async function run({ outDir, browser }) {
         await new Promise(r => setTimeout(r, 600));
         const prompt = await textOf(page, 'lap-goal-prompt');
         pass = check(`F4 ${name}: prompt before the first lap`, !!prompt, prompt ?? 'missing') && pass;
+        if (name === 'phone') {
+            const rest = await page.evaluate(() => {
+                const el = document.querySelector('[data-testid="joy-rest"]');
+                if (!el) return null;
+                const r = el.getBoundingClientRect();
+                return { text: el.textContent, right: r.left > window.innerWidth / 2, visible: r.width > 0 && r.bottom <= window.innerHeight };
+            });
+            pass = check('F6 phone: the steering stick is drawn before any touch',
+                !!rest && rest.right && rest.visible && /steer/i.test(rest.text ?? ''), JSON.stringify(rest)) && pass;
+        }
         await page.screenshot({ path: path.join(subdir, `4-${name}-prompt.png`) });
 
         await page.evaluate(() => window.__SWAYTRACE_AGENT__.game.eventBus.emit(
