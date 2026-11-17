@@ -24,7 +24,7 @@ const noop = (): void => undefined;
 describe('editor action bar (E63.6)', () => {
     const html = render(
         <ActionBar state={state} callbacks={callbacks} onOpenHelp={noop} onCloseHelp={noop}
-            onSidebarTabChange={noop} onOpenModelImport={noop} onCloseModelImport={noop} onConfirmAnswer={noop} />,
+            onSidebarTabChange={noop} onOpenModelImport={noop} onCloseModelImport={noop} onConfirmAnswer={noop} onShowAdvancedChange={noop} />,
     );
 
     it('has Test and Exit, and no Play', () => {

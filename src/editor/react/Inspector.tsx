@@ -17,6 +17,7 @@ import {
 } from '@mantine/core';
 import { EditorUICallbacks } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
+import { isControlShown } from './advancedSettings';
 import { LabeledSlider, SketchColorPicker, toNum } from './inspectorWidgets';
 
 interface InspectorProps {
@@ -238,7 +239,7 @@ function NodePanel({ state, callbacks }: InspectorProps): React.ReactElement | n
                 onChange={(v) => callbacks.onNodeLayerChange(toNum(v, state.nodeControls.layerValue))}
                 size="xs"
             />
-            {state.seamOverride.visible && <SeamOverrideRow state={state} callbacks={callbacks} />}
+            {state.seamOverride.visible && isControlShown('seamValues', state.showAdvanced) && <SeamOverrideRow state={state} callbacks={callbacks} />}
         </Stack>
     );
 }

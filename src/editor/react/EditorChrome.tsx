@@ -4,7 +4,7 @@
  * Mountain, Mountain brush) land in S3. Hotkey modal in S4.
  */
 import React, { useRef } from 'react';
-import { ActionIcon, Button, Group, Indicator, Paper, Stack, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Group, Indicator, Paper, Stack, Switch, Tooltip } from '@mantine/core';
 import {
     IconArrowBackUp,
     IconArrowForwardUp,
@@ -39,6 +39,7 @@ import { TrackIssuesList } from './TrackIssuesList';
 import { RestoreDraftDialog } from './RestoreDraftDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { BridgeWizardDialog } from './BridgeWizardDialog';
+import { isControlShown } from './advancedSettings';
 
 interface EditorChromeProps {
     state: EditorChromeState;
@@ -51,6 +52,8 @@ interface EditorChromeProps {
     onCloseModelImport: () => void;
     // E63.7 — answer to the open confirm dialog (state lives in the adapter).
     onConfirmAnswer: (yes: boolean) => void;
+    // E63.8 — flips the "Show advanced" switch (state lives in the adapter).
+    onShowAdvancedChange: (on: boolean) => void;
 }
 
 // Clear height for the ActionBar in TC — Sidebar's `topOffset` should
@@ -195,7 +198,8 @@ function ToolPalette({ state, callbacks }: EditorChromeProps): React.ReactElemen
     );
 }
 
-export function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport }: EditorChromeProps): React.ReactElement {
+export function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport, onShowAdvancedChange }: EditorChromeProps): React.ReactElement {
+    const advanced = state.showAdvanced;
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     return (
         <Paper
@@ -285,6 +289,7 @@ export function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport }: E
                         e.target.value = '';
                     }}
                 />
+                {isControlShown('modelImport', advanced) && (
                 <Button
                     size="xs"
                     variant="default"
@@ -294,6 +299,8 @@ export function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport }: E
                 >
                     3D Model
                 </Button>
+                )}
+                {isControlShown('rebuildFromCenterline', advanced) && (
                 <Button
                     size="xs"
                     color="red"
@@ -304,6 +311,8 @@ export function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport }: E
                 >
                     Rebuild
                 </Button>
+                )}
+                {isControlShown('rebakeLighting', advanced) && (
                 <Button
                     size="xs"
                     variant="default"
@@ -312,6 +321,15 @@ export function ActionBar({ state, callbacks, onOpenHelp, onOpenModelImport }: E
                 >
                     Rebake lighting
                 </Button>
+                )}
+                <Switch
+                    size="xs"
+                    label="Show advanced"
+                    checked={advanced}
+                    onChange={(e) => onShowAdvancedChange(e.currentTarget.checked)}
+                    data-testid="show-advanced"
+                    title="Also show the expert settings: resample, lighting, backgrounds, rebuild, 3D model"
+                />
                 <Tooltip label="Keyboard shortcuts">
                     <ActionIcon variant="default" size="lg" onClick={onOpenHelp} aria-label="Help">
                         <IconHelp size={16} />

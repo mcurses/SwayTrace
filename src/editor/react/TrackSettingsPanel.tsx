@@ -25,6 +25,7 @@ import { EditorUICallbacks } from '../editorChromeTypes';
 import { EditorChromeState } from './EditorChromeAdapter';
 import { BackgroundLayersPanel } from './BackgroundLayersPanel';
 import { LabeledSlider, toNum } from './inspectorWidgets';
+import { isControlShown } from './advancedSettings';
 
 interface DeepBgLocal {
     enabled: boolean;
@@ -132,6 +133,7 @@ export function TrackSettingsPanel({ state, callbacks }: TrackSettingsPanelProps
             next.enabled ? { layer: next.layer, sprite: next.sprite, depth: next.depth } : undefined,
         );
     };
+    const show = (id: Parameters<typeof isControlShown>[0]): boolean => isControlShown(id, state.showAdvanced);
     return (
         <Stack gap={6}>
             <Title order={6}>Track settings</Title>
@@ -150,6 +152,7 @@ export function TrackSettingsPanel({ state, callbacks }: TrackSettingsPanelProps
                     step={1}
                     onChange={callbacks.onWidthChange}
                 />
+                {show('resampleN') && (
                 <NumberInput
                     label="Resample N"
                     value={state.track.resampleN}
@@ -159,12 +162,16 @@ export function TrackSettingsPanel({ state, callbacks }: TrackSettingsPanelProps
                     size="xs"
                     onChange={(v) => callbacks.onResampleChange(toNum(v, state.track.resampleN))}
                 />
+                )}
+                {show('autoShrink') && (
                 <Checkbox
                     label="Auto-Shrink"
                     checked={state.track.applyAutoShrink}
                     onChange={(e) => callbacks.onAutoShrinkToggle(e.currentTarget.checked)}
                     size="xs"
                 />
+                )}
+                {show('deepBackground') && (<>
                 <Divider />
                 <Text size="xs" c="dimmed" fw={600}>Deep BG (rare)</Text>
                 <Checkbox
@@ -200,8 +207,9 @@ export function TrackSettingsPanel({ state, callbacks }: TrackSettingsPanelProps
                     disabled={!deepBg.enabled}
                     onChange={(v) => fireDeep({ ...deepBg, depth: toNum(v, deepBg.depth) })}
                 />
-                <LightingControls state={state} callbacks={callbacks} />
-                <BackgroundLayersPanel layers={state.backgroundLayers} callbacks={callbacks} />
+                </>)}
+                {(show('lighting') || show('dayCycle')) && <LightingControls state={state} callbacks={callbacks} />}
+                {show('backgroundLayers') && <BackgroundLayersPanel layers={state.backgroundLayers} callbacks={callbacks} />}
             </Stack>
         </Stack>
     );

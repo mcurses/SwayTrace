@@ -12,6 +12,7 @@
  * placeholder. Real panels land in 16.2 (tool palette + action bar)
  * and 16.3 (context inspector).
  */
+import { browserAdvancedStorage, loadShowAdvanced, saveShowAdvanced } from './advancedSettings';
 import React from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
@@ -100,6 +101,8 @@ export interface EditorChromeState {
     // E63.7 — the open yes/no question, and the bridge wizard dialog.
     confirmRequest: ConfirmRequest | null;
     bridgeWizard: BridgeWizardInfo | null;
+    // E63.8 — "Show advanced" switch (remembered in localStorage).
+    showAdvanced: boolean;
 }
 
 const INITIAL_STATE: EditorChromeState = {
@@ -133,13 +136,14 @@ const INITIAL_STATE: EditorChromeState = {
     draftPrompt: null,
     confirmRequest: null,
     bridgeWizard: null,
+    showAdvanced: false,
 };
 
 export class EditorChromeAdapter implements IEditorChrome {
     private container: HTMLDivElement;
     private root: Root;
     private callbacks: EditorUICallbacks;
-    private state: EditorChromeState = { ...INITIAL_STATE };
+    private state: EditorChromeState = { ...INITIAL_STATE, showAdvanced: loadShowAdvanced(browserAdvancedStorage()) };
     private confirmResolver: ((yes: boolean) => void) | null = null;
 
     constructor(callbacks: EditorUICallbacks) {
@@ -170,6 +174,7 @@ export class EditorChromeAdapter implements IEditorChrome {
                     onOpenModelImport={(seed) => this.patch({ modelImport: { open: true, seed } })}
                     onCloseModelImport={() => this.patch({ modelImport: { open: false, seed: null } })}
                     onConfirmAnswer={(yes) => this.answerConfirm(yes)}
+                    onShowAdvancedChange={(on) => this.setShowAdvanced(on)}
                 />
             </MantineProvider>
         );
@@ -290,6 +295,11 @@ export class EditorChromeAdapter implements IEditorChrome {
             this.confirmResolver = resolve;
             this.patch({ confirmRequest: request });
         });
+    }
+
+    private setShowAdvanced(on: boolean): void {
+        saveShowAdvanced(browserAdvancedStorage(), on);
+        this.patch({ showAdvanced: on });
     }
 
     private answerConfirm(yes: boolean): void {

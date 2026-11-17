@@ -106,7 +106,7 @@ A centerline always closes itself, so an "open loop" cannot happen (see NOTES).
 ### S63.8 — Advanced track settings are behind a toggle
 
 **ACs:**
-- [ ] The track settings panel shows the few settings a first track needs; the rest appear
+- [x] The track settings panel shows the few settings a first track needs; the rest appear
       after "Show advanced", and the choice is remembered.
 
 ### S63.9 — Publishing happens in the editor and is honest about what follows

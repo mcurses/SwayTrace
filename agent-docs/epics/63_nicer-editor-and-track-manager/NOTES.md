@@ -151,3 +151,17 @@
   wizard.
 - Not verifiable without a browser: how the dialogs look and focus, and the Enter/Escape feel.
 
+## S63.8 — advanced settings behind one switch (2026-11-17)
+
+- The action bar has a "Show advanced" switch, off by default and remembered in the browser under
+  `editor.showAdvanced` (unreadable or blocked storage just means off).
+- Always visible: track name, tools, road width, start line, bridge, mountains and decorations, plus
+  Exit, Test, Save, Export, Import, Undo/Redo and the node width/layer fields.
+- Behind the switch: resample count, auto-shrink, the ramp seam values of a node, deep background,
+  background layers, light and day-cycle controls, Rebuild from centerline, Rebake lighting, 3D Model.
+  Nothing is removed: with the switch on, every control is where it was.
+- Which control is advanced is one list in `src/editor/react/advancedSettings.ts`, with the remembered
+  state beside it; the panels ask `isControlShown`. "Re-slice" on a selected sliced model stays visible
+  because it belongs to the selection, not to the settings.
+- Not verifiable without a browser: how the bar looks with the switch, and the reload round trip.
+
