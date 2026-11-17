@@ -551,7 +551,11 @@ class Game {
             onError: (error) => this.eventBus.emit('runtime:error', { message: 'Network error', error }),
             // E52.2 — reconnect lifecycle → event bus → ConnectionStatus UI.
             onReconnecting: (attempt, delayMs) => this.eventBus.emit('network:reconnecting', { attempt, delayMs }),
-            onReconnected: () => this.eventBus.emit('network:reconnected'),
+            onReconnected: () => {
+                this.eventBus.emit('network:reconnected');
+                // E60.4 — the server may have given our room seat away while we were gone.
+                void this.roomController?.reclaimSeat();
+            },
             // E53.2 — race lifecycle pushes → RaceController.
             onRaceEvent: (evt) => {
                 this.raceController.applyPushedRace(evt, this.roomController?.currentRoomId ?? '');

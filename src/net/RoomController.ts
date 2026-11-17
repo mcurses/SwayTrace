@@ -111,6 +111,33 @@ export class RoomController {
         this.resetToTemp();
     }
 
+    /**
+     * E60.4 — after a reconnect: the server lets go of members whose
+     * connection was gone for too long, so take the seat again (joining
+     * is harmless when it was never lost). If the room no longer exists
+     * or has no seat left, fall back to the private session.
+     */
+    async reclaimSeat(): Promise<void> {
+        const roomId = this.currentRoom?.id;
+        if (!roomId) return;
+        const joined = await this.client.joinRoom(roomId);
+        const lookup = await this.client.lookupRoom(roomId);
+        if (!this.currentRoom || this.currentRoom.id !== roomId) return; // left or switched meanwhile
+        if (lookup.status === 'unreachable') return; // keep the seat; the next reconnect asks again
+        if (lookup.status === 'gone' || !joined) {
+            this.resetToTemp();
+            this.events.onLeftRoom?.();
+            return;
+        }
+        const prevTrackId = this.currentRoom.currentTrackId;
+        this.currentRoom = lookup.room;
+        this.isHostFlag = lookup.room.hostSessionId === this.localSessionId;
+        this.events.onUpdated?.(lookup.room);
+        if (lookup.room.currentTrackId && lookup.room.currentTrackId !== prevTrackId && !this.isHostFlag) {
+            this.events.onTrackChanged?.(lookup.room.currentTrackId);
+        }
+    }
+
     async setTrack(trackId: string): Promise<{ ok: true } | null> {
         if (!this.currentRoom || !this.isHostFlag) return null;
         const result = await this.client.setRoomTrack(this.currentRoom.id, trackId);

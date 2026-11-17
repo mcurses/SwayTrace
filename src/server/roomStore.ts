@@ -208,6 +208,11 @@ export class RoomStore {
         return this.rooms.get(id) ?? null;
     }
 
+    /** E60.4 — every live room, public or not (presence sweep). */
+    all(): RoomState[] {
+        return [...this.rooms.values()];
+    }
+
     /**
      * All PUBLIC rooms. E54.3 — fullest rooms first (a browser wants
      * "where the players are"), newest as the tiebreak.

@@ -20,6 +20,7 @@ import {
 } from './src/server/authService';
 import { resolveClientIp } from './src/server/clientIp';
 import { resolveFrameRoom } from './src/server/frameRouting';
+import { PresenceTracker } from './src/server/presence';
 import { parseOriginList, pickReturnOrigin } from './src/server/returnOrigin';
 import { writeFileAtomic } from './src/server/atomicWrite';
 import { LogLimiter } from './src/server/logLimiter';
@@ -168,6 +169,61 @@ function pushRaceEvent(roomId: string): void {
         }
     }
 }
+
+/**
+ * One member leaves a room and everyone still in it hears about it.
+ * Shared by the leave call and the presence sweep (E60.4).
+ */
+function leaveRoomAndNotify(roomId: string, sessionId: string) {
+    // E52.3 — capture the room BEFORE the mutation: when the last member
+    // leaves the store deletes it, and the member list is still needed
+    // to tell everyone it is gone.
+    const preRoom = roomStore.get(roomId);
+    const result = roomStore.leave(roomId, sessionId);
+    if (result.ok !== true || !preRoom) return result;
+    if (result.deleted) {
+        pushRoomEvent(preRoom, 'room-closed');
+        raceMachineByRoomId.delete(roomId); // E53.2
+        return result;
+    }
+    pushRoomEvent(preRoom, 'member-left', {
+        memberName: sessionStore.getNameForSession(sessionId) || 'player',
+        summary: roomStore.toSummary(preRoom),
+    });
+    // E53.2 — leavers keep their result, greyed.
+    raceMachineByRoomId.get(roomId)?.removeParticipant(sessionId);
+    // E54.4 — host migration: everyone learns the new host (the fresh
+    // summary flips isHost on the promoted client). A running race is
+    // untouched — the machine is server-side.
+    if (result.newHostSessionId) {
+        pushRoomEvent(preRoom, 'host-changed', {
+            memberName: sessionStore.getNameForSession(result.newHostSessionId) || 'player',
+            summary: roomStore.toSummary(preRoom),
+        });
+    }
+    return result;
+}
+
+// E60.4 — rooms follow presence. A member whose session has had no live
+// socket for the grace period leaves, exactly as if they had left by
+// hand: a closed tab frees its seat, a host who is gone hands over, an
+// abandoned room closes (also one restored from disk after a restart).
+const PRESENCE_GRACE_MS = Number(process.env.SWAYTRACE_PRESENCE_GRACE_MS) || 45_000;
+const PRESENCE_SWEEP_MS = Number(process.env.SWAYTRACE_PRESENCE_SWEEP_MS) || 5_000;
+const presence = new PresenceTracker(PRESENCE_GRACE_MS);
+
+setInterval(() => {
+    const rooms = roomStore.all();
+    const members: string[] = [];
+    for (const room of rooms) members.push(...room.participants);
+    const gone = presence.sweep(Date.now(), members,
+        (sid) => wsBySessionId.get(sid)?.readyState === WS.OPEN);
+    for (const sid of gone) {
+        for (const room of rooms) {
+            if (room.participants.has(sid)) leaveRoomAndNotify(room.id, sid);
+        }
+    }
+}, PRESENCE_SWEEP_MS);
 
 // Race tick: fire phase transitions at deadlines. 250 ms granularity is
 // fine — clients render countdowns from the ABSOLUTE deadline; the tick
@@ -1052,37 +1108,11 @@ app.post('/rooms/:id/join', (req: any, res: any) => {
 
 app.post('/rooms/:id/leave', (req: any, res: any) => {
     const body = req.body ?? {};
-    // E52.3 — capture membership BEFORE the mutation: when the host
-    // leaves the store deletes the room, and we still need the member
-    // list to tell everyone it's gone.
     if (!requireSession(req, res, body.sessionId)) return;
-    const preRoom = roomStore.get(req.params.id);
-    const result = roomStore.leave(req.params.id, body.sessionId);
+    const result = leaveRoomAndNotify(req.params.id, body.sessionId);
     if (result.ok !== true) {
         const status = result.code === 'not-found' ? 404 : 400;
         return res.status(status).json({ error: result.code, reason: result.reason });
-    }
-    if (preRoom) {
-        if (result.deleted) {
-            pushRoomEvent(preRoom, 'room-closed');
-            raceMachineByRoomId.delete(req.params.id); // E53.2
-        } else {
-            pushRoomEvent(preRoom, 'member-left', {
-                memberName: sessionStore.getNameForSession(body.sessionId) || 'player',
-                summary: roomStore.toSummary(preRoom),
-            });
-            // E53.2 — leavers keep their result, greyed.
-            raceMachineByRoomId.get(req.params.id)?.removeParticipant(body.sessionId);
-            // E54.4 — host migration: everyone learns the new host (the
-            // fresh summary flips isHost on the promoted client). A
-            // running race is untouched — the machine is server-side.
-            if (result.newHostSessionId) {
-                pushRoomEvent(preRoom, 'host-changed', {
-                    memberName: sessionStore.getNameForSession(result.newHostSessionId) || 'player',
-                    summary: roomStore.toSummary(preRoom),
-                });
-            }
-        }
     }
     res.json({ ok: true, deleted: result.deleted });
 });

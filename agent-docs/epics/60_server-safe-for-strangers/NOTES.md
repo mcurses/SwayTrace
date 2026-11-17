@@ -59,3 +59,14 @@ that the server trusts every caller. This epic is stage 2 of the approved plan.
 - A refused session id (409 on claim) now drops the stored id and reloads the page once.
 - Still global until S60.5: the lap-finish and pickup queues ride on whichever frame goes out next.
 - Verified: probes 16, 34, 39 pass; 16-bot load test p95 echo 5 ms.
+
+## S60.4 as built (2026-11-17)
+
+- `PresenceTracker` (`src/server/presence.ts`) is swept every 5 s over the members of all rooms; a
+  session without a live socket for 45 s leaves through `leaveRoomAndNotify`, the same path as the
+  leave call (member-left, host hand-over, room closed when empty, race machine cleanup).
+  `SWAYTRACE_PRESENCE_GRACE_MS` / `SWAYTRACE_PRESENCE_SWEEP_MS` override both (tests use short values).
+- Covers members who never opened a socket and rooms restored from `rooms.db`.
+- Client: on every reconnect `RoomController.reclaimSeat()` joins again; if the room is gone or full it
+  falls back to the private session, if the server is unreachable it keeps its state.
+- Not changed: the gap in `RoomController.join/host` when the room read right after joining fails.

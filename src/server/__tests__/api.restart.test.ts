@@ -43,7 +43,12 @@ async function waitFor(predicate: () => Promise<boolean>, timeoutMs: number, int
 function spawnServer(): ChildProcess {
     return spawn('npx', ['ts-node', '--transpile-only', 'server.ts'], {
         cwd: process.cwd(),
-        env: { ...process.env, PORT: String(PORT), SWAYTRACE_DATA_DIR: dataDir, NODE_ENV: 'test' },
+        env: {
+            ...process.env, PORT: String(PORT), SWAYTRACE_DATA_DIR: dataDir, NODE_ENV: 'test',
+            // E60.4 — short enough to watch a restored room expire, long
+            // enough for the socket-less setup before the restart.
+            SWAYTRACE_PRESENCE_GRACE_MS: '4000', SWAYTRACE_PRESENCE_SWEEP_MS: '200',
+        },
         stdio: 'pipe',
     });
 }
@@ -89,5 +94,8 @@ describe('E54.2 rooms survive a server restart', () => {
         expect(room.participantCount).toBe(2);
         expect(room.settings).toMatchObject({ maxPlayers: 4, raceDurationMs: 120_000 });
         expect(room.currentTrackId).toBe('t1');
+
+        // E60.4 — nobody came back for it: the restored room expires like any other.
+        await waitFor(async () => (await fetch(`${BASE}/rooms/${id}`)).status === 404, 15000);
     }, 120000);
 });

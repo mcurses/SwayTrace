@@ -41,6 +41,10 @@ beforeAll(async () => {
             SWAYTRACE_AUTH_SECRET: 'test-secret',
             SWAYTRACE_DEBUG_LOG_MAX_BYTES: '4000',
             SWAYTRACE_ALLOWED_RETURN_ORIGINS: 'https://allowed.example',
+            // E60.4 — short grace so presence can be tested; long enough for the
+            // socket-less room tests above it to finish.
+            SWAYTRACE_PRESENCE_GRACE_MS: '1500',
+            SWAYTRACE_PRESENCE_SWEEP_MS: '100',
         },
         stdio: 'pipe',
     });
@@ -278,4 +282,71 @@ describe('E60.3 socket identity and server-checked rooms', () => {
         await keyed(`${BASE}/rooms/${roomId}/leave`, json({ sessionId: host.id }));
         for (const p of [host, guest, outsider]) p.ws.close();
     });
+});
+
+describe('E60.4 rooms follow presence', () => {
+    const WS = `ws://127.0.0.1:${PORT}/ws`;
+
+    async function socket(id: string): Promise<{ ws: WebSocket; texts: any[] }> {
+        const key = await keyed.keyFor(id);
+        const ws = new WebSocket(`${WS}?session=${id}&key=${encodeURIComponent(key)}`);
+        const texts: any[] = [];
+        ws.on('message', (data, isBinary) => { if (!isBinary) texts.push(JSON.parse(String(data))); });
+        await new Promise<void>((resolve, reject) => { ws.on('open', () => resolve()); ws.on('error', reject); });
+        return { ws, texts };
+    }
+    const roomOf = async (roomId: string) => {
+        const res = await fetch(`${BASE}/rooms/${roomId}`);
+        return res.status === 200 ? await res.json() as any : null;
+    };
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    it('a member whose socket is gone longer than the grace period leaves; a gone host hands over', async () => {
+        const host = sid();
+        const guest = sid();
+        const h = await socket(host);
+        const g = await socket(guest);
+        const created = await keyed(`${BASE}/rooms`, json({ name: 'presence', hostSessionId: host, currentTrackId: 't1' }));
+        const { id: roomId } = await created.json() as { id: string };
+        await keyed(`${BASE}/rooms/${roomId}/join`, json({ sessionId: guest }));
+
+        h.ws.close();
+        await waitFor(async () => (await roomOf(roomId))?.participantCount === 1, 5000);
+        const room = await roomOf(roomId);
+        expect(room.hostSessionId).toBe(guest);
+        expect(g.texts.map((t) => t.type)).toEqual(expect.arrayContaining(['member-left', 'host-changed']));
+
+        // The one who was removed comes back and takes a seat again.
+        const back = await socket(host);
+        expect((await keyed(`${BASE}/rooms/${roomId}/join`, json({ sessionId: host }))).status).toBe(200);
+        expect((await roomOf(roomId)).participantCount).toBe(2);
+
+        // The last members go: the room closes.
+        back.ws.close();
+        g.ws.close();
+        await waitFor(async () => (await roomOf(roomId)) === null, 5000);
+    }, 20000);
+
+    it('a member who reconnects within the grace period keeps the seat', async () => {
+        const host = sid();
+        const first = await socket(host);
+        const created = await keyed(`${BASE}/rooms`, json({ name: 'blip', hostSessionId: host }));
+        const { id: roomId } = await created.json() as { id: string };
+
+        first.ws.close();
+        await sleep(700);
+        const second = await socket(host);
+        await sleep(1800); // well past the grace period, measured from the drop
+        const room = await roomOf(roomId);
+        expect(room).toMatchObject({ hostSessionId: host, participantCount: 1 });
+        second.ws.close();
+    }, 20000);
+
+    it('a member who joined without ever opening a socket does not hold the seat forever', async () => {
+        const host = sid();
+        const created = await keyed(`${BASE}/rooms`, json({ name: 'curl only', hostSessionId: host }));
+        const { id: roomId } = await created.json() as { id: string };
+        expect(await roomOf(roomId)).not.toBeNull();
+        await waitFor(async () => (await roomOf(roomId)) === null, 5000);
+    }, 20000);
 });

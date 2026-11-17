@@ -49,4 +49,56 @@ describe('RoomController backstop poll', () => {
         await poll();
         expect(events.onTrackChanged).toHaveBeenCalledWith('trackB');
     });
+
+    describe('E60.4 reclaimSeat after a reconnect', () => {
+        const client = () => (rc as any).client as { joinRoom: jest.Mock<any>; lookupRoom: jest.Mock<any> };
+
+        it('joins again and takes over what the room looks like now', async () => {
+            lookup = { status: 'ok', room: { ...room, hostSessionId: 'me-1', currentTrackId: 'trackB' } as RoomSummary };
+            client().joinRoom.mockClear();
+            await rc.reclaimSeat();
+            expect(client().joinRoom).toHaveBeenCalledWith('r1');
+            expect(rc.room?.currentTrackId).toBe('trackB');
+            expect(rc.isHost).toBe(true);
+            // Promoted to host while away: the host does not follow its own track change.
+            expect(events.onTrackChanged).not.toHaveBeenCalled();
+            expect(events.onLeftRoom).not.toHaveBeenCalled();
+        });
+
+        it('follows a track change made while it was away', async () => {
+            lookup = { status: 'ok', room: { ...room, currentTrackId: 'trackB' } as RoomSummary };
+            await rc.reclaimSeat();
+            expect(events.onTrackChanged).toHaveBeenCalledWith('trackB');
+        });
+
+        it('falls back to the private session when the room is gone', async () => {
+            client().joinRoom.mockResolvedValueOnce(null);
+            lookup = { status: 'gone' };
+            await rc.reclaimSeat();
+            expect(rc.room).toBeNull();
+            expect(events.onLeftRoom).toHaveBeenCalledTimes(1);
+        });
+
+        it('falls back when the room still exists but the seat was taken', async () => {
+            client().joinRoom.mockResolvedValueOnce(null);
+            await rc.reclaimSeat();
+            expect(rc.room).toBeNull();
+            expect(events.onLeftRoom).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps the seat when the server cannot be reached', async () => {
+            client().joinRoom.mockResolvedValueOnce(null);
+            lookup = { status: 'unreachable' };
+            await rc.reclaimSeat();
+            expect(rc.room?.id).toBe('r1');
+            expect(events.onLeftRoom).not.toHaveBeenCalled();
+        });
+
+        it('does nothing in the private session', async () => {
+            await rc.leave();
+            client().joinRoom.mockClear();
+            await rc.reclaimSeat();
+            expect(client().joinRoom).not.toHaveBeenCalled();
+        });
+    });
 });

@@ -74,11 +74,11 @@ From the 2026-11 review (`agent-docs/findings/review-2026-11.md`), all confirmed
 ### S60.4 — Rooms follow presence
 
 **ACs:**
-- [ ] A member without a live socket for longer than the grace period leaves the room
+- [x] A member without a live socket for longer than the grace period leaves the room
   (same path as leaving by hand: member-left, host hand-over, room closed when empty).
-- [ ] A member who reconnects within the grace period keeps the seat.
-- [ ] Rooms restored from `rooms.db` whose members never come back expire the same way.
-- [ ] A client that comes back after it was removed rejoins its room if it still exists.
+- [x] A member who reconnects within the grace period keeps the seat.
+- [x] Rooms restored from `rooms.db` whose members never come back expire the same way.
+- [x] A client that comes back after it was removed rejoins its room if it still exists.
 
 ### S60.5 — Minimal lap checks, per-room pickups
 
