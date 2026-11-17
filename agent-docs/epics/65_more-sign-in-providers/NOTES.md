@@ -62,3 +62,17 @@
   which could carry a request or response.
 - Tests: `src/server/__tests__/authLoginBinding.test.ts` mounts the routes with
   `src/server/testing/authHarness.ts` (tmp account database, scripted provider replies, a clock).
+
+## S65.3 — Google sign-in (2026-11-17)
+
+- Switched on by `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (both needed). Return address
+  `/auth/google/callback`, a plain GET like Discord and GitHub, so it uses the same start/return routes
+  (`registerCodeFlow`) and the same browser-bound state.
+- Scope `openid profile`: the smallest set that gives `sub` (stable id), `name` and `picture`. The identity
+  comes from Google's userinfo endpoint with the access token; the `id_token` in the token reply is not
+  used. No email is requested; if a reply carried one, it is not read.
+- The reply parsing is typed (`stringField`), no `any` in the new code.
+- Tests (`authGoogle.test.ts`): inert with one or both settings missing; the redirect carries client id,
+  scope, return address and state; a sign-in creates a `google` account; a refused exchange, a userinfo
+  reply without `sub` and a throwing call all come back with `authError=exchange-failed`, and the log
+  holds none of the secret, the access token, the code or the state.

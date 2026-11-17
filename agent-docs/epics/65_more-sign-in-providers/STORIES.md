@@ -59,11 +59,11 @@ Pure code move (no behaviour change): the auth routes and helpers leave `server.
 ### S65.3 — Google sign-in
 
 **ACs:**
-- [ ] Enabled only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; otherwise both routes
+- [x] Enabled only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; otherwise both routes
       answer 503 and `/auth/providers` does not list it.
-- [ ] Authorization-code flow with scope `openid profile` only; identity from the userinfo endpoint:
+- [x] Authorization-code flow with scope `openid profile` only; identity from the userinfo endpoint:
       `sub` as the stable id, `name`, `picture`.
-- [ ] Tests with Google's HTTP replies stubbed: sign-in creates a `google` account; a failed exchange
+- [x] Tests with Google's HTTP replies stubbed: sign-in creates a `google` account; a failed exchange
       returns to the app with `authError=exchange-failed`; nothing secret is written to the log.
 
 ### S65.4 — Apple sign-in

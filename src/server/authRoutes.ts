@@ -11,7 +11,7 @@ import type { Express, Request, Response } from 'express';
 import type { AccountRow, AccountStore } from './accountStore';
 import {
     AUTH_COOKIE_NAME, LOGIN_COOKIE_PREFIX, LOGIN_STATE_MAX_AGE_MS, buildDiscordAuthUrl, buildGithubAuthUrl,
-    checkLoginState, exchangeDiscordCode, exchangeGithubCode, issueLoginState, makeToken, parseCookies,
+    buildGoogleAuthUrl, checkLoginState, exchangeDiscordCode, exchangeGithubCode, exchangeGoogleCode, issueLoginState, makeToken, parseCookies,
     verifyToken, type FetchLike, type LoginState, type OAuthIdentity, type OAuthProviderConfig,
 } from './authService';
 import { pickReturnOrigin } from './returnOrigin';
@@ -71,6 +71,7 @@ export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRout
         .split(',').map((s) => s.trim()).filter(Boolean);
     const discord = credsFrom(env, 'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET');
     const github = credsFrom(env, 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET');
+    const google = credsFrom(env, 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET');
 
     function publicBaseUrl(req: Request): string {
         return env.SWAYTRACE_PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
@@ -196,12 +197,14 @@ export function registerAuthRoutes(app: Express, deps: AuthRoutesDeps): AuthRout
         const providers: string[] = [];
         if (discord) providers.push('discord');
         if (github) providers.push('github');
+        if (google) providers.push('google');
         if (fakeAuthEnabled) providers.push('fake');
         res.json({ providers });
     });
 
     registerCodeFlow({ id: 'discord', creds: discord, authUrl: buildDiscordAuthUrl, exchange: exchangeDiscordCode });
     registerCodeFlow({ id: 'github', creds: github, authUrl: buildGithubAuthUrl, exchange: exchangeGithubCode });
+    registerCodeFlow({ id: 'google', creds: google, authUrl: buildGoogleAuthUrl, exchange: exchangeGoogleCode });
 
     // Dev/test-only fake provider — exercises the WHOLE pipeline without
     // real OAuth credentials. Hard-off in production.

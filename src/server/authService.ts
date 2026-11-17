@@ -231,3 +231,57 @@ export async function exchangeGithubCode(
         avatarUrl: String(me.avatar_url || ''),
     };
 }
+
+// --- Google (E65.3) ---
+// Scope `openid profile` is the smallest that gives a stable id (`sub`),
+// a display name and a picture; no email is asked for.
+
+export function buildGoogleAuthUrl(cfg: OAuthProviderConfig, state: string): string {
+    const q = new URLSearchParams({
+        client_id: cfg.clientId,
+        redirect_uri: cfg.redirectUri,
+        response_type: 'code',
+        scope: 'openid profile',
+        state,
+    });
+    return `https://accounts.google.com/o/oauth2/v2/auth?${q.toString()}`;
+}
+
+export async function exchangeGoogleCode(
+    fetchImpl: FetchLike, cfg: OAuthProviderConfig, code: string,
+): Promise<OAuthIdentity | null> {
+    const tokenRes = await fetchImpl('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: new URLSearchParams({
+            client_id: cfg.clientId,
+            client_secret: cfg.clientSecret,
+            code,
+            grant_type: 'authorization_code',
+            redirect_uri: cfg.redirectUri,
+        }).toString(),
+    });
+    if (!tokenRes.ok) return null;
+    const tokenBody: unknown = await tokenRes.json();
+    const accessToken = stringField(tokenBody, 'access_token');
+    if (!accessToken) return null;
+    const meRes = await fetchImpl('https://openidconnect.googleapis.com/v1/userinfo', {
+        headers: { authorization: `Bearer ${accessToken}` },
+    });
+    if (!meRes.ok) return null;
+    const me: unknown = await meRes.json();
+    const sub = stringField(me, 'sub');
+    if (!sub) return null;
+    return {
+        providerUserId: sub,
+        displayName: stringField(me, 'name') || 'player',
+        avatarUrl: stringField(me, 'picture'),
+    };
+}
+
+/** A string property of a parsed JSON reply, or '' when absent or not a string. */
+export function stringField(obj: unknown, key: string): string {
+    if (typeof obj !== 'object' || obj === null) return '';
+    const v: unknown = (obj as Record<string, unknown>)[key];
+    return typeof v === 'string' ? v : '';
+}
