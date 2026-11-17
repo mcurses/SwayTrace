@@ -16,6 +16,11 @@
  */
 
 import Database from 'better-sqlite3';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+
+function hashKey(key: string): string {
+    return createHash('sha256').update(key).digest('hex');
+}
 
 export interface LastPose {
     x: number;
@@ -94,6 +99,42 @@ export class SessionStore {
         if (!lapCols.some((c) => c.name === 'carType')) {
             this.db.exec("ALTER TABLE best_laps ADD COLUMN carType TEXT NOT NULL DEFAULT 'unknown'");
         }
+        // E60.2 — the session key: only its hash is stored.
+        const sessionCols = this.db.pragma('table_info(sessions)') as Array<{ name: string }>;
+        if (!sessionCols.some((c) => c.name === 'keyHash')) {
+            this.db.exec('ALTER TABLE sessions ADD COLUMN keyHash TEXT');
+        }
+    }
+
+    /**
+     * E60.2 — issue the secret key for a session id, once. The id is
+     * public (it travels in every position frame); the key is what
+     * proves a caller owns it. Returns null when the id already has a
+     * key — the caller must present that one instead.
+     */
+    claimKey(id: string, now: number): string | null {
+        const row = this.db.prepare('SELECT keyHash FROM sessions WHERE id = ?')
+            .get(id) as { keyHash: string | null } | undefined;
+        if (row?.keyHash) return null;
+        const key = randomBytes(24).toString('base64url');
+        if (row) {
+            this.db.prepare('UPDATE sessions SET keyHash = ? WHERE id = ?').run(hashKey(key), id);
+        } else {
+            this.db.prepare('INSERT INTO sessions (id, updatedAt, keyHash) VALUES (?, ?, ?)')
+                .run(id, now, hashKey(key));
+        }
+        return key;
+    }
+
+    /** E60.2 — true only when the id has a key and `key` is it. */
+    verifyKey(id: string, key: unknown): boolean {
+        if (typeof key !== 'string' || key.length === 0 || key.length > 200) return false;
+        const row = this.db.prepare('SELECT keyHash FROM sessions WHERE id = ?')
+            .get(id) as { keyHash: string | null } | undefined;
+        if (!row?.keyHash) return false;
+        const a = Buffer.from(hashKey(key));
+        const b = Buffer.from(row.keyHash);
+        return a.length === b.length && timingSafeEqual(a, b);
     }
 
     getSnapshot(id: string): SessionSnapshot | null {

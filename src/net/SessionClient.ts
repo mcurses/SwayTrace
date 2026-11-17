@@ -11,19 +11,8 @@
  */
 
 import { getSessionId } from './SessionId';
-
-function defaultBaseUrl(): string {
-    if (typeof location === 'undefined') return 'http://localhost:3000';
-    switch (location.hostname) {
-        case 'localhost':
-        case '127.0.0.1':
-            return 'http://localhost:3000';
-        case 'cars.puhoy.net':
-            return 'https://cars.puhoy.net';
-        default:
-            return `${location.protocol}//${location.host}`;
-    }
-}
+import { defaultApiBaseUrl } from './apiBaseUrl';
+import { ensureSessionKey, peekSessionKey } from './SessionKey';
 
 export interface LastPose {
     x: number;
@@ -110,9 +99,29 @@ export class SessionClient {
     private baseUrl: string;
     private sessionId: string;
 
-    constructor(baseUrl?: string, sessionId?: string) {
-        this.baseUrl = (baseUrl ?? defaultBaseUrl()).replace(/\/$/, '');
+    private readonly keyProvider: () => Promise<string | null>;
+    /** Last key the provider yielded — the unload beacon cannot wait for a promise. */
+    private knownKey: string | null = null;
+
+    /**
+     * E60.2 — `keyProvider` resolves the session's secret key. The game
+     * (no arguments) claims it from the server; a caller that injects its
+     * own session id also injects how that id's key is obtained.
+     */
+    constructor(baseUrl?: string, sessionId?: string, keyProvider?: () => Promise<string | null>) {
+        this.baseUrl = (baseUrl ?? defaultApiBaseUrl()).replace(/\/$/, '');
         this.sessionId = sessionId ?? getSessionId();
+        this.keyProvider = keyProvider
+            ?? (sessionId === undefined
+                ? () => ensureSessionKey(this.baseUrl, this.sessionId)
+                : () => Promise.resolve(null));
+    }
+
+    /** Headers for a call made in this session's name: the key, once known. */
+    private async sessionHeaders(base: Record<string, string> = {}): Promise<Record<string, string>> {
+        const key = await this.keyProvider();
+        if (key) this.knownKey = key;
+        return key ? { ...base, 'x-session-key': key } : base;
     }
 
     getSessionId(): string { return this.sessionId; }
@@ -154,7 +163,10 @@ export class SessionClient {
 
     async fetchSnapshot(): Promise<SessionSnapshot | null> {
         try {
-            const res = await fetch(`${this.baseUrl}/session/${this.sessionId}`);
+            const headers = await this.sessionHeaders();
+            const res = Object.keys(headers).length > 0
+                ? await fetch(`${this.baseUrl}/session/${this.sessionId}`, { headers })
+                : await fetch(`${this.baseUrl}/session/${this.sessionId}`);
             if (res.status === 404) return null;
             if (!res.ok) {
                 console.warn('[SessionClient] fetchSnapshot non-ok', res.status);
@@ -171,7 +183,7 @@ export class SessionClient {
         try {
             await fetch(`${this.baseUrl}/session/${this.sessionId}`, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify(patch),
             });
         } catch (err) {
@@ -183,7 +195,7 @@ export class SessionClient {
         try {
             const res = await fetch(`${this.baseUrl}/session/${this.sessionId}/best-lap`, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify(payload),
             });
             if (!res.ok) return null;
@@ -200,7 +212,7 @@ export class SessionClient {
         try {
             const res = await fetch(`${this.baseUrl}/rooms`, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify({ ...payload, hostSessionId: this.sessionId }),
             });
             if (!res.ok) return null;
@@ -249,7 +261,7 @@ export class SessionClient {
         try {
             const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/join`, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify({ sessionId: this.sessionId }),
             });
             if (!res.ok) return null;
@@ -264,7 +276,7 @@ export class SessionClient {
         try {
             await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/leave`, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify({ sessionId: this.sessionId }),
             });
         } catch (err) {
@@ -276,7 +288,7 @@ export class SessionClient {
         try {
             const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/track`, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify({ sessionId: this.sessionId, trackId }),
             });
             if (!res.ok) return null;
@@ -296,7 +308,7 @@ export class SessionClient {
         try {
             const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/settings`, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify({ sessionId: this.sessionId, ...patch }),
             });
             if (!res.ok) {
@@ -317,7 +329,7 @@ export class SessionClient {
         try {
             const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/race/start`, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify({ sessionId: this.sessionId, durationMs }),
             });
             if (!res.ok) return null;
@@ -332,7 +344,7 @@ export class SessionClient {
         try {
             const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/race/abort`, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: await this.sessionHeaders({ 'content-type': 'application/json' }),
                 body: JSON.stringify({ sessionId: this.sessionId }),
             });
             if (!res.ok) return null;
@@ -353,7 +365,10 @@ export class SessionClient {
         try {
             const nav = typeof navigator !== 'undefined' ? navigator : null;
             if (!nav?.sendBeacon) return false;
-            const blob = new Blob([JSON.stringify(patch)], { type: 'application/json' });
+            // E60.2 — a beacon cannot set headers; the key rides in the body.
+            const sessionKey = this.knownKey ?? peekSessionKey(this.sessionId);
+            const body = sessionKey ? { ...patch, sessionKey } : patch;
+            const blob = new Blob([JSON.stringify(body)], { type: 'application/json' });
             return nav.sendBeacon(`${this.baseUrl}/session/${this.sessionId}`, blob);
         } catch {
             return false;

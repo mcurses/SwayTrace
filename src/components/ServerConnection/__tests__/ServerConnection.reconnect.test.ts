@@ -68,7 +68,7 @@ describe('ServerConnection auto-reconnect (E52.2)', () => {
 
     it('reconnects after an unintentional close with backoff', () => {
         const cb = makeCallbacks();
-        const conn = new ServerConnection(cb);
+        const conn = new ServerConnection(cb, () => 'testkey');
         const p = conn.connect();
         MockWebSocket.instances[0].serverOpen();
 
@@ -90,7 +90,7 @@ describe('ServerConnection auto-reconnect (E52.2)', () => {
 
     it('keeps retrying with growing delay while the socket fails', () => {
         const cb = makeCallbacks();
-        const conn = new ServerConnection(cb);
+        const conn = new ServerConnection(cb, () => 'testkey');
         conn.connect();
         MockWebSocket.instances[0].serverOpen();
         MockWebSocket.instances[0].serverDrop();
@@ -112,7 +112,7 @@ describe('ServerConnection auto-reconnect (E52.2)', () => {
 
     it('resets the attempt counter after a successful reconnect', () => {
         const cb = makeCallbacks();
-        const conn = new ServerConnection(cb);
+        const conn = new ServerConnection(cb, () => 'testkey');
         conn.connect();
         MockWebSocket.instances[0].serverOpen();
         MockWebSocket.instances[0].serverDrop();
@@ -128,7 +128,7 @@ describe('ServerConnection auto-reconnect (E52.2)', () => {
 
     it('does NOT reconnect after dispose()', () => {
         const cb = makeCallbacks();
-        const conn = new ServerConnection(cb);
+        const conn = new ServerConnection(cb, () => 'testkey');
         conn.connect();
         MockWebSocket.instances[0].serverOpen();
 
@@ -141,12 +141,38 @@ describe('ServerConnection auto-reconnect (E52.2)', () => {
 
     it('forceDrop() closes the socket but keeps retrying (probe hook)', () => {
         const cb = makeCallbacks();
-        const conn = new ServerConnection(cb);
+        const conn = new ServerConnection(cb, () => 'testkey');
         conn.connect();
         MockWebSocket.instances[0].serverOpen();
 
         conn.forceDrop();
         jest.advanceTimersByTime(1300);
         expect(MockWebSocket.instances.length).toBe(2);
+    });
+
+    it('E60.2 — presents the session key in the socket URL', () => {
+        const conn = new ServerConnection(makeCallbacks(), () => 'k/1');
+        conn.connect();
+        expect(MockWebSocket.instances[0].url).toMatch(/\?session=[^&]+&key=k%2F1$/);
+        conn.dispose();
+    });
+
+    it('E60.2 — waits for a key that is still being fetched, and not at all after dispose()', async () => {
+        let deliver: (k: string | null) => void = () => {};
+        const conn = new ServerConnection(makeCallbacks(), () => new Promise<string | null>((r) => { deliver = r; }));
+        conn.connect();
+        expect(MockWebSocket.instances.length).toBe(0);
+        deliver('later');
+        await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+        expect(MockWebSocket.instances.length).toBe(1);
+        expect(MockWebSocket.instances[0].url).toContain('&key=later');
+        conn.dispose();
+
+        const gone = new ServerConnection(makeCallbacks(), () => new Promise<string | null>((r) => { deliver = r; }));
+        gone.connect();
+        gone.dispose();
+        deliver('too-late');
+        await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+        expect(MockWebSocket.instances.length).toBe(1);
     });
 });

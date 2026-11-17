@@ -211,4 +211,28 @@ describe('SessionStore', () => {
         });
     });
 
+
+    describe('E60.2 session key', () => {
+        it('issues a key once and verifies only that key', () => {
+            const key = store.claimKey('claim1234', 1000);
+            expect(typeof key).toBe('string');
+            expect(key!.length).toBeGreaterThanOrEqual(24);
+            expect(store.verifyKey('claim1234', key)).toBe(true);
+            expect(store.verifyKey('claim1234', key + 'x')).toBe(false);
+            expect(store.verifyKey('claim1234', '')).toBe(false);
+            expect(store.verifyKey('claim1234', undefined)).toBe(false);
+            expect(store.claimKey('claim1234', 2000)).toBeNull();
+        });
+
+        it('an id without a key verifies nothing, and a row from before keys can be claimed once', () => {
+            expect(store.verifyKey('ghost', 'anything')).toBe(false);
+            store.upsertSession('legacy', { name: 'Old' }, 1000);
+            expect(store.verifyKey('legacy', 'anything')).toBe(false);
+            const key = store.claimKey('legacy', 2000);
+            expect(store.verifyKey('legacy', key)).toBe(true);
+            expect(store.getNameForSession('legacy')).toBe('Old');
+            store.upsertSession('legacy', { name: 'New' }, 3000);
+            expect(store.verifyKey('legacy', key)).toBe(true);
+        });
+    });
 });

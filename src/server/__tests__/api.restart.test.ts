@@ -13,9 +13,12 @@ import { ChildProcess, spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { makeKeyedFetch } from '../testing/keyedFetch';
 
 const PORT = 3097;
 const BASE = `http://127.0.0.1:${PORT}`;
+// E60.2 — session-naming calls carry the session key, like the real client.
+const fetch = makeKeyedFetch(BASE);
 
 let dataDir: string;
 let server: ChildProcess | null = null;

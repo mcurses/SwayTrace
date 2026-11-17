@@ -12,7 +12,8 @@
  * branch.
  */
 
-const STORAGE_KEY = 'swaytrace.sessionId';
+export const SESSION_ID_STORAGE_KEY = 'swaytrace.sessionId';
+const STORAGE_KEY = SESSION_ID_STORAGE_KEY;
 const ID_LENGTH = 16;
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 

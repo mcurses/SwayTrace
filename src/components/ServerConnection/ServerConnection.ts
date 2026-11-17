@@ -15,6 +15,11 @@
 
 import { computeBackoffDelayMs } from '../../net/ReconnectPolicy';
 import { getSessionId } from '../../net/SessionId';
+import { defaultApiBaseUrl } from '../../net/apiBaseUrl';
+import { ensureSessionKey, peekSessionKey } from '../../net/SessionKey';
+
+/** E60.2 — yields the session's secret key: at once when known, else after asking the server. */
+export type SessionKeyProvider = () => Promise<string | null> | string | null;
 
 export interface ServerConnectionCallbacks {
     onOpen: () => void;
@@ -40,9 +45,17 @@ export default class ServerConnection {
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private everConnected = false;
 
-    constructor(callbacks: ServerConnectionCallbacks) {
+    private readonly keyProvider: SessionKeyProvider;
+
+    /**
+     * E60.2 — `keyProvider` resolves the session's secret key before each
+     * connect; the server closes a socket that does not present it.
+     */
+    constructor(callbacks: ServerConnectionCallbacks, keyProvider?: SessionKeyProvider) {
         this.callbacks = callbacks;
         this.socketId = this.ensureSessionId();
+        this.keyProvider = keyProvider
+            ?? (() => peekSessionKey(this.socketId) ?? ensureSessionKey(defaultApiBaseUrl(), this.socketId));
     }
 
     connect(): Promise<void> {
@@ -75,7 +88,24 @@ export default class ServerConnection {
     }
 
     private openSocket(resolveFirst?: () => void, rejectFirst?: (e: unknown) => void): void {
-        const socketUrl = this.resolveSocketUrl();
+        // E60.2 — the key first (one REST call per page load, then cached).
+        // Without it (server unreachable) the connect is still attempted,
+        // fails, and the normal backoff asks again.
+        // A key that is already known opens the socket in the same tick.
+        let pending: Promise<string | null> | string | null;
+        try { pending = this.keyProvider(); } catch { pending = null; }
+        if (typeof pending === 'string' || !pending) {
+            this.openSocketWithKey(typeof pending === 'string' ? pending : null, resolveFirst, rejectFirst);
+            return;
+        }
+        void (pending as Promise<string | null>).catch(() => null).then((key) => {
+            if (this.disposed) return;
+            this.openSocketWithKey(key, resolveFirst, rejectFirst);
+        });
+    }
+
+    private openSocketWithKey(key: string | null, resolveFirst?: () => void, rejectFirst?: (e: unknown) => void): void {
+        const socketUrl = this.resolveSocketUrl(key);
         this.ws = new WebSocket(socketUrl);
         this.ws.binaryType = 'arraybuffer';
 
@@ -135,11 +165,11 @@ export default class ServerConnection {
         }
     }
 
-    private resolveSocketUrl(): string {
+    private resolveSocketUrl(key: string | null): string {
         // E52.3 — announce the session id at connect time so the server
         // can map sessionId → socket for room-event pushes BEFORE the
         // first PlayerState arrives.
-        const q = `?session=${encodeURIComponent(this.socketId)}`;
+        const q = `?session=${encodeURIComponent(this.socketId)}${key ? `&key=${encodeURIComponent(key)}` : ''}`;
         switch (location.hostname) {
             case 'localhost':
                 return `ws://localhost:3000/ws${q}`;

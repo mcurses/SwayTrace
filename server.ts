@@ -811,21 +811,58 @@ const roomStore = new RoomStore(
     new RoomPersistence(path.join(SWAYTRACE_DATA_DIR, 'rooms.db')),
 );
 
-app.get('/session/:id', (req: any, res: any) => {
+// E60.2 — the session id is public (it is in every position frame, the
+// rooms list and the leaderboard); what proves ownership is the key the
+// server issued for it. `x-session-key` header, or `sessionKey` in the
+// body for the unload beacon, which cannot set headers.
+function sessionKeyOf(req: any): unknown {
+    const header = req.headers?.['x-session-key'];
+    if (typeof header === 'string' && header.length > 0) return header;
+    return req.body?.sessionKey;
+}
+
+/** True when the caller holds the key for `id`; otherwise answers 400/401 and returns false. */
+function requireSession(req: any, res: any, id: unknown): id is string {
+    if (typeof id !== 'string' || !SESSION_ID_PATTERN.test(id)) {
+        res.status(400).json({ error: 'invalid session id' });
+        return false;
+    }
+    if (!sessionStore.verifyKey(id, sessionKeyOf(req))) {
+        res.status(401).json({ error: 'session-key-required', reason: 'missing or wrong session key' });
+        return false;
+    }
+    return true;
+}
+
+app.post('/session/:id/claim', (req: any, res: any) => {
     const id = req.params.id;
     if (!SESSION_ID_PATTERN.test(id)) {
         return res.status(400).json({ error: 'invalid session id' });
     }
+    if (sessionStore.verifyKey(id, sessionKeyOf(req))) {
+        return res.json({ ok: true });
+    }
+    const key = sessionStore.claimKey(id, Date.now());
+    if (!key) {
+        return res.status(409).json({ error: 'already-claimed', reason: 'this session id belongs to someone else' });
+    }
+    res.json({ ok: true, key });
+});
+
+app.get('/session/:id', (req: any, res: any) => {
+    const id = req.params.id;
+    if (!requireSession(req, res, id)) return;
     const snap = sessionStore.getSnapshot(id);
-    if (!snap) return res.status(404).json({ error: 'not found' });
+    // A claimed id with nothing saved yet reads as "not found", as before keys existed.
+    const empty = !snap || (snap.trackId === null && snap.carType === null && snap.name === null
+        && snap.lastPose === null && snap.bestLaps.length === 0);
+    if (empty) return res.status(404).json({ error: 'not found' });
     res.json(snap);
 });
 
 app.post('/session/:id', (req: any, res: any) => {
     const id = req.params.id;
-    if (!SESSION_ID_PATTERN.test(id)) {
-        return res.status(400).json({ error: 'invalid session id' });
-    }
+    if (!requireSession(req, res, id)) return;
     const body = req.body ?? {};
     const patch: any = {};
     if (typeof body.trackId === 'string' && body.trackId.length <= 80) patch.trackId = body.trackId;
@@ -873,9 +910,7 @@ app.get('/leaderboard/:trackId', (req: any, res: any) => {
 
 app.post('/session/:id/best-lap', (req: any, res: any) => {
     const id = req.params.id;
-    if (!SESSION_ID_PATTERN.test(id)) {
-        return res.status(400).json({ error: 'invalid session id' });
-    }
+    if (!requireSession(req, res, id)) return;
     const body = req.body ?? {};
     if (typeof body.trackId !== 'string' || body.trackId.length === 0 || body.trackId.length > 80
         || typeof body.bestMs !== 'number'
@@ -909,6 +944,7 @@ app.post('/session/:id/best-lap', (req: any, res: any) => {
 
 app.post('/rooms', (req: any, res: any) => {
     const body = req.body ?? {};
+    if (!requireSession(req, res, body.hostSessionId)) return;
     const result = roomStore.create({
         name: body.name,
         hostSessionId: body.hostSessionId,
@@ -974,6 +1010,7 @@ app.get('/rooms/:id', (req: any, res: any) => {
 
 app.post('/rooms/:id/join', (req: any, res: any) => {
     const body = req.body ?? {};
+    if (!requireSession(req, res, body.sessionId)) return;
     const result = roomStore.join(req.params.id, body.sessionId);
     if (result.ok !== true) {
         const status = result.code === 'not-found' ? 404
@@ -1004,6 +1041,7 @@ app.post('/rooms/:id/leave', (req: any, res: any) => {
     // E52.3 — capture membership BEFORE the mutation: when the host
     // leaves the store deletes the room, and we still need the member
     // list to tell everyone it's gone.
+    if (!requireSession(req, res, body.sessionId)) return;
     const preRoom = roomStore.get(req.params.id);
     const result = roomStore.leave(req.params.id, body.sessionId);
     if (result.ok !== true) {
@@ -1039,6 +1077,7 @@ app.post('/rooms/:id/leave', (req: any, res: any) => {
 // the store; first violation rejects with a UI-surfaceable reason.
 app.post('/rooms/:id/settings', (req: any, res: any) => {
     const body = req.body ?? {};
+    if (!requireSession(req, res, body.sessionId)) return;
     const result = roomStore.updateSettings(req.params.id, body.sessionId, {
         name: body.name,
         isPublic: body.isPublic,
@@ -1062,6 +1101,7 @@ app.post('/rooms/:id/settings', (req: any, res: any) => {
 
 app.post('/rooms/:id/race/start', (req: any, res: any) => {
     const body = req.body ?? {};
+    if (!requireSession(req, res, body.sessionId)) return;
     const room = roomStore.get(req.params.id);
     if (!room) return res.status(404).json({ error: 'not-found' });
     if (room.hostSessionId !== body.sessionId) {
@@ -1089,6 +1129,7 @@ app.post('/rooms/:id/race/start', (req: any, res: any) => {
 
 app.post('/rooms/:id/race/abort', (req: any, res: any) => {
     const body = req.body ?? {};
+    if (!requireSession(req, res, body.sessionId)) return;
     const room = roomStore.get(req.params.id);
     if (!room) return res.status(404).json({ error: 'not-found' });
     if (room.hostSessionId !== body.sessionId) {
@@ -1110,6 +1151,7 @@ app.get('/rooms/:id/race', (req: any, res: any) => {
 
 app.post('/rooms/:id/track', (req: any, res: any) => {
     const body = req.body ?? {};
+    if (!requireSession(req, res, body.sessionId)) return;
     const result = roomStore.setTrack(req.params.id, body.sessionId, body.trackId);
     if (result.ok !== true) {
         const status = result.code === 'not-found' ? 404

@@ -31,3 +31,19 @@ that the server trusts every caller. This epic is stage 2 of the approved plan.
 ## Deviations / follow-ups
 
 (filled in during the epic)
+
+## S60.2 as built (2026-11-17)
+
+- `POST /session/:id/claim`: valid key presented -> `{ok}`; unclaimed id -> `{ok, key}`; otherwise 409.
+  Only the sha256 of the key is stored (`sessions.keyHash`). A row from before keys existed can be
+  claimed once by whoever comes first.
+- `requireSession` guards session GET/POST, best-lap, room create/join/leave/settings/track and
+  race start/abort. Key travels as `x-session-key`; the unload beacon puts it in the body.
+- A claimed session with nothing saved still reads as 404, so a first visit looks as it did before.
+- Client: `src/net/SessionKey.ts` confirms the key once per page load (shared by the REST client and
+  the socket). On 409 it drops the stored id; the current page runs without a key until reload.
+- Known limits: if the server's database is reset while a page is open, that page's calls get 401
+  until it is reloaded. The socket does not yet check the key (S60.3).
+- The two 401s the two-player probe logs are the anonymous track auto-publish (sign-in required),
+  not session keys; that prompt is a Stage 3 item.
+- Tests of the API use `src/server/testing/keyedFetch.ts`, which claims and sends keys like the client.

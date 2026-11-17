@@ -37,14 +37,24 @@ const root = await protobuf.load(path.join(__dirname, '..', '..', 'src', 'assets
 const PlayerState = root.lookupType('PlayerState');
 
 // One shared room so every bot's traffic is broadcast to all others.
+// E60.2 — every session-naming call carries the key the server issued for it.
+async function claimKey(sessionId) {
+    const res = await fetch(`${API}/session/${sessionId}/claim`, { method: 'POST' });
+    const { key } = await res.json();
+    if (!key) throw new Error(`could not claim a key for ${sessionId} (HTTP ${res.status})`);
+    return key;
+}
+const jsonHeaders = (key) => ({ 'content-type': 'application/json', 'x-session-key': key });
+
 const hostSession = `bot0session${Date.now().toString(36)}`.slice(0, 24);
+const hostKey = await claimKey(hostSession);
 const createRes = await fetch(`${API}/rooms`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
+    method: 'POST', headers: jsonHeaders(hostKey),
     body: JSON.stringify({ name: 'Load Test', hostSessionId: hostSession, currentTrackId: 'loadtest', isPublic: false }),
 });
 const { id: roomId } = await createRes.json();
 await fetch(`${API}/rooms/${roomId}/settings`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
+    method: 'POST', headers: jsonHeaders(hostKey),
     body: JSON.stringify({ sessionId: hostSession, maxPlayers: 16 }),
 });
 console.log(`room ${roomId} — ${BOTS} bots × ${SECONDS}s @ ${HZ}Hz → ${WS_URL}`);
@@ -54,13 +64,14 @@ let sent = 0, received = 0, echoes = 0;
 
 async function runBot(i) {
     const sessionId = i === 0 ? hostSession : `bot${i}session${Date.now().toString(36)}`.slice(0, 24);
+    const key = i === 0 ? hostKey : await claimKey(sessionId);
     if (i > 0) {
         await fetch(`${API}/rooms/${roomId}/join`, {
-            method: 'POST', headers: { 'content-type': 'application/json' },
+            method: 'POST', headers: jsonHeaders(key),
             body: JSON.stringify({ sessionId }),
         });
     }
-    const ws = new WebSocket(`${WS_URL}?session=${sessionId}`);
+    const ws = new WebSocket(`${WS_URL}?session=${sessionId}&key=${encodeURIComponent(key)}`);
     await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
 
     ws.on('message', (data, isBinary) => {

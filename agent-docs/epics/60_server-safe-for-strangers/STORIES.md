@@ -52,13 +52,13 @@ From the 2026-11 review (`agent-docs/findings/review-2026-11.md`), all confirmed
 ### S60.2 — A secret key per session
 
 **ACs:**
-- [ ] `POST /session/:id/claim` issues a random key once per session id (only its hash is
+- [x] `POST /session/:id/claim` issues a random key once per session id (only its hash is
   stored); a second claim without the key is refused.
-- [ ] Every session read/write and every room call (create, join, leave, settings, track,
+- [x] Every session read/write and every room call (create, join, leave, settings, track,
   race start/abort) is refused with 401 without the right key for the session it names.
-- [ ] The client claims its key before its first server call, keeps it per tab next to the
+- [x] The client claims its key before its first server call, keeps it per tab next to the
   session id, and sends it on every call (header; body field for the unload beacon).
-- [ ] One test per authorisation rule: missing key and wrong key are refused on every
+- [x] One test per authorisation rule: missing key and wrong key are refused on every
   mutating call.
 
 ### S60.3 — The socket has one identity; rooms are checked on the server
