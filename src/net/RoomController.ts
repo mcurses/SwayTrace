@@ -164,13 +164,20 @@ export class RoomController {
 
     private async pollOnce(): Promise<void> {
         if (!this.currentRoom) { this.stopPolling(); return; }
-        const fresh = await this.client.getRoom(this.currentRoom.id);
-        if (!fresh) {
+        const polledId = this.currentRoom.id;
+        const lookup = await this.client.lookupRoom(polledId);
+        // The player may have left or switched rooms while we were asking.
+        if (!this.currentRoom || this.currentRoom.id !== polledId) return;
+        // A network blip, a rate-limit answer or a server error is not
+        // "the room is gone": keep the seat and ask again next time.
+        if (lookup.status === 'unreachable') return;
+        if (lookup.status === 'gone') {
             // Room is gone (host left). Revert to temp session.
             this.resetToTemp();
             this.events.onLeftRoom?.();
             return;
         }
+        const fresh = lookup.room;
         const trackChanged = fresh.currentTrackId !== this.currentRoom.currentTrackId;
         this.currentRoom = fresh;
         this.events.onUpdated?.(fresh);

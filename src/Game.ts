@@ -48,6 +48,7 @@ import { EditorChromeAdapter as EditorUI } from "./editor/react/EditorChromeAdap
 import { Serializer } from "./editor/Serializer";
 import { Integrations } from "./editor/Integrations";
 import { bootstrapSharedTrackFromUrl, ensureTrackAvailableLocally } from "./runtime/SharedTrackLoader";
+import { RoomTrackFollower } from "./runtime/RoomTrackFollower";
 import type { TrackDecoration } from "./editor/EditorState";
 import { LayerTransitionController } from "./race/LayerTransitionController";
 // E36.1 — resolveLight now lives behind DayCycleManager.loadLightForTrack.
@@ -187,6 +188,15 @@ class Game {
     // E31.4 — multiplayer room controller. Created in setup() once the
     // sessionClient is wired so we can pass the local sessionId in.
     public roomController: RoomController | null = null;
+    // P140 — follows the room's track; tells the player when it can't be loaded.
+    private readonly roomTrackFollower = new RoomTrackFollower({
+        ensureAvailable: (trackId) => ensureTrackAvailableLocally(trackId),
+        currentTrack: () => this.session?.trackName ?? '',
+        roomTrack: () => this.roomController?.room?.currentTrackId ?? null,
+        load: (trackId) => this.loadTrack(trackId),
+        notify: (text) => this.eventBus.emit('mp:roomNotice', { text }),
+        wait: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    });
     // E53.2 — client race state (inert until a race-event for the
     // current room arrives). GameLoopDriver reads effectivePhase each
     // frame for the countdown input freeze.
@@ -318,20 +328,14 @@ class Game {
             this.sessionClient,
             this.sessionClient.getSessionId(),
             {
-                onTrackChanged: async (trackId) => {
-                    if (!trackId || trackId === this.session?.trackName) return;
-                    // P094 — auto-download shared tracks the joiner
-                    // doesn't have yet; otherwise loadTrack falls back
-                    // to a default and the trackId filter drops the
-                    // host's snapshots.
-                    const ready = await ensureTrackAvailableLocally(trackId);
-                    if (!ready) {
-                        console.warn('[room] track', trackId, 'unreachable — staying on', this.session?.trackName);
-                        return;
-                    }
-                    this.loadTrack(trackId);
+                onTrackChanged: (trackId) => {
+                    // P094 — shared tracks the joiner doesn't have yet are
+                    // downloaded first. P140 — a failed download is told to
+                    // the player and retried instead of failing silently.
+                    void this.roomTrackFollower.follow(trackId);
                 },
                 onLeftRoom: () => {
+                    this.roomTrackFollower.cancel();
                     this.raceController.clear(); // E53.2
                     this.applyCarPolicy(null); // E55.1 — restore own pick
                     this.eventBus.emit('mp:roomLeft' as any, {} as any);

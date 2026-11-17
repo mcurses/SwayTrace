@@ -101,6 +101,11 @@ export interface RoomSummary {
     raceStatus?: { phase: string; msRemaining: number };
 }
 
+export type RoomLookup =
+    | { status: 'ok'; room: RoomSummary }
+    | { status: 'gone' }
+    | { status: 'unreachable' };
+
 export class SessionClient {
     private baseUrl: string;
     private sessionId: string;
@@ -218,15 +223,26 @@ export class SessionClient {
         }
     }
 
-    async getRoom(roomId: string): Promise<RoomSummary | null> {
+    /**
+     * Fetch a room and say WHY when it cannot be fetched: only a 404 means
+     * the room no longer exists. A failed request, a rate-limit answer or a
+     * server error means "could not ask", and must not be read as "gone".
+     */
+    async lookupRoom(roomId: string): Promise<RoomLookup> {
         try {
             const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}`);
-            if (!res.ok) return null;
-            return await res.json() as RoomSummary;
+            if (res.status === 404) return { status: 'gone' };
+            if (!res.ok) return { status: 'unreachable' };
+            return { status: 'ok', room: await res.json() as RoomSummary };
         } catch (err) {
-            console.warn('[SessionClient] getRoom failed', err);
-            return null;
+            console.warn('[SessionClient] lookupRoom failed', err);
+            return { status: 'unreachable' };
         }
+    }
+
+    async getRoom(roomId: string): Promise<RoomSummary | null> {
+        const lookup = await this.lookupRoom(roomId);
+        return lookup.status === 'ok' ? lookup.room : null;
     }
 
     async joinRoom(roomId: string): Promise<{ ok: true } | null> {

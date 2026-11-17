@@ -58,7 +58,8 @@ export async function ensureTrackAvailableLocally(trackId: string): Promise<bool
         const bundle = await fetchSharedTrack(serverId);
         if (!bundle) return false;
         const localBundle = { ...bundle, id: trackId, updatedAt: Date.now() };
-        Serializer.saveToLocalStorage(localBundle);
+        // A full or unreadable browser store means the track is NOT available.
+        if (!Serializer.saveToLocalStorage(localBundle)) return false;
         TrackData.refreshCustomTracks();
         return true;
     }
