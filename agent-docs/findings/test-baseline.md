@@ -8,13 +8,16 @@ The starting point for this refactor effort. **Only failures NEW relative to thi
 |------|---------------|-------|
 | `src/components/Score/tests/Score.test.ts` | 3 | Marked `it.failing` on 2026-11-17 (P135), so `npm test` is green (1179/1179 as of the epic 64 audit) and CI can gate on it. Test and `Score.update` disagree on the angle convention; owner decides which is right. |
 
-## Overall (re-run 2026-11-17, after epic 64)
+## Overall (re-run 2026-11-17, after epic 65)
 
-- Test suites: 155 passed (155 total)
-- Tests: 1179 passed (1179 total); the 3 Score tests above are `it.failing` and count as passed
+- Test suites: 162 passed (162 total)
+- Tests: 1235 passed (1235 total); the 3 Score tests above are `it.failing` and count as passed
+- Known flake: `src/editor/__tests__/editorDraft.test.ts` "writes {trackId, savedAt, bundle}" fails about
+  one run in three (the expected bundle's `createdAt` is stamped a millisecond after the stored one).
+  Not a regression; seen during epic 65, older than it.
 - Typecheck (`tsc --noEmit`): clean
 - Lint: 0 errors, 27 warnings (all unused `eslint-disable` directives)
-- Build: passes (bundle.js 13.1 MiB dev build, three.js vendor chunk 5.51 MiB)
+- Build: passes (bundle.js 13.2 MiB dev build, three.js vendor chunk 5.51 MiB)
 
 First run after the October 2026 dependency bump (2026-11-17, before P135): 98 suites, 674 tests, 3 failing in the Score file.
 

@@ -15,8 +15,17 @@ full one-time bootstrap (pm2 install, app dir, pm2 startup, nginx, TLS).
 
 ## Environment variables (set on the host)
 
-Edit these into `scripts/deploy/ecosystem.config.js`'s `env` block (or
-export them in the pm2 environment). **Never commit real secrets.**
+Put these in the host-only settings file `~/.config/swaytrace/swaytrace.env`
+(`KEY=VALUE` per line, chmod 600; another path via `SWAYTRACE_ENV_FILE`).
+`scripts/deploy/ecosystem.config.js` reads it on every pm2 load, and the
+deploy never overwrites it (E65.8); do not edit secrets into
+`ecosystem.config.js`, the deploy copies that file over the host's copy.
+After an edit: `cd ~/code/swaytrace && pm2 startOrReload ecosystem.config.js --update-env`.
+**Never commit real secrets.**
+
+**Switching on sign-in** (Discord, GitHub, Google, Apple), the moderator
+list and rotating the Apple key: step by step in
+[`docs/sign-in-setup.md`](../docs/sign-in-setup.md).
 
 | Var | Needed for | Notes |
 |-----|-----------|-------|
@@ -27,24 +36,24 @@ export them in the pm2 environment). **Never commit real secrets.**
 | `SWAYTRACE_ALLOWED_RETURN_ORIGINS` | login from another origin (E60.1) | comma-separated origins the login may return to besides the server's own |
 | `SWAYTRACE_DEBUG_LOG` | diagnostics (E60.1) | `1` turns the debug-log endpoint on in production; off by default |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Discord login | from the Discord developer portal (see below) |
-| `ADMIN_DISCORD_IDS` | moderation | comma-separated Discord user ids that get `/admin` |
-| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub login (optional) | second provider |
+| `SWAYTRACE_ADMINS` | moderation (E65.5) | comma-separated `provider:id` entries (`discord:`, `github:`, `google:`, `apple:`) that get `/admin`; a bare id means a Discord id |
+| `ADMIN_DISCORD_IDS` | moderation (older) | still read alongside `SWAYTRACE_ADMINS`; bare ids are Discord ids |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub login (optional) | |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google login (optional, E65.3) | scope `openid profile` only |
+| `APPLE_TEAM_ID` / `APPLE_SERVICES_ID` / `APPLE_KEY_ID` / `APPLE_PRIVATE_KEY_PATH` (or `APPLE_PRIVATE_KEY`) | Apple login (optional, E65.4) | all four needed; the `.p8` lives outside the app dir, chmod 600 |
 | `SWAYTRACE_PUBLIC_URL` | OAuth callbacks behind a proxy | e.g. `https://cars.puhoy.net` |
 | `SWAYTRACE_DATA_DIR` | override state dir | default `~/.swaytrace` |
 | `SWAYTRACE_WS_PER_IP` | NAT-heavy venues / load tests | default 8 |
 
-### Discord app setup (~5 min, USER task)
+### Sign-in app setup (USER task)
 
-1. https://discord.com/developers/applications → **New Application**.
-2. **OAuth2** → copy the **Client ID** + **Client Secret**.
-3. OAuth2 → **Redirects** → add `https://cars.puhoy.net/auth/discord/callback`.
-4. Put the id/secret + your own Discord user id (as `ADMIN_DISCORD_IDS`)
-   + a fresh `SWAYTRACE_AUTH_SECRET` into the pm2 env; `npm run deploy`.
-5. Verify: sign in on the site, upload a track (it's `pending`), approve
-   it at `https://cars.puhoy.net/admin`.
+See [`docs/sign-in-setup.md`](../docs/sign-in-setup.md): console steps per
+provider, return addresses, settings, restart, the check with
+`/auth/providers`, finding your own id for `SWAYTRACE_ADMINS`.
 
-Until this is done the game runs fully — uploads just require sign-in,
-and no provider is offered, so the community browser stays read-only.
+Until a provider is set up the game runs fully: uploads just require
+sign-in, and with no provider the game says sharing is not available on
+this server, so the community browser stays read-only.
 
 ## State & backups
 

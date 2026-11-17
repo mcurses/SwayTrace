@@ -117,11 +117,11 @@ Pure code move (no behaviour change): the auth routes and helpers leave `server.
 ### S65.8 — Set-up guide
 
 **ACs:**
-- [ ] `docs/sign-in-setup.md` takes the owner through Discord, GitHub, Google and Apple: console steps,
+- [x] `docs/sign-in-setup.md` takes the owner through Discord, GitHub, Google and Apple: console steps,
       return addresses, environment variable names, where they go on the server, restart, check with
       `/auth/providers`, finding his own id for the moderator list, rotating the Apple key. Steps not
       confirmed from official documentation are marked "unconfirmed".
-- [ ] The place the guide names for the settings survives `npm run deploy` (the deploy copies
+- [x] The place the guide names for the settings survives `npm run deploy` (the deploy copies
       `ecosystem.config.js` over the host's copy each time).
-- [ ] `agent-docs/DEPLOY.md` points to the guide; "Overall" counts in `agent-docs/findings/test-baseline.md`
+- [x] `agent-docs/DEPLOY.md` points to the guide; "Overall" counts in `agent-docs/findings/test-baseline.md`
       match a fresh `npm test`.

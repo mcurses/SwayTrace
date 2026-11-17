@@ -177,3 +177,25 @@
   bundle}" fails about one run in three, because `createEmptyBundle()` stamps `Date.now()` and the test
   builds the expected bundle a millisecond later. Already like that before this epic and unrelated to it;
   recorded in the test baseline, not fixed here.
+
+## S65.8 — set-up guide (2026-11-17)
+
+- The guide is `docs/sign-in-setup.md`: per provider the console steps, the live and local return
+  addresses, the settings, restart, the check with `/auth/providers`, how to find one's own id for
+  `SWAYTRACE_ADMINS`, and rotating the Apple key. Steps without an official source are marked
+  "unconfirmed" (Discord's Reset Secret button, localhost and the Copy User ID label; GitHub's secret
+  button label and the id lookup; that Google shows the `sub` nowhere; Apple's paid-membership need, the
+  domain verification file and where the Team ID is shown).
+- Where the settings live: `npm run deploy` copies `scripts/deploy/ecosystem.config.js` over the host's
+  copy every time, so any secret written there would be lost on the next deploy. The config now reads a
+  host-only file, `~/.config/swaytrace/swaytrace.env` (or `SWAYTRACE_ENV_FILE`), on every pm2 load:
+  defaults first (`PORT=3001`), then the file, then `NODE_ENV=production` forced last so the file cannot
+  switch production (and with it the dev fake sign-in guard) off. A missing file leaves the defaults.
+  Test: `src/server/__tests__/ecosystemEnv.test.ts` (made-up values only).
+- Own ids: `/auth/me` deliberately does not show the provider id, so the guide reads it from
+  `accounts.db` read-only with the app's own better-sqlite3 (no sqlite3 tool needed on the host).
+- Apple cannot be tried against localhost (https and a real domain only); the guide offers trying it on
+  the live site or an https tunnel with `SWAYTRACE_PUBLIC_URL` set to the tunnel address.
+- `agent-docs/DEPLOY.md` points to the guide and its settings table now lists Google, Apple and
+  `SWAYTRACE_ADMINS`; the "Overall" counts in `test-baseline.md` are from the run below.
+- Final checks: typecheck clean; 162 suites / 1235 tests passed; lint 0 errors, 27 warnings; build ok.
