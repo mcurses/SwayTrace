@@ -13,5 +13,8 @@ dead-assets-mausoleum/
 
 # Local sign-in credentials (never commit)
 .discord-app
+.github-app
+.google-app
+.apple-app
 *.p8
 *.env
