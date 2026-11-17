@@ -1782,3 +1782,34 @@ Per-node-layer model is the right abstraction for a racing line passing over its
 - [ ] Replace the `as any` in the `ensureLocalPlayer` call of the new PlayerManager test (added in a4f966f) with a typed partial player-config stub. Done = no `as any` in that test, typecheck clean.
 - [ ] Move the repeated `globalThis as unknown as Record<string, unknown>` and fake-canvas casts in the E62 tests (installAgent.test.ts, TiledCanvas/GLCompositor tests) into one typed helper under `src/render/gl/testing/`. Done = tests call the helper, cast count in those files drops, suite still green.
 - [ ] Record the owner's real-iPhone numbers in `agent-docs/findings/` using the E62.9 procedure when the run is done (owner's step); until then keep E62 marked "device numbers pending" in PROGRESS.md.
+
+## 63 nicer-editor-and-track-manager — 2026-11-17
+
+| Dimension | Score | Notes |
+|-----------|-------|-------|
+| Build & typecheck | 5 | `npm run build` compiles successfully (webpack 5.112.2); `npm run typecheck` clean; lint 0 errors, 27 warnings (all unused eslint-disable directives, as in the baseline). |
+| Tests (no new regressions) | 5 | 151 suites, 1157/1157 pass, 0 failed, 0 skipped (baseline file still says 133 / 931; the suite grew by 18 suites and 226 tests this epic). The 3 Score tests stay `it.failing`. |
+| No skipped tests / no new TODOs | 5 | No `it.skip`/`xit`/`test.todo`/`describe.skip`. The only TODO in src is the old Player.ts:145. Epic 63 added none. |
+| Code quality (any count, assertions) | 3 | Non-test src: 115 `any` matches (down from 118) and 420 `as` casts by this audit's regex (344 at E62; the epic added about 50 `as` lines, mostly narrowing of parsed JSON in the new draft, track-store and published-link readers, which is justified, plus `as unknown as` fake-document/canvas casts in tests). Nine new `as any` / `(t: any)` in test code, all in src/server/__tests__/api.test.ts (the report and re-publish tests read `res.json()` as `any`). The E62 follow-ups were done: no `as any` in AppUI.tsx, none at TrackManagerOverlay.tsx. One `console.error` was added in the track store for an unreadable stored track (not a hot path). |
+| Security (no eval/new Function) | 5 | Zero `eval(` / `new Function(`; zero `@ts-ignore` / `@ts-nocheck`. Stored JSON is validated before use in the new readers. |
+| Docs freshness | 3 | EPICS.md still said In Progress for E63 and PROGRESS "Last synced" still said E62; both fixed by this audit. STORIES.md for E63 has 19 ACs, all checked. `findings/test-baseline.md` still quotes 133 suites / 931 tests (now 151 / 1157). Older epics (34, 35, 36, 38, 40, 41, 44) still carry unchecked ACs (pre-existing). |
+| Commit hygiene | 4 | One conventional commit per story slice, docs and probe chores separate, tree clean at start. Subjects are very long (up to 210 characters). |
+| **Overall average** | **4.3** | No dimension at 2 or below; gate clear. |
+
+### What went well
+- Each story landed as its own focused commit, and the epic ends with a browser probe of the whole editor journey that found and fixed three real defects (white dialogs, messages swallowing clicks, off-screen first frame).
+- Storage moved to one entry per track with an index, a backup of the old list, and a rollback if the migration fails; the new readers check stored JSON instead of trusting it.
+- Suite grew from 931 to 1157 with no failures and no skips; the E62 type follow-ups were all carried out.
+- The plain-words track check, the exit-ask logic and the draft slot are pure, tested modules.
+
+### What to improve
+- Nine new `as any` in api.test.ts where a small response type would do.
+- The test baseline file lags the suite twice in a row (stale after E62 and again now).
+- Commit subjects are long enough to be hard to scan in `git log --oneline`.
+- Probe screenshots are still rewritten across story commits (carried from E62).
+
+### Action items for next epic
+- [ ] Replace the nine `as any` / `(t: any)` in `src/server/__tests__/api.test.ts` (report and re-publish tests) with a typed response shape for the upload and admin-list replies. Done = no `any` added by E63 in that file, typecheck clean.
+- [ ] Update the "Overall" counts in `agent-docs/findings/test-baseline.md` to 151 suites / 1157 tests. Done = numbers match a fresh `npm test`.
+- [ ] Keep commit subjects under about 100 characters; put the detail in the body. Done = next epic's `git log --oneline` fits one screen line each.
+- [ ] Record the owner's real-iPhone numbers in `agent-docs/findings/` using the E62.9 procedure when the run is done (owner's step); until then keep E62 marked "device numbers pending" in PROGRESS.md. (Waits for the owner's run; not something to do in code.)
