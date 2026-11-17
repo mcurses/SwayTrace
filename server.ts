@@ -736,14 +736,17 @@ app.post('/tracks/:id/report', (req: any, res: any) => {
     if (track.accountId === account.id) {
         return res.status(400).json({ error: 'invalid', reason: "you can't report your own track" });
     }
+    // S63.9 — a repeat report by the same account does not count again; say so.
+    const before = accountStore.reportCount(req.params.id);
     const count = accountStore.addReport(req.params.id, account.id, Date.now());
+    const alreadyReported = count === before;
     const status = typeof track.status === 'string' ? track.status : 'approved';
     let quarantined = false;
     if (count >= REPORT_QUARANTINE_THRESHOLD && status === 'approved') {
         setTrackStatus(req.params.id, 'pending');
         quarantined = true;
     }
-    res.json({ ok: true, reports: count, quarantined });
+    res.json({ ok: true, reports: count, alreadyReported, quarantined });
 });
 
 app.get('/admin/tracks', (req: any, res: any) => {
