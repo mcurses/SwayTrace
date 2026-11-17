@@ -26,6 +26,13 @@ export async function run({ page, outDir }) {
     const report = { loads: [] };
 
     report.boot = await page.evaluate(() => {
+        const pm0 = window.__SWAYTRACE_AGENT__.game.playerManager;
+        window.__removals = [];
+        const rm = pm0.removePlayer;
+        pm0.removePlayer = function (id) {
+            window.__removals.push({ id, local: pm0.getLocalPlayer()?.id, socket: window.__SWAYTRACE_AGENT__.game.net?.socketId, t: Math.round(performance.now()), stack: new Error().stack.split('\n').slice(2, 6).map((l) => l.trim().slice(0, 110)) });
+            return rm.apply(this, arguments);
+        };
         const life = window.__SWAYTRACE_AGENT__.game.trackLifecycle;
         return { buildsSinceStart: life.getSurfaceBuildCount ? life.getSurfaceBuildCount() : null };
     });
@@ -108,6 +115,7 @@ export async function run({ page, outDir }) {
     report.rampFrame = await page.evaluate(() => {
         const a = window.__SWAYTRACE_AGENT__;
         const g = a.game;
+        const playersAtStart = Object.keys(g.playerManager.players);
         const ramps = a.getRampDiagnostics();
         if (ramps.length === 0) return { ramps: 0 };
         const ramp = ramps[0];
@@ -134,6 +142,11 @@ export async function run({ page, outDir }) {
         const FRAMES = 10;
         for (let i = 0; i < FRAMES; i++) a.renderOnce();
         document.createElement = createElement;
+        // Time to draw one frame with the ramp on screen (the page's own loop is paused).
+        const frameTimes = [];
+        for (let i = 0; i < 120; i++) { const t0 = performance.now(); a.renderOnce(); frameTimes.push(performance.now() - t0); }
+        frameTimes.sort((p, q) => p - q);
+        const frameMs = { median: +frameTimes[60].toFixed(2), p95: +frameTimes[114].toFixed(2), max: +frameTimes[119].toFixed(2) };
         const xs = ramp.polygon.map((p) => p[0]), ys = ramp.polygon.map((p) => p[1]);
         const bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
         // The copy of the trail under the ramp, made into a new canvas and into a
@@ -141,7 +154,10 @@ export async function run({ page, outDir }) {
         // all three must hold the same pixels. (A whole-screen hash is no use here,
         // the screen differs from run to run.)
         const trailsLo = [...g.trailsByLayer].find(([layer]) => Number(layer) === lo)?.[1];
-        if (!trailsLo) return { ramps: ramps.length, error: `no trail canvas for layer ${lo}; have ${[...g.trailsByLayer.keys()].map((k) => typeof k + ' ' + k).join(', ')}` };
+        if (!trailsLo) {
+            const pm = g.playerManager, lp = pm.getLocalPlayer();
+            return { ramps: ramps.length, error: `the skid marks were not drawn: local player ${lp ? 'present' : 'missing'}, ${lp?.pendingTrailStamps.length ?? '-'} stamp(s) still waiting, local player ${lp && Object.values(pm.players ?? {}).includes(lp) ? 'is' : 'is not'} in the player list (${Object.keys(pm.players ?? {}).length} player(s)), build mode ${a.isInBuildMode()}`, removals: window.__removals, playersAtStart };
+        }
         const pixels = (c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
         const same = (p, q) => p.length === q.length && p.every((v, k) => v === q[k]);
         const dirty = (w, h) => {
@@ -181,6 +197,8 @@ export async function run({ page, outDir }) {
             canvasesCreatedPerFrame: canvasesCreated / FRAMES,
             trailCopy: { width: fresh.width, height: fresh.height, paintedPixels, reuseSameSizeIdentical: same(freshPixels, reuseSameSize), reuseOtherSizeIdentical: same(freshPixels, reuseOtherSize) },
             gpuUploadBytesLastFrame: bytes,
+            frameMs,
+            canvas: `${g.canvasSize?.width}x${g.canvasSize?.height}`,
         };
     });
     if (report.rampFrame.ramps === 0) failures.push('no ramp on the fixture to check');
