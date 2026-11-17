@@ -108,11 +108,11 @@ Pure code move (no behaviour change): the auth routes and helpers leave `server.
 ### S65.7 — No sign-in on this server: say so
 
 **ACs:**
-- [ ] When the server offers no provider, the hosting question for a browser-only track says sharing is
+- [x] When the server offers no provider, the hosting question for a browser-only track says sharing is
       not available on this server and offers only "Host without sharing" (and Cancel); with sign-in
       offered the wording is unchanged.
-- [ ] The Garage shows one dimmed line "Sign-in is not set up on this server" instead of nothing.
-- [ ] Tests for both.
+- [x] The Garage shows one dimmed line "Sign-in is not set up on this server" instead of nothing.
+- [x] Tests for both.
 
 ### S65.8 — Set-up guide
 

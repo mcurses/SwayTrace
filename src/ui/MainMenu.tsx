@@ -8,7 +8,8 @@ import { TrackManagerContent } from './TrackManagerOverlay';
 import { GameEventBus } from '../runtime/events/GameEvents';
 import { isTouchDevice } from '../runtime/MobileEnv';
 import { uiModeOf, UiMode } from './uiMode';
-import { getAuthToken } from '../net/AuthClient';
+import { fetchProvidersResult, getAuthToken } from '../net/AuthClient';
+import { signInProviders } from '../net/signInProviders';
 import { tokens } from './theme';
 
 /**
@@ -29,6 +30,20 @@ export default function MainMenu(props: MountDeps & { lockedCar: string | null }
 
     const events = props.events as GameEventBus;
     const mobile = isTouchDevice();
+    // E65.7 — whether this server offers any sign-in, asked once the menu
+    // first opens. Unknown (not asked yet, or unreachable) counts as offered,
+    // so the old wording stays unless the server said it has none.
+    const [signInOffered, setSignInOffered] = useState(true);
+    const [providersAsked, setProvidersAsked] = useState(false);
+    useEffect(() => {
+        if (!opened || providersAsked) return;
+        setProvidersAsked(true);
+        let cancelled = false;
+        void fetchProvidersResult().then((list) => {
+            if (!cancelled && list !== null) setSignInOffered(signInProviders(list).length > 0);
+        });
+        return () => { cancelled = true; };
+    }, [opened, providersAsked]);
 
     useEffect(() => {
         const offs = [
@@ -125,6 +140,7 @@ export default function MainMenu(props: MountDeps & { lockedCar: string | null }
                             publishCurrentTrackIfLocal={props.publishCurrentTrackIfLocal}
                             localTrackToPublish={props.localTrackToPublish}
                             isSignedIn={() => getAuthToken() !== null}
+                            signInOffered={signInOffered}
                             events={events}
                             carTypes={props.carTypes}
                         />

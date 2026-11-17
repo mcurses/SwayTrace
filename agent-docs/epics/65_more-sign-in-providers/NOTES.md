@@ -157,3 +157,23 @@
 - The Garage passes the player's in-game name with a sign-in (`loginUrl(provider, playerName)`), which
   Apple uses for a new account when it sends no name (S65.4).
 - The server's upload refusal now says "sign in to upload tracks" instead of naming Discord/GitHub.
+
+## S65.7 — no sign-in on this server: say so (2026-11-17)
+
+- `hostPublishQuestion(localTrack, signedIn, signInOffered = true)` has a third answer,
+  `sharing-unavailable`: "Your track "X" only exists in this browser, and sharing tracks is not available
+  on this server. You can host without sharing: friends who join will not be able to load this track."
+  Buttons: "Host without sharing" and Cancel. With sign-in offered, the old wording is unchanged.
+- Whether hosting may share is now one rule, `hostMayShare(question)`: only with no question or after
+  the player agreed to share. (Before, it was "anything but needs-sign-in", which a new kind would have
+  slipped through.)
+- The main menu asks `/auth/providers` once, the first time it opens. "Not offered" is only concluded
+  from a real answer listing no real provider; not asked yet or unreachable keeps the old wording.
+  `fetchProvidersResult()` tells "none" (`[]`) apart from "could not ask" (`null`).
+- The Garage shows one dimmed line, "Sign-in is not set up on this server", when the server answered
+  with no provider (the dev fake does not count); it shows nothing if the server could not be asked.
+- The report dialog already said "Sign-in is not set up on this server." (S63.9); unchanged.
+- Seen while running the suite: `src/editor/__tests__/editorDraft.test.ts` "writes {trackId, savedAt,
+  bundle}" fails about one run in three, because `createEmptyBundle()` stamps `Date.now()` and the test
+  builds the expected bundle a millisecond later. Already like that before this epic and unrelated to it;
+  recorded in the test baseline, not fixed here.

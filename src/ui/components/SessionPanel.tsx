@@ -6,7 +6,7 @@ import { RoomSummary, SessionClient } from '../../net/SessionClient';
 import { isTouchDevice } from '../../runtime/MobileEnv';
 import type { GameEventBus } from '../../runtime/events/GameEvents';
 import type { RacePhase } from '../../server/raceMachine';
-import { copyInvite, hostPublishQuestion, inviteUrl, InviteResult, PublishQuestion } from '../sessionMessages';
+import { copyInvite, hostMayShare, hostPublishQuestion, inviteUrl, InviteResult, PublishQuestion } from '../sessionMessages';
 
 interface Props {
     /** Game exposes this on `window.__SWAYTRACE_AGENT__.game.roomController` */
@@ -30,6 +30,8 @@ interface Props {
     localTrackToPublish?: () => { name: string } | null;
     /** E61.5 — sharing a track needs an account. */
     isSignedIn?: () => boolean;
+    /** E65.7 — false when the server offers no sign-in, so sharing is not available. */
+    signInOffered?: boolean;
     /** E53.4 — race phase updates drive the Start-race affordance. */
     events?: GameEventBus | null;
     /** E54.1 — car list for the fixed-car policy dropdown. */
@@ -38,7 +40,7 @@ interface Props {
     inline?: boolean;
 }
 
-export default function SessionPanel({ controller, client, visible = true, currentTrackName, publishCurrentTrackIfLocal, localTrackToPublish, isSignedIn, events, carTypes = [], inline = false }: Props) {
+export default function SessionPanel({ controller, client, visible = true, currentTrackName, publishCurrentTrackIfLocal, localTrackToPublish, isSignedIn, signInOffered = true, events, carTypes = [], inline = false }: Props) {
     const [room, setRoom] = useState<RoomSummary | null>(controller?.room ?? null);
     const [opened, setOpened] = useState(false);
     const [rooms, setRooms] = useState<RoomSummary[]>([]);
@@ -109,14 +111,14 @@ export default function SessionPanel({ controller, client, visible = true, curre
         const roomName = hostName.trim() || 'Race room';
         // E61.5 — a track that only exists in this browser is never
         // shared without asking; signed out, it cannot be shared at all.
-        const question = hostPublishQuestion(localTrackToPublish?.() ?? null, isSignedIn?.() ?? false);
+        const question = hostPublishQuestion(localTrackToPublish?.() ?? null, isSignedIn?.() ?? false, signInOffered);
         if (question && !answered) {
             setJoinError(null);
             setPublishQuestion(question);
             return;
         }
         setPublishQuestion(null);
-        const mayPublish = question?.kind !== 'needs-sign-in';
+        const mayPublish = hostMayShare(question);
         setBusy(true);
         setJoinError(null);
         try {

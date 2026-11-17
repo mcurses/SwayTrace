@@ -27,3 +27,19 @@ describe('Garage sign-in block (E65.6)', () => {
         expect(html).not.toContain('Sign in with');
     });
 });
+
+describe('Garage on a server without sign-in (E65.7)', () => {
+    it('says in one dimmed line that sign-in is not set up', () => {
+        const html = render(<AccountSectionBody account={null} providers={[]} uploads={[]} onSignIn={noop} onSignOut={noop} />);
+        expect(html).toContain('Sign-in is not set up on this server');
+        expect(html).not.toContain('Sign in with');
+        const onlyFake = render(<AccountSectionBody account={null} providers={['fake']} uploads={[]} onSignIn={noop} onSignOut={noop} />);
+        expect(onlyFake).toContain('Sign-in is not set up on this server');
+    });
+
+    it('says nothing when the server could not be asked', () => {
+        const html = render(<AccountSectionBody account={null} providers={null} uploads={[]} onSignIn={noop} onSignOut={noop} />);
+        expect(html).not.toContain('account-section');
+        expect(html).not.toContain('Sign-in is not set up');
+    });
+});

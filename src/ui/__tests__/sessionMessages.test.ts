@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { copyInvite, hostPublishQuestion, inviteUrl } from '../sessionMessages';
+import { copyInvite, hostMayShare, hostPublishQuestion, inviteUrl } from '../sessionMessages';
 
 describe('copyInvite', () => {
     it('confirms when the clipboard took the link', async () => {
@@ -47,5 +47,30 @@ describe('hostPublishQuestion — hosting never publishes a track without asking
         expect(q?.text).toMatch(/sign in/i);
         expect(q?.text).toMatch(/friends/i);
         expect(q?.confirmLabel).toBe('Host without sharing');
+    });
+});
+
+describe('hosting on a server without sign-in (E65.7)', () => {
+    it('signed out and no provider offered: says sharing is not available here, offers only hosting without it', () => {
+        const q = hostPublishQuestion({ name: 'My Loop' }, false, false);
+        expect(q?.kind).toBe('sharing-unavailable');
+        expect(q?.text).toContain('My Loop');
+        expect(q?.text).toMatch(/sharing tracks is not available on this server/);
+        expect(q?.text).toMatch(/friends/i);
+        expect(q?.text).not.toMatch(/sign in/i);
+        expect(q?.confirmLabel).toBe('Host without sharing');
+    });
+
+    it('with sign-in offered, the wording is unchanged', () => {
+        expect(hostPublishQuestion({ name: 'My Loop' }, false, true)).toEqual(hostPublishQuestion({ name: 'My Loop' }, false));
+        expect(hostPublishQuestion({ name: 'My Loop' }, true, false)?.kind).toBe('ask');
+        expect(hostPublishQuestion(null, false, false)).toBeNull();
+    });
+
+    it('the track is shared only after the player agreed to share it', () => {
+        expect(hostMayShare(null)).toBe(true);
+        expect(hostMayShare(hostPublishQuestion({ name: 'a' }, true))).toBe(true);
+        expect(hostMayShare(hostPublishQuestion({ name: 'a' }, false))).toBe(false);
+        expect(hostMayShare(hostPublishQuestion({ name: 'a' }, false, false))).toBe(false);
     });
 });

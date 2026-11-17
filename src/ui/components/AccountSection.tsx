@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Avatar, Button, Group, Stack, Text } from '@mantine/core';
 import {
-    AccountInfo, fetchMe, fetchProviders, loginUrl, logout,
+    AccountInfo, fetchMe, fetchProvidersResult, loginUrl, logout,
 } from '../../net/AuthClient';
 import { providerLabel, signInProviders } from '../../net/signInProviders';
 import Pill from './Pill';
@@ -10,8 +10,8 @@ import { listSharedTracks, SharedTrackListItem } from '../../net/TrackSharingCli
 
 export interface AccountSectionBodyProps {
     account: AccountInfo | null;
-    /** What `/auth/providers` lists; ordered and filtered here. */
-    providers: string[];
+    /** What `/auth/providers` lists (ordered and filtered here), or null when the server could not be asked. */
+    providers: string[] | null;
     uploads: SharedTrackListItem[];
     onSignIn: (provider: string) => void;
     onSignOut: () => void;
@@ -20,8 +20,12 @@ export interface AccountSectionBodyProps {
 /** E65.6 — what the sign-in block shows, without the fetching (render-testable). */
 export function AccountSectionBody({ account, providers, uploads, onSignIn, onSignOut }: AccountSectionBodyProps): React.ReactElement | null {
     if (!account) {
+        if (providers === null) return null; // server not reachable: say nothing
         const offered = signInProviders(providers);
-        if (offered.length === 0) return null; // no auth configured — hide entirely
+        if (offered.length === 0) {
+            // E65.7 — say plainly why there is no sign-in button.
+            return <Text size="xs" c="dimmed" data-testid="account-section-none">Sign-in is not set up on this server</Text>;
+        }
         return (
             <Stack gap={4} data-testid="account-section">
                 <Text size="xs" c="dimmed">Sign in to upload tracks:</Text>
@@ -82,14 +86,14 @@ export function AccountSectionBody({ account, providers, uploads, onSignIn, onSi
  */
 export default function AccountSection({ playerName }: { playerName?: string } = {}) {
     const [account, setAccount] = useState<AccountInfo | null>(null);
-    const [providers, setProviders] = useState<string[]>([]);
+    const [providers, setProviders] = useState<string[] | null>(null);
     const [uploads, setUploads] = useState<SharedTrackListItem[]>([]);
     const [loaded, setLoaded] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
         void (async () => {
-            const [me, provs] = await Promise.all([fetchMe(), fetchProviders()]);
+            const [me, provs] = await Promise.all([fetchMe(), fetchProvidersResult()]);
             if (cancelled) return;
             setAccount(me);
             setProviders(provs);

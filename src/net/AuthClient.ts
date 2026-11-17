@@ -112,13 +112,22 @@ export function loginUrl(provider: string, playerName?: string): string {
 }
 
 export async function fetchProviders(): Promise<string[]> {
+    return (await fetchProvidersResult()) ?? [];
+}
+
+/**
+ * E65.7 — the providers the server offers, or null when it could not be
+ * asked, so "no sign-in on this server" is not claimed for a server that
+ * is merely unreachable.
+ */
+export async function fetchProvidersResult(): Promise<string[] | null> {
     try {
         const res = await fetch(`${resolveBaseUrl()}/auth/providers`);
-        if (!res.ok) return [];
-        const body = await res.json() as { providers?: string[] };
-        return Array.isArray(body.providers) ? body.providers : [];
+        if (!res.ok) return null;
+        const body = await res.json() as { providers?: unknown };
+        return Array.isArray(body.providers) ? body.providers.filter((p): p is string => typeof p === 'string') : null;
     } catch {
-        return [];
+        return null;
     }
 }
 
