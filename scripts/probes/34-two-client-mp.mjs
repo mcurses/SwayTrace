@@ -152,9 +152,28 @@ export async function run({ page, outDir, browser }) {
         () => (window.__SWAYTRACE_AGENT__.getNetDiag().connected ? true : null), 5000);
     const reconnectMs = Date.now() - dropT0;
     const roomAfterDrop = await page.evaluate(() => window.__SWAYTRACE_AGENT__.getCurrentRoomId());
-    // B must see A again (A's remote may have stale-pruned during the gap).
-    const bSeesAAgain = await pollPage(pageB,
-        () => (window.__SWAYTRACE_AGENT__.getRemotePlayers().length >= 1 ? true : null), 6000);
+    // B must see A's car MOVE again. (Merely "a remote exists" passed
+    // even while B was dropping every frame A sent after the reconnect:
+    // A's old entry had not been pruned yet. P139.) A parks at a marker
+    // spot it has never been at; B must render A there.
+    const marker = await page.evaluate(() => {
+        const a = window.__SWAYTRACE_AGENT__;
+        const p = a.getLocalCarPose();
+        const spot = { x: p.x + 137, y: p.y + 61 };
+        a.clearPendingSpawn();
+        a.setLocalCarPose(spot.x, spot.y, p.layer, p.angle, 0, 0);
+        return spot;
+    });
+    // Budget well under the time A had been connected before the drop:
+    // with the old gate B stayed blind for exactly that long.
+    const RESEEN_BUDGET_MS = 2500;
+    const markerT0 = Date.now();
+    const bSeesAAgain = await pollPage(pageB, (m) => {
+        const near = window.__SWAYTRACE_AGENT__.getRemotePlayers()
+            .some((r) => Math.hypot(r.x - m.x, r.y - m.y) < 30);
+        return near ? true : null;
+    }, RESEEN_BUDGET_MS, marker);
+    const reseenMs = Date.now() - markerT0;
     const n4Pass = !!sawDisconnect && !!cameBack && reconnectMs < 5000
         && roomAfterDrop === roomBeforeDrop && !!bSeesAAgain;
 
@@ -288,7 +307,7 @@ export async function run({ page, outDir, browser }) {
         { id: 'N1-mutual-visibility-2s', pass: n1Pass, detail: { roomId, joined, visibilityMs } },
         { id: 'N2-burst-parity', pass: n2Pass, detail: { burstsAtBBefore, burstsAtBAfter, pollHit: burstArrived } },
         { id: 'N3-perceived-delay-p90', pass: n3Pass, detail: { budgetMs: DELAY_BUDGET_MS, a: diagA.remoteDelay, b: diagB.remoteDelay } },
-        { id: 'N4-reconnect-keeps-seat', pass: n4Pass, detail: { sawDisconnect: !!sawDisconnect, reconnectMs, roomBeforeDrop, roomAfterDrop, bSeesAAgain: !!bSeesAAgain } },
+        { id: 'N4-reconnect-keeps-seat', pass: n4Pass, detail: { sawDisconnect: !!sawDisconnect, reconnectMs, roomBeforeDrop, roomAfterDrop, bSeesAAgain: !!bSeesAAgain, reseenMs } },
         { id: 'N5-join-toast-pushed', pass: !!joinToastOnA, detail: { joinToastOnA: !!joinToastOnA } },
         { id: 'N6-track-push-reaction-1s', pass: n6Pass, detail: { reactionMs, reacted: !!reacted, loaded: !!loaded } },
         { id: 'N7-adaptive-delay-tracks-cadence', pass: n7Pass, detail: { interpDelayMs: interpDelayA, interpDebug: dbg, expectedDelay, oldFixedMs: 100 } },
