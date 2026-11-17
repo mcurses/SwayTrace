@@ -38,16 +38,16 @@ From the 2026-11 review (`agent-docs/findings/review-2026-11.md`), all confirmed
 ### S60.1 — Free fixes
 
 **ACs:**
-- [ ] `/debug-log` exists only when enabled (`SWAYTRACE_DEBUG_LOG=1`, or any non-production
+- [x] `/debug-log` exists only when enabled (`SWAYTRACE_DEBUG_LOG=1`, or any non-production
   run); when enabled the file stops growing at a byte cap and answers 507.
-- [ ] The login return site is limited to the server's own origin plus an explicit allowlist
+- [x] The login return site is limited to the server's own origin plus an explicit allowlist
   (dev origins outside production); anything else falls back to the own origin.
-- [ ] Per-IP limits use the right-most forwarded address, and only when the direct peer is a
+- [x] Per-IP limits use the right-most forwarded address, and only when the direct peer is a
   local proxy; otherwise the socket address.
-- [ ] A failing provider exchange in a login callback redirects with `authError`, never an
+- [x] A failing provider exchange in a login callback redirects with `authError`, never an
   unhandled rejection.
-- [ ] Track files are written to a temp file and renamed.
-- [ ] Repeating server errors are logged at most a few times per minute per kind.
+- [x] Track files are written to a temp file and renamed.
+- [x] Repeating server errors are logged at most a few times per minute per kind.
 
 ### S60.2 — A secret key per session
 

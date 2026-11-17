@@ -18,6 +18,11 @@ import {
     exchangeDiscordCode, exchangeGithubCode, makeToken, parseCookies,
     verifyState, verifyToken,
 } from './src/server/authService';
+import { resolveClientIp } from './src/server/clientIp';
+import { parseOriginList, pickReturnOrigin } from './src/server/returnOrigin';
+import { writeFileAtomic } from './src/server/atomicWrite';
+import { LogLimiter } from './src/server/logLimiter';
+import { debugLogEnabled } from './src/server/debugLogFlag';
 
 const app = express();
 const server = http.createServer(app);
@@ -28,7 +33,21 @@ app.use(cors());
 // multiple per request), so it keeps the legacy 10 MB ceiling. Every
 // other endpoint drops to 1 MB so a malicious client can't smuggle a
 // 10 GB track or a 10 h ghost through the global parser.
-app.use('/debug-log', express.json({ limit: '10mb' }));
+// E60.1 — the debug log is a development tool: on in any non-production
+// run, in production only with SWAYTRACE_DEBUG_LOG=1. When off, the
+// endpoint does not exist and nothing is parsed or written.
+const DEBUG_LOG_ENABLED = debugLogEnabled(process.env);
+const DEBUG_LOG_MAX_FILE_BYTES = Number(process.env.SWAYTRACE_DEBUG_LOG_MAX_BYTES) || 200 * 1024 * 1024;
+if (DEBUG_LOG_ENABLED) app.use('/debug-log', express.json({ limit: '10mb' }));
+
+// E60.1 — a repeating error prints a few lines per minute, not one per frame.
+const logLimiter = new LogLimiter(5, 60_000);
+function logErrorLimited(kind: string, ...args: any[]): void {
+    const slot = logLimiter.take(kind, Date.now());
+    if (!slot) return;
+    if (slot.suppressed > 0) console.error(`[${kind}] (${slot.suppressed} similar lines suppressed)`);
+    console.error(`[${kind}]`, ...args);
+}
 app.use(express.json({ limit: '1mb' }));
 
 // P090 — bounded inputs. Caps picked from realistic gameplay (longest
@@ -180,10 +199,9 @@ let wsConnSeq = 0;
 const hardeningStats = { droppedMsgs: 0, oversizedFrames: 0, rejectedConns: 0, limitedRest: 0 };
 
 function clientIp(req: any): string {
-    // Behind nginx (P093) the client is in X-Forwarded-For.
-    const fwd = req.headers?.['x-forwarded-for'];
-    if (typeof fwd === 'string' && fwd.length > 0) return fwd.split(',')[0].trim();
-    return req.socket?.remoteAddress ?? 'unknown';
+    // Behind nginx (P093) the client is the LAST X-Forwarded-For entry;
+    // E60.1 — only believed when the direct peer is the local proxy.
+    return resolveClientIp(req.socket?.remoteAddress, req.headers?.['x-forwarded-for']);
 }
 
 /** Express middleware factory: 429 with a reason when over budget. */
@@ -254,7 +272,7 @@ wss.on('connection', (ws, req) => {
             return;
         }
         if (!PlayerState) {
-            console.error("PlayerState not loaded yet");
+            logErrorLimited('ws-not-ready', 'PlayerState not loaded yet');
             return;
         }
 
@@ -380,12 +398,12 @@ wss.on('connection', (ws, req) => {
                 client.send(stampedBuffer);
             });
         } catch (error) {
-            console.error('Error processing message:', error);
+            logErrorLimited('ws-message', 'Error processing message:', error);
         }
     });
 
     ws.on('error', (error) => {
-        console.error('WebSocket error:', error);
+        logErrorLimited('ws-error', 'WebSocket error:', error);
     });
 });
 
@@ -529,7 +547,12 @@ app.post('/tracks', (req: any, res: any) => {
     if (!dest) {
         return res.status(500).json({ error: 'failed to derive storage path' });
     }
-    fs.writeFileSync(dest, JSON.stringify(stored));
+    try {
+        writeFileAtomic(dest, JSON.stringify(stored));
+    } catch (err) {
+        logErrorLimited('track-write', 'Failed to store track', id, err);
+        return res.status(500).json({ error: 'store failed' });
+    }
     if (!isUpdate) accountStore.recordUpload(account.id, id, now);
 
     res.json({ id, url: `/?track=${id}`, status: 'pending' });
@@ -635,7 +658,7 @@ function setTrackStatus(id: string, status: string, rejectReason?: string): any 
     track.moderatedAt = Date.now();
     const dest = trackPath(id);
     if (!dest) return null;
-    fs.writeFileSync(dest, JSON.stringify(track));
+    writeFileAtomic(dest, JSON.stringify(track));
     return track;
 }
 
@@ -1154,15 +1177,16 @@ function setAuthCookie(res: any, token: string): void {
         `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${IS_PROD ? '; Secure' : ''}; Max-Age=2592000`);
 }
 
-function sanitizeReturnOrigin(raw: unknown): string | null {
-    if (typeof raw !== 'string') return null;
-    try {
-        const u = new URL(raw);
-        if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-        return u.origin;
-    } catch {
-        return null;
-    }
+// E60.1 — a finished login only ever returns to this server's own
+// origin or an allowlisted one (the dev UI on :9000 outside production,
+// plus SWAYTRACE_ALLOWED_RETURN_ORIGINS). The token travels with that
+// redirect, so an arbitrary `?return=` must not be honoured.
+const ALLOWED_RETURN_ORIGINS: string[] = [
+    ...parseOriginList(process.env.SWAYTRACE_ALLOWED_RETURN_ORIGINS),
+    ...(IS_PROD ? [] : ['http://localhost:9000', 'http://127.0.0.1:9000']),
+];
+function returnOriginFor(req: any): string {
+    return pickReturnOrigin(req.query?.return, publicBaseUrl(req), ALLOWED_RETURN_ORIGINS);
 }
 
 /** Shared post-login: cookie + redirect back to the app with the bearer token. */
@@ -1186,7 +1210,7 @@ app.get('/auth/providers', (_req: any, res: any) => {
 
 app.get('/auth/discord', (req: any, res: any) => {
     if (!DISCORD_CFG) return res.status(503).json({ error: 'discord auth not configured' });
-    const origin = sanitizeReturnOrigin(req.query?.return) ?? publicBaseUrl(req);
+    const origin = returnOriginFor(req);
     const state = buildState(origin, AUTH_SECRET);
     res.redirect(buildDiscordAuthUrl(
         { ...DISCORD_CFG, redirectUri: `${publicBaseUrl(req)}/auth/discord/callback` }, state));
@@ -1196,18 +1220,26 @@ app.get('/auth/discord/callback', async (req: any, res: any) => {
     if (!DISCORD_CFG) return res.status(503).json({ error: 'discord auth not configured' });
     const state = verifyState(String(req.query?.state ?? ''), AUTH_SECRET);
     if (!state) return res.status(400).json({ error: 'bad state' });
-    const identity = await exchangeDiscordCode(fetch as any,
-        { ...DISCORD_CFG, redirectUri: `${publicBaseUrl(req)}/auth/discord/callback` },
-        String(req.query?.code ?? ''));
-    if (!identity) return res.redirect(`${state.returnOrigin}/?authError=exchange-failed`);
-    const account = accountStore.upsertOAuthAccount(
-        'discord', identity.providerUserId, identity.displayName, identity.avatarUrl, Date.now());
-    completeLogin(res, state.returnOrigin, account);
+    // E60.1 — the state is signed, but states issued before the return
+    // allowlist existed may still be around: re-check the origin.
+    const returnOrigin = pickReturnOrigin(state.returnOrigin, publicBaseUrl(req), ALLOWED_RETURN_ORIGINS);
+    try {
+        const identity = await exchangeDiscordCode(fetch as any,
+            { ...DISCORD_CFG, redirectUri: `${publicBaseUrl(req)}/auth/discord/callback` },
+            String(req.query?.code ?? ''));
+        if (!identity) return res.redirect(`${returnOrigin}/?authError=exchange-failed`);
+        const account = accountStore.upsertOAuthAccount(
+            'discord', identity.providerUserId, identity.displayName, identity.avatarUrl, Date.now());
+        completeLogin(res, returnOrigin, account);
+    } catch (err) {
+        logErrorLimited('auth-callback', 'discord login failed', err);
+        if (!res.headersSent) res.redirect(`${returnOrigin}/?authError=exchange-failed`);
+    }
 });
 
 app.get('/auth/github', (req: any, res: any) => {
     if (!GITHUB_CFG) return res.status(503).json({ error: 'github auth not configured' });
-    const origin = sanitizeReturnOrigin(req.query?.return) ?? publicBaseUrl(req);
+    const origin = returnOriginFor(req);
     const state = buildState(origin, AUTH_SECRET);
     res.redirect(buildGithubAuthUrl(
         { ...GITHUB_CFG, redirectUri: `${publicBaseUrl(req)}/auth/github/callback` }, state));
@@ -1217,13 +1249,21 @@ app.get('/auth/github/callback', async (req: any, res: any) => {
     if (!GITHUB_CFG) return res.status(503).json({ error: 'github auth not configured' });
     const state = verifyState(String(req.query?.state ?? ''), AUTH_SECRET);
     if (!state) return res.status(400).json({ error: 'bad state' });
-    const identity = await exchangeGithubCode(fetch as any,
-        { ...GITHUB_CFG, redirectUri: `${publicBaseUrl(req)}/auth/github/callback` },
-        String(req.query?.code ?? ''));
-    if (!identity) return res.redirect(`${state.returnOrigin}/?authError=exchange-failed`);
-    const account = accountStore.upsertOAuthAccount(
-        'github', identity.providerUserId, identity.displayName, identity.avatarUrl, Date.now());
-    completeLogin(res, state.returnOrigin, account);
+    // E60.1 — the state is signed, but states issued before the return
+    // allowlist existed may still be around: re-check the origin.
+    const returnOrigin = pickReturnOrigin(state.returnOrigin, publicBaseUrl(req), ALLOWED_RETURN_ORIGINS);
+    try {
+        const identity = await exchangeGithubCode(fetch as any,
+            { ...GITHUB_CFG, redirectUri: `${publicBaseUrl(req)}/auth/github/callback` },
+            String(req.query?.code ?? ''));
+        if (!identity) return res.redirect(`${returnOrigin}/?authError=exchange-failed`);
+        const account = accountStore.upsertOAuthAccount(
+            'github', identity.providerUserId, identity.displayName, identity.avatarUrl, Date.now());
+        completeLogin(res, returnOrigin, account);
+    } catch (err) {
+        logErrorLimited('auth-callback', 'github login failed', err);
+        if (!res.headersSent) res.redirect(`${returnOrigin}/?authError=exchange-failed`);
+    }
 });
 
 // Dev/test-only fake provider — exercises the WHOLE pipeline without
@@ -1239,7 +1279,7 @@ app.get('/auth/fake', (req: any, res: any) => {
     if (req.query?.format === 'json') {
         return res.json({ token, account: { id: account.id, displayName: account.displayName } });
     }
-    const origin = sanitizeReturnOrigin(req.query?.return) ?? publicBaseUrl(req);
+    const origin = returnOriginFor(req);
     res.redirect(`${origin}/?authToken=${encodeURIComponent(token)}`);
 });
 
@@ -1316,12 +1356,16 @@ if (process.env.NODE_ENV === 'production') {
 // per-server-restart file so I can tail it while the user plays.
 
 const LIVE_DEBUG_DIR = path.join(__dirname, 'logs', 'live-debug');
-fs.mkdirSync(LIVE_DEBUG_DIR, { recursive: true });
 const LIVE_DEBUG_FILE = path.join(LIVE_DEBUG_DIR, `session-${Date.now()}.jsonl`);
-const liveDebugStream = fs.createWriteStream(LIVE_DEBUG_FILE, { flags: 'a' });
-liveDebugStream.write(JSON.stringify({ t: Date.now(), kind: 'server-start', file: LIVE_DEBUG_FILE }) + '\n');
+let liveDebugStream: any = null;
+let liveDebugBytes = 0;
+if (DEBUG_LOG_ENABLED) {
+    fs.mkdirSync(LIVE_DEBUG_DIR, { recursive: true });
+    liveDebugStream = fs.createWriteStream(LIVE_DEBUG_FILE, { flags: 'a' });
+    liveDebugStream.write(JSON.stringify({ t: Date.now(), kind: 'server-start', file: LIVE_DEBUG_FILE }) + '\n');
+}
 
-app.post('/debug-log', (req: any, res: any) => {
+if (DEBUG_LOG_ENABLED) app.post('/debug-log', (req: any, res: any) => {
     const events = Array.isArray(req.body?.events) ? req.body.events : null;
     if (!events) {
         return res.status(400).json({ error: 'expected { events: [...] }' });
@@ -1334,18 +1378,24 @@ app.post('/debug-log', (req: any, res: any) => {
     }
     const tServer = Date.now();
     const lines = events.map((e: any) => JSON.stringify({ ...e, tServer })).join('\n') + '\n';
+    // E60.1 — the file stops growing at a byte cap (per server run).
+    const bytes = Buffer.byteLength(lines);
+    if (liveDebugBytes + bytes > DEBUG_LOG_MAX_FILE_BYTES) {
+        return res.status(507).json({ error: 'debug log full', reason: 'restart the server to start a new file' });
+    }
+    liveDebugBytes += bytes;
     liveDebugStream.write(lines);
     res.json({ ok: true, accepted: events.length });
 });
 
-app.get('/debug-log/file', (_req: any, res: any) => {
+if (DEBUG_LOG_ENABLED) app.get('/debug-log/file', (_req: any, res: any) => {
     res.json({ file: LIVE_DEBUG_FILE });
 });
 
 const PORT = Number(process.env.PORT) || 3000;
 server.listen(PORT, () => {
     console.log(`Listening on port ${PORT}`);
-    console.log(`Live debug log: ${LIVE_DEBUG_FILE}`);
+    console.log(DEBUG_LOG_ENABLED ? `Live debug log: ${LIVE_DEBUG_FILE}` : 'Live debug log: off');
 });
 
 export {};
