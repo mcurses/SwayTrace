@@ -49,6 +49,7 @@ import { EditorChromeAdapter as EditorUI } from "./editor/react/EditorChromeAdap
 import { Serializer } from "./editor/Serializer";
 import { Integrations } from "./editor/Integrations";
 import { bootstrapSharedTrackFromUrl, ensureTrackAvailableLocally } from "./runtime/SharedTrackLoader";
+import { FIRST_VISIT_FALLBACK_TRACK, FIRST_VISIT_TRACK } from "./components/Session/firstVisitDefaults";
 import { RoomTrackFollower } from "./runtime/RoomTrackFollower";
 import type { TrackDecoration } from "./editor/EditorState";
 import { LayerTransitionController } from "./race/LayerTransitionController";
@@ -302,6 +303,12 @@ class Game {
         }
         if (snapshot?.carType) {
             this.state.updateCarType(snapshot.carType);
+        }
+        // P147 — the first-visit track lives on the server; download it
+        // now, and start on the built-in fallback if that is not possible.
+        if (this.session.trackName === FIRST_VISIT_TRACK
+            && !(await ensureTrackAvailableLocally(FIRST_VISIT_TRACK))) {
+            this.state.updateTrack(FIRST_VISIT_FALLBACK_TRACK);
         }
         // E28.4 — seed PlayerManager's best-lap cache from the snapshot
         // BEFORE the first loadTrack so the lap counter, ghost, and

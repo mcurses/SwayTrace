@@ -2,6 +2,7 @@ import Score from "../Score/Score";
 import CarData from "../Car/CarData";
 import {CarType} from "../Car/CarType";
 import TrackData from "../Playfield/TrackData";
+import { FIRST_VISIT_CAR, FIRST_VISIT_TRACK } from "./firstVisitDefaults";
 
 class Session {
     sessionId: string;
@@ -13,8 +14,8 @@ class Session {
     constructor(name: string) {
         this.playerName = name;
         this.sessionId = this.generateSessionId();
-        this.carType = CarData.types[0].name;
-        this.trackName = 'bounds2'
+        this.carType = CarData.types.find(t => t.name === FIRST_VISIT_CAR)?.name ?? CarData.types[0].name;
+        this.trackName = FIRST_VISIT_TRACK
         this.scores = {}
     }
 
