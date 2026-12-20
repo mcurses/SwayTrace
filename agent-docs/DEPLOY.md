@@ -1,5 +1,16 @@
 # SwayTrace — deployment & ops
 
+> **Changed 2026-12-20: the server no longer runs under pm2.** It runs as the
+> restricted user `swaytrace` under systemd (`swaytrace.service`): code in
+> `/opt/swaytrace`, data in `/var/lib/swaytrace`, secrets in
+> `/etc/swaytrace/swaytrace.env` (root only; `sudo systemctl restart swaytrace`
+> after an edit), logs with `sudo journalctl -u swaytrace`. `npm run deploy`
+> already targets this layout. A nightly job on quilton installs non-breaking
+> security fixes into the server's dependencies. The pm2 commands, the
+> `~/code/swaytrace` and `~/.swaytrace` paths and `ecosystem.config.js` below
+> describe the setup before that date; the unit file and the updater are kept
+> in the home repo under `quilton/app-updater/`.
+
 Live host: **cars.puhoy.net** (box `quilton`, server on :3001 behind
 nginx, pm2-supervised). This doc is the fresh-box bring-up + the ops
 runbook. Deploy assets live in `scripts/deploy/`.
